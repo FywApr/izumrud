@@ -1,0 +1,64 @@
+# Production-oriented override.
+# Запуск: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# - PostgreSQL, Redis, MinIO и API НЕ публикуют порты наружу (только внутренняя сеть compose);
+# - наружу открыт только web (nginx), который проксирует /api на API;
+# - TLS терминируется на внешнем reverse proxy / балансировщике (см. README).
+services:
+  postgres:
+    ports: !reset []
+    restart: always
+
+  redis:
+    ports: !reset []
+    restart: always
+
+  minio:
+    ports: !reset []
+    restart: always
+
+  api-migrate:
+    build:
+      target: migrator
+    command: ['pnpm', 'exec', 'prisma', 'migrate', 'deploy']
+    volumes: !reset []
+    environment:
+      NODE_ENV: production
+
+  api:
+    build:
+      target: runtime
+    restart: always
+    volumes: !reset []
+    ports: !reset []
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL_PROD:-info}
+      AUTH_COOKIE_SECURE: 'true'
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED_PROD:-false}
+      S3_AUTO_CREATE_BUCKET: ${S3_AUTO_CREATE_BUCKET_PROD:-false}
+      CORS_ORIGINS: ${CORS_ORIGINS_PROD:?CORS_ORIGINS_PROD is required for production}
+      WEB_ORIGIN: ${WEB_ORIGIN_PROD:?WEB_ORIGIN_PROD is required for production}
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+  web:
+    build:
+      target: runtime
+    restart: always
+    volumes: !reset []
+    environment: !reset {}
+    ports: !override
+      - ${WEB_HTTP_PORT:-8080}:8080
+    depends_on: !override
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8080/healthz']
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true

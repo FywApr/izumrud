@@ -1,0 +1,221 @@
+// IZUMRUD — базовая (инфраструктурная) схема.
+// Бизнес-сущности модулей (дети, родители, услуги, группы, залы, расписание) добавляются
+// отдельными миграциями после сверки с ТЗ. Соглашения: docs/database-conventions.md.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum OrganizationType {
+  OWN
+  FRANCHISE
+
+  @@map("organization_type")
+}
+
+enum RecordStatus {
+  ACTIVE
+  ARCHIVED
+
+  @@map("record_status")
+}
+
+enum UserStatus {
+  ACTIVE
+  BLOCKED
+
+  @@map("user_status")
+}
+
+enum ScopeType {
+  NETWORK
+  ORGANIZATION
+  BRANCH
+
+  @@map("scope_type")
+}
+
+/// Организация сети: собственная или франчайзи (ТЗ 2.1.15, 2.4.9).
+model Organization {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  name      String           @db.VarChar(255)
+  type      OrganizationType
+  status    RecordStatus     @default(ACTIVE)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  branches    Branch[]
+  assignments AccessAssignment[]
+
+  @@map("organizations")
+}
+
+/// Филиал организации. Минимальный набор полей для разграничения доступа;
+/// полная карточка филиала (ТЗ 2.1.14–2.1.17) — в модуле «Филиалы».
+model Branch {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  name           String       @db.VarChar(255)
+  status         RecordStatus @default(ACTIVE)
+  /// IANA-зона филиала: все даты/время занятий интерпретируются в ней.
+  timeZone       String       @default("Asia/Almaty") @map("time_zone") @db.VarChar(64)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  assignments  AccessAssignment[]
+
+  // Нужен для составного FK из access_assignments: филиал обязан принадлежать указанной организации.
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@map("branches")
+}
+
+/// Учётная запись сотрудника.
+model User {
+  id                String     @id @default(uuid(7)) @db.Uuid
+  /// Хранится в нижнем регистре (нормализация на уровне приложения).
+  email             String     @unique @db.VarChar(320)
+  passwordHash      String     @map("password_hash") @db.VarChar(255)
+  fullName          String     @map("full_name") @db.VarChar(255)
+  status            UserStatus @default(ACTIVE)
+  lastLoginAt       DateTime?  @map("last_login_at") @db.Timestamptz(3)
+  passwordChangedAt DateTime?  @map("password_changed_at") @db.Timestamptz(3)
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  assignments        AccessAssignment[] @relation("AssignmentUser")
+  createdAssignments AccessAssignment[] @relation("AssignmentCreatedBy")
+  refreshSessions    RefreshSession[]
+  auditLogs          AuditLog[]
+
+  @@map("users")
+}
+
+/// Роль доступа (набор разрешений). Не определяет область данных.
+model Role {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  code        String   @unique @db.VarChar(64)
+  name        String   @db.VarChar(255)
+  description String?
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  permissions RolePermission[]
+  assignments AccessAssignment[]
+
+  @@map("roles")
+}
+
+/// Справочник разрешений (наполняется seed из @izumrud/shared).
+model Permission {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  code        String   @unique @db.VarChar(128)
+  module      String   @db.VarChar(64)
+  description String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String   @map("role_id") @db.Uuid
+  permissionId String   @map("permission_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+/// Назначение доступа: пользователь + роль + область (сеть / организация / филиал) + период действия.
+/// Согласованность области обеспечивается CHECK-ограничением в миграции.
+model AccessAssignment {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  roleId         String    @map("role_id") @db.Uuid
+  scopeType      ScopeType @map("scope_type")
+  organizationId String?   @map("organization_id") @db.Uuid
+  branchId       String?   @map("branch_id") @db.Uuid
+  validFrom      DateTime  @default(now()) @map("valid_from") @db.Timestamptz(3)
+  /// Окончание действия. Назначения не удаляются, а закрываются датой (история прав).
+  validTo        DateTime? @map("valid_to") @db.Timestamptz(3)
+  createdById    String?   @map("created_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user         User          @relation("AssignmentUser", fields: [userId], references: [id], onDelete: Restrict)
+  role         Role          @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch       Branch?       @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy    User?         @relation("AssignmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([userId, validTo])
+  @@index([organizationId])
+  @@index([branchId])
+  @@map("access_assignments")
+}
+
+/// Сессия обновления (refresh token). Хранится только SHA-256 хэш секрета.
+model RefreshSession {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  /// Семейство ротаций: при повторном использовании старого токена отзывается всё семейство.
+  familyId          String    @map("family_id") @db.Uuid
+  tokenHash         String    @map("token_hash") @db.Char(64)
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// Абсолютный предел жизни семейства (не продлевается ротацией).
+  absoluteExpiresAt DateTime  @map("absolute_expires_at") @db.Timestamptz(3)
+  rotatedAt         DateTime? @map("rotated_at") @db.Timestamptz(3)
+  revokedAt         DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revokedReason     String?   @map("revoked_reason") @db.VarChar(64)
+  userAgent         String?   @map("user_agent") @db.VarChar(512)
+  ipAddress         String?   @map("ip_address") @db.VarChar(64)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@map("refresh_sessions")
+}
+
+/// Журнал аудита. Таблица только для добавления (UPDATE/DELETE запрещены триггером).
+/// diff не содержит паролей, токенов, ИИН и медицинских данных (см. AuditSanitizer).
+model AuditLog {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  actorUserId    String?  @map("actor_user_id") @db.Uuid
+  action         String   @db.VarChar(100)
+  entityType     String   @map("entity_type") @db.VarChar(100)
+  entityId       String?  @map("entity_id") @db.VarChar(100)
+  organizationId String?  @map("organization_id") @db.Uuid
+  branchId       String?  @map("branch_id") @db.Uuid
+  diff           Json?
+  ipAddress      String?  @map("ip_address") @db.VarChar(64)
+  userAgent      String?  @map("user_agent") @db.VarChar(512)
+  requestId      String?  @map("request_id") @db.VarChar(100)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  actor User? @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt])
+  @@index([entityType, entityId])
+  @@index([actorUserId, createdAt])
+  @@index([organizationId, createdAt])
+  @@index([branchId, createdAt])
+  @@map("audit_logs")
+}

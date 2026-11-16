@@ -1,0 +1,34 @@
+import type { AccessAssignmentView } from './access.js';
+import type { PermissionCode } from './permissions.js';
+
+/** Имена cookie/заголовков сессии. Значения токенов клиент никогда не сохраняет в localStorage. */
+export const AUTH_COOKIES = {
+  REFRESH: 'izumrud_rt',
+  CSRF: 'izumrud_csrf',
+} as const;
+
+export const CSRF_HEADER = 'x-csrf-token';
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface AccessTokenResponse {
+  accessToken: string;
+  tokenType: 'Bearer';
+  /** Время жизни access token в секундах. */
+  expiresIn: number;
+}
+
+export type UserStatus = 'ACTIVE' | 'BLOCKED';
+
+export interface CurrentUser {
+  id: string;
+  email: string;
+  fullName: string;
+  status: UserStatus;
+  lastLoginAt: string | null;
+  permissions: PermissionCode[];
+  assignments: AccessAssignmentView[];
+}

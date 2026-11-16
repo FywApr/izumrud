@@ -1,0 +1,14 @@
+{
+  "extends": "@izumrud/config/tsconfig.node.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist",
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
+    "strictPropertyInitialization": false,
+    "removeComments": false,
+    "types": ["node"]
+  },
+  "include": ["src", "prisma", "test", "vitest.config.ts", "vitest.config.integration.ts"],
+  "exclude": ["node_modules", "dist"]
+}

@@ -1,0 +1,26 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Явный allowlist install-скриптов зависимостей (supply-chain защита pnpm).
+allowBuilds:
+  '@prisma/engines': true
+  prisma: true
+  argon2: true
+  esbuild: true
+  msgpackr-extract: true
+  '@scarf/scarf': false
+
+minimumReleaseAgeExclude:
+  - '@nestjs/common@12.5.1'
+  - '@nestjs/core@12.5.1'
+  - '@nestjs/testing@12.5.1'
+  - '@nestjs/throttler@6.8.0'
+  - '@typescript-eslint/eslint-plugin@8.73.0'
+  - '@typescript-eslint/parser@8.73.0'
+  - '@typescript-eslint/project-service@8.73.0'
+  - '@typescript-eslint/tsconfig-utils@8.73.0'
+  - '@typescript-eslint/type-utils@8.73.0'
+  - '@typescript-eslint/typescript-estree@8.73.0'
+  - '@typescript-eslint/utils@8.73.0'
+  - typescript-eslint@8.73.0

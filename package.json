@@ -1,0 +1,46 @@
+{
+  "name": "izumrud",
+  "version": "0.1.0",
+  "private": true,
+  "description": "IZUMRUD — информационная система управления сетью школ гимнастики",
+  "license": "UNLICENSED",
+  "type": "module",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=24.11 <25",
+    "pnpm": ">=12.21.0"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev --parallel --env-mode=loose",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:integration": "pnpm --filter @izumrud/api test:integration",
+    "test:e2e": "pnpm --filter @izumrud/web test:e2e",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "db:generate": "pnpm --filter @izumrud/api prisma:generate",
+    "db:migrate": "pnpm --filter @izumrud/api prisma:migrate:deploy",
+    "db:migrate:dev": "pnpm --filter @izumrud/api prisma:migrate:dev",
+    "db:seed": "pnpm --filter @izumrud/api prisma:seed",
+    "db:studio": "pnpm --filter @izumrud/api prisma:studio",
+    "prepare": "husky || true"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.2",
+    "eslint": "10.15.0",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^17.14.0",
+    "husky": "9.1.7",
+    "lint-staged": "17.6.1",
+    "prettier": "3.10.1",
+    "turbo": "2.11.11",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.2",
+    "vitest": "5.1.0"
+  }
+}

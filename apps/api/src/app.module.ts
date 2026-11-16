@@ -1,0 +1,41 @@
+import { Module } from '@nestjs/common';
+import { APP_FILTER, APP_PIPE } from '@nestjs/core';
+import { LoggerModule } from 'nestjs-pino';
+import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
+import { buildLoggerParams } from './common/logging/logger.config.js';
+import { createValidationPipe } from './common/http/validation.js';
+import { AppConfig } from './config/app-config.service.js';
+import { AppConfigModule } from './config/config.module.js';
+import { DatabaseModule } from './database/database.module.js';
+import { AccessControlModule } from './modules/access-control/access-control.module.js';
+import { AuditModule } from './modules/audit/audit.module.js';
+import { AuthModule } from './modules/auth/auth.module.js';
+import { HealthModule } from './modules/health/health.module.js';
+import { QueuesModule } from './modules/queues/queues.module.js';
+import { StorageModule } from './modules/storage/storage.module.js';
+import { UsersModule } from './modules/users/users.module.js';
+
+/**
+ * Корневой модуль. Инфраструктурные модули подключены здесь; бизнес-модули
+ * (children-parents, enrollments-services, branches, groups-halls) будут добавлены
+ * по мере реализации — см. src/modules/<module>/README.md.
+ */
+@Module({
+  imports: [
+    AppConfigModule,
+    LoggerModule.forRootAsync({ inject: [AppConfig], useFactory: buildLoggerParams }),
+    DatabaseModule,
+    QueuesModule,
+    StorageModule,
+    AuditModule,
+    AccessControlModule,
+    UsersModule,
+    AuthModule,
+    HealthModule,
+  ],
+  providers: [
+    { provide: APP_PIPE, useFactory: createValidationPipe },
+    { provide: APP_FILTER, useClass: AllExceptionsFilter },
+  ],
+})
+export class AppModule {}

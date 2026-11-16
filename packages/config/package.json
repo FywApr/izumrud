@@ -1,0 +1,16 @@
+{
+  "name": "@izumrud/config",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Общие конфигурации TypeScript для пакетов IZUMRUD",
+  "type": "module",
+  "files": [
+    "tsconfig.*.json"
+  ],
+  "exports": {
+    "./tsconfig.base.json": "./tsconfig.base.json",
+    "./tsconfig.node.json": "./tsconfig.node.json",
+    "./tsconfig.react.json": "./tsconfig.react.json",
+    "./tsconfig.library.json": "./tsconfig.library.json"
+  }
+}
