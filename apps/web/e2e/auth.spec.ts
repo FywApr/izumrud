@@ -48,7 +48,7 @@ test('открытие приложения → вход → профиль → 
   await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible();
 
   // 5. Навигация по разделам.
-  await page.goto('/children');
+  await page.goto('/groups');
   await expect(page.getByText('Модуль готовится')).toBeVisible();
 
   // 6. Выход.

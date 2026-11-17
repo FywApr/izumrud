@@ -59,8 +59,9 @@ Frontend использует `user.permissions` из `/auth/me` только д
 | `audit.read`                    | журнал аудита в своей области                              |
 | `files.read`                    | временные ссылки на файлы в своей области                  |
 
-Разрешения бизнес-модулей (в т.ч. `children.iin.read`, медицинские документы, финансы, спецусловия)
-добавляются в `packages/shared/src/permissions.ts` вместе с модулями.
+Модуль «Дети и родители»: `children.*`, `parents.*`, `documents.*`, `communications.manage`,
+`personal_data.export` — описание и правила области см. [docs/modules/children-parents.md](modules/children-parents.md).
+Разрешения следующих модулей добавляются в `packages/shared/src/permissions.ts` вместе с ними.
 
 ## Файлы
 

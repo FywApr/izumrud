@@ -109,8 +109,12 @@ export function DashboardPage() {
                 {m.modules.tzReference} {PLANNED_MODULES[key].tz}
               </span>
               <StatusBadge
-                label={m.dashboard.moduleStatusPreparing}
-                tone="warning"
+                label={
+                  PLANNED_MODULES[key].ready
+                    ? m.dashboard.moduleStatusReady
+                    : m.dashboard.moduleStatusPreparing
+                }
+                tone={PLANNED_MODULES[key].ready ? 'success' : 'warning'}
                 className="self-start"
               />
             </Link>

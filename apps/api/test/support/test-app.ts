@@ -13,6 +13,8 @@ import request from 'supertest';
 import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/bootstrap/configure-app.js';
 import { PrismaService } from '../../src/database/prisma.service.js';
+import { StorageService } from '../../src/modules/storage/storage.service.js';
+import { Readable } from 'node:stream';
 import type { ScopeType } from '../../src/generated/prisma/client.js';
 
 export const WEB_ORIGIN = 'http://localhost:5173';
@@ -25,8 +27,33 @@ export interface TestApp {
   close: () => Promise<void>;
 }
 
-export async function createTestApp(): Promise<TestApp> {
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+/** In-memory хранилище для тестов (MinIO в CI не поднимается). */
+export class FakeStorage {
+  readonly objects = new Map<string, Buffer>();
+  buildObjectKey(params: { organizationId: string; branchId?: string | null; category: string }) {
+    return `org/${params.organizationId}/branch/${params.branchId ?? 'none'}/${params.category}/${Math.random().toString(16).slice(2)}`;
+  }
+  async putObject(key: string, body: Buffer) {
+    this.objects.set(key, Buffer.from(body));
+  }
+  async getObjectStream(key: string) {
+    const data = this.objects.get(key);
+    if (!data) throw new Error('not found');
+    return { stream: Readable.from([data]), contentLength: data.length };
+  }
+  async deleteObject(key: string) {
+    this.objects.delete(key);
+  }
+  async checkHealth() {}
+  async ensureBucket() {}
+  onModuleInit() {}
+  onModuleDestroy() {}
+}
+
+export async function createTestApp(options: { storage?: FakeStorage } = {}): Promise<TestApp> {
+  const builder = Test.createTestingModule({ imports: [AppModule] });
+  if (options.storage) builder.overrideProvider(StorageService).useValue(options.storage);
+  const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>({ logger: false });
   configureApp(app);
   await app.init();
@@ -37,7 +64,7 @@ export async function createTestApp(): Promise<TestApp> {
 /** Полная очистка тестовой БД (TRUNCATE не активирует триггер запрета UPDATE/DELETE аудита). */
 export async function resetDatabase(prisma: PrismaService): Promise<void> {
   await prisma.$executeRawUnsafe(
-    'TRUNCATE TABLE audit_logs, refresh_sessions, access_assignments, role_permissions, permissions, roles, users, branches, organizations RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE parent_consents, child_documents, child_comments, child_status_history, child_parent_relations, child_branches, children, parents, files, external_references, import_batches, audit_logs, refresh_sessions, access_assignments, role_permissions, permissions, roles, users, branches, organizations RESTART IDENTITY CASCADE',
   );
 }
 

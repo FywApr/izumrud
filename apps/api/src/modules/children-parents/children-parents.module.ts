@@ -1,0 +1,43 @@
+import { Module } from '@nestjs/common';
+import { ChildrenController } from './children/children.controller.js';
+import { ChildrenRepository } from './children/children.repository.js';
+import { ChildrenService } from './children/children.service.js';
+import { ChildCommentsController } from './comments/child-comments.controller.js';
+import { ChildCommentsService } from './comments/child-comments.service.js';
+import { CommunicationsController } from './communications/communications.controller.js';
+import { CommunicationsService } from './communications/communications.service.js';
+import { ParentConsentsService } from './consents/parent-consents.service.js';
+import { ChildDocumentsController } from './documents/child-documents.controller.js';
+import { ChildDocumentsService } from './documents/child-documents.service.js';
+import { EntityHistoryService } from './history/entity-history.service.js';
+import { ParentsController } from './parents/parents.controller.js';
+import { ParentsService } from './parents/parents.service.js';
+import { ParentChildRelationsService } from './relations/parent-child-relations.service.js';
+import { ChildrenAccessPolicy } from './shared/access.policy.js';
+import { PiiCryptoService } from './shared/pii-crypto.service.js';
+
+/** Модуль «Дети и родители» (ТЗ 2.1.1–2.1.6). Описание: docs/modules/children-parents.md */
+@Module({
+  controllers: [
+    ChildrenController,
+    ChildDocumentsController,
+    ChildCommentsController,
+    ParentsController,
+    CommunicationsController,
+  ],
+  providers: [
+    ChildrenAccessPolicy,
+    PiiCryptoService,
+    ChildrenRepository,
+    ChildrenService,
+    ParentsService,
+    ParentChildRelationsService,
+    ChildDocumentsService,
+    ChildCommentsService,
+    EntityHistoryService,
+    ParentConsentsService,
+    CommunicationsService,
+  ],
+  exports: [ChildrenAccessPolicy, ChildrenService, ParentsService],
+})
+export class ChildrenParentsModule {}

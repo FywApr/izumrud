@@ -53,6 +53,9 @@ model Organization {
 
   branches    Branch[]
   assignments AccessAssignment[]
+  children    Child[]
+  parents     Parent[]
+  files       StoredFile[]
 
   @@map("organizations")
 }
@@ -69,8 +72,10 @@ model Branch {
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  assignments  AccessAssignment[]
+  organization  Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  assignments   AccessAssignment[]
+  childBranches ChildBranch[]
+  homeParents   Parent[]
 
   // Нужен для составного FK из access_assignments: филиал обязан принадлежать указанной организации.
   @@unique([id, organizationId])
@@ -95,6 +100,20 @@ model User {
   createdAssignments AccessAssignment[] @relation("AssignmentCreatedBy")
   refreshSessions    RefreshSession[]
   auditLogs          AuditLog[]
+
+  childrenCreated      Child[]               @relation("ChildCreatedBy")
+  childrenUpdated      Child[]               @relation("ChildUpdatedBy")
+  childBranchesCreated ChildBranch[]
+  parentsCreated       Parent[]              @relation("ParentCreatedBy")
+  parentsUpdated       Parent[]              @relation("ParentUpdatedBy")
+  parentPortalLinks    Parent[]              @relation("ParentPortalUser")
+  relationsCreated     ChildParentRelation[] @relation("RelationCreatedBy")
+  statusChanges        ChildStatusHistory[]
+  childComments        ChildComment[]
+  childDocuments       ChildDocument[]
+  consentsRecorded     ParentConsent[]
+  filesUploaded        StoredFile[]
+  importBatches        ImportBatch[]
 
   @@map("users")
 }
@@ -218,4 +237,339 @@ model AuditLog {
   @@index([organizationId, createdAt])
   @@index([branchId, createdAt])
   @@map("audit_logs")
+}
+
+// ===========================================================================
+// Модуль «Дети и родители» (ТЗ 2.1.1–2.1.6). Соглашения: docs/database-conventions.md
+// ===========================================================================
+
+enum ChildStatus {
+  TRIAL
+  COLD
+  ACTIVE
+  EXPELLED
+  ARCHIVED
+
+  @@map("child_status")
+}
+
+enum ParentRelationType {
+  MOTHER
+  FATHER
+  GUARDIAN
+  GRANDPARENT
+  OTHER
+
+  @@map("parent_relation_type")
+}
+
+enum ChildDocumentType {
+  MEDICAL_CERTIFICATE
+  MEDICAL_OTHER
+  BIRTH_CERTIFICATE
+  IDENTITY_DOCUMENT
+  CONTRACT
+  CONSENT
+  OTHER
+
+  @@map("child_document_type")
+}
+
+enum DocumentStatus {
+  ACTIVE
+  ARCHIVED
+
+  @@map("document_status")
+}
+
+enum ConsentType {
+  PERSONAL_DATA_PROCESSING
+  COMMUNICATIONS
+
+  @@map("consent_type")
+}
+
+enum ConsentAction {
+  GRANTED
+  REVOKED
+
+  @@map("consent_action")
+}
+
+enum ConsentSource {
+  PAPER
+  ELECTRONIC
+  IMPORT
+  OTHER
+
+  @@map("consent_source")
+}
+
+enum ImportBatchStatus {
+  PENDING
+  VALIDATED
+  IMPORTED
+  FAILED
+
+  @@map("import_batch_status")
+}
+
+/// Метаданные файла в объектном хранилище (содержимое — в S3/MinIO, не в PostgreSQL).
+model StoredFile {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  storageKey     String   @unique @map("storage_key") @db.VarChar(512)
+  /// Имя файла от пользователя (санитизировано). В ключе объекта ПДн не используются.
+  originalName   String   @map("original_name") @db.VarChar(255)
+  contentType    String   @map("content_type") @db.VarChar(100)
+  sizeBytes      Int      @map("size_bytes")
+  checksumSha256 String   @map("checksum_sha256") @db.Char(64)
+  category       String   @db.VarChar(64)
+  uploadedById   String?  @map("uploaded_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  uploadedBy      User?           @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  childPhotos     Child[]
+  childDocument   ChildDocument?
+  consentEvidence ParentConsent[]
+
+  @@index([organizationId])
+  @@map("files")
+}
+
+/// Ребёнок. Группы, тренеры, услуги, финансы и посещаемость — отдельные связи будущих модулей,
+/// а не поля этой таблицы (ТЗ 2.1.4, 2.1.18).
+model Child {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  /// Код ребёнка. Формат временный (C-000001) до решения Q-B11.
+  code           String      @unique @default(dbgenerated("('C-'::text || lpad((nextval('child_code_seq'::regclass))::text, 6, '0'::text))")) @db.VarChar(20)
+  organizationId String      @map("organization_id") @db.Uuid
+  lastName       String      @map("last_name") @db.VarChar(100)
+  firstName      String      @map("first_name") @db.VarChar(100)
+  middleName     String?     @map("middle_name") @db.VarChar(100)
+  birthDate      DateTime    @map("birth_date") @db.Date
+  /// ИИН в зашифрованном виде (AES-256-GCM). Открытый ИИН в БД не хранится.
+  iinEncrypted   String?     @map("iin_encrypted")
+  /// HMAC-SHA256 ИИН — для поиска и контроля уникальности без расшифровки.
+  iinHash        String?     @map("iin_hash") @db.Char(64)
+  iinKeyVersion  Int?        @map("iin_key_version") @db.SmallInt
+  photoFileId    String?     @map("photo_file_id") @db.Uuid
+  status         ChildStatus
+  notes          String?
+  /// Нормализованное «фамилия имя отчество» (нижний регистр, ё→е) для поиска.
+  searchName     String      @map("search_name")
+  createdById    String?     @map("created_by_id") @db.Uuid
+  updatedById    String?     @map("updated_by_id") @db.Uuid
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  archivedAt     DateTime?   @map("archived_at") @db.Timestamptz(3)
+
+  organization  Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  photo         StoredFile?           @relation(fields: [photoFileId], references: [id], onDelete: SetNull)
+  createdBy     User?                 @relation("ChildCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy     User?                 @relation("ChildUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  branches      ChildBranch[]
+  parents       ChildParentRelation[]
+  statusHistory ChildStatusHistory[]
+  comments      ChildComment[]
+  documents     ChildDocument[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, iinHash])
+  @@index([organizationId, status])
+  @@index([birthDate])
+  @@index([lastName, firstName, birthDate])
+  @@index([searchName(ops: raw("gin_trgm_ops"))], type: Gin, map: "children_search_name_trgm_idx")
+  @@map("children")
+}
+
+/// Прикрепление ребёнка к филиалу (область доступа). Ребёнок может быть прикреплён к нескольким филиалам.
+model ChildBranch {
+  childId        String   @map("child_id") @db.Uuid
+  branchId       String   @map("branch_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  child     Child  @relation(fields: [childId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  branch    Branch @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy User?  @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@id([childId, branchId])
+  @@index([branchId])
+  @@map("child_branches")
+}
+
+/// Родитель / законный представитель.
+model Parent {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  /// Филиал, в котором зарегистрирован родитель (область доступа до привязки детей).
+  homeBranchId   String?   @map("home_branch_id") @db.Uuid
+  lastName       String    @map("last_name") @db.VarChar(100)
+  firstName      String    @map("first_name") @db.VarChar(100)
+  middleName     String?   @map("middle_name") @db.VarChar(100)
+  /// Нормализованный телефон в формате +<цифры>.
+  phone          String    @db.VarChar(20)
+  whatsappPhone  String?   @map("whatsapp_phone") @db.VarChar(20)
+  email          String?   @db.VarChar(320)
+  notes          String?
+  /// Учётная запись родительского портала (портал — будущий этап).
+  portalUserId   String?   @unique @map("portal_user_id") @db.Uuid
+  searchName     String    @map("search_name")
+  createdById    String?   @map("created_by_id") @db.Uuid
+  updatedById    String?   @map("updated_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  archivedAt     DateTime? @map("archived_at") @db.Timestamptz(3)
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  homeBranch   Branch?               @relation(fields: [homeBranchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  portalUser   User?                 @relation("ParentPortalUser", fields: [portalUserId], references: [id], onDelete: SetNull)
+  createdBy    User?                 @relation("ParentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy    User?                 @relation("ParentUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  children     ChildParentRelation[]
+  consents     ParentConsent[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@index([homeBranchId])
+  @@index([phone])
+  @@index([whatsappPhone])
+  @@index([searchName(ops: raw("gin_trgm_ops"))], type: Gin, map: "parents_search_name_trgm_idx")
+  @@map("parents")
+}
+
+/// Связь ребёнок ↔ родитель (M:N). Ребёнок и родитель обязаны принадлежать одной организации.
+model ChildParentRelation {
+  id                    String             @id @default(uuid(7)) @db.Uuid
+  childId               String             @map("child_id") @db.Uuid
+  parentId              String             @map("parent_id") @db.Uuid
+  organizationId        String             @map("organization_id") @db.Uuid
+  relationshipType      ParentRelationType @map("relationship_type")
+  isPrimaryContact      Boolean            @default(false) @map("is_primary_contact")
+  isLegalRepresentative Boolean            @default(false) @map("is_legal_representative")
+  createdById           String?            @map("created_by_id") @db.Uuid
+  createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  child     Child  @relation(fields: [childId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  parent    Parent @relation(fields: [parentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy User?  @relation("RelationCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([childId, parentId])
+  @@index([parentId])
+  @@map("child_parent_relations")
+}
+
+/// История статусов (append-only).
+model ChildStatusHistory {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  childId        String       @map("child_id") @db.Uuid
+  previousStatus ChildStatus? @map("previous_status")
+  newStatus      ChildStatus  @map("new_status")
+  reason         String?
+  changedById    String?      @map("changed_by_id") @db.Uuid
+  changedAt      DateTime     @default(now()) @map("changed_at") @db.Timestamptz(3)
+
+  child     Child @relation(fields: [childId], references: [id], onDelete: Restrict)
+  changedBy User? @relation(fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([childId, changedAt])
+  @@map("child_status_history")
+}
+
+model ChildComment {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  childId   String    @map("child_id") @db.Uuid
+  authorId  String?   @map("author_id") @db.Uuid
+  text      String
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  editedAt  DateTime? @map("edited_at") @db.Timestamptz(3)
+
+  child  Child @relation(fields: [childId], references: [id], onDelete: Restrict)
+  author User? @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([childId, createdAt])
+  @@map("child_comments")
+}
+
+model ChildDocument {
+  id           String            @id @default(uuid(7)) @db.Uuid
+  childId      String            @map("child_id") @db.Uuid
+  documentType ChildDocumentType @map("document_type")
+  fileId       String            @unique @map("file_id") @db.Uuid
+  title        String?           @db.VarChar(255)
+  issuedAt     DateTime?         @map("issued_at") @db.Date
+  expiresAt    DateTime?         @map("expires_at") @db.Date
+  status       DocumentStatus    @default(ACTIVE)
+  uploadedById String?           @map("uploaded_by_id") @db.Uuid
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  child      Child      @relation(fields: [childId], references: [id], onDelete: Restrict)
+  file       StoredFile @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  uploadedBy User?      @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([childId, documentType])
+  @@map("child_documents")
+}
+
+/// Событие согласия (append-only). Текущее состояние — последнее событие по типу.
+model ParentConsent {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  parentId       String        @map("parent_id") @db.Uuid
+  consentType    ConsentType   @map("consent_type")
+  action         ConsentAction
+  effectiveAt    DateTime      @map("effective_at") @db.Timestamptz(3)
+  textVersion    String        @map("text_version") @db.VarChar(50)
+  source         ConsentSource
+  evidenceFileId String?       @map("evidence_file_id") @db.Uuid
+  note           String?       @db.VarChar(500)
+  recordedById   String?       @map("recorded_by_id") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  parent       Parent      @relation(fields: [parentId], references: [id], onDelete: Restrict)
+  evidenceFile StoredFile? @relation(fields: [evidenceFileId], references: [id], onDelete: Restrict)
+  recordedBy   User?       @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([parentId, consentType, effectiveAt])
+  @@map("parent_consents")
+}
+
+/// Пакет импорта из внешней системы (перенос из «Зеро», ТЗ 1). Формат источника не определён — см. docs/import-zero.md.
+model ImportBatch {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  source      String            @db.VarChar(50)
+  status      ImportBatchStatus @default(PENDING)
+  fileName    String?           @map("file_name") @db.VarChar(255)
+  stats       Json?
+  errorReport Json?             @map("error_report")
+  createdById String?           @map("created_by_id") @db.Uuid
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  finishedAt  DateTime?         @map("finished_at") @db.Timestamptz(3)
+
+  createdBy  User?               @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  references ExternalReference[]
+
+  @@map("import_batches")
+}
+
+/// Внешний идентификатор записи старой системы: обеспечивает идемпотентность повторного импорта.
+model ExternalReference {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  source        String   @db.VarChar(50)
+  entityType    String   @map("entity_type") @db.VarChar(50)
+  externalId    String   @map("external_id") @db.VarChar(100)
+  entityId      String   @map("entity_id") @db.Uuid
+  importBatchId String?  @map("import_batch_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  importBatch ImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+
+  @@unique([source, entityType, externalId])
+  @@index([entityType, entityId])
+  @@map("external_references")
 }

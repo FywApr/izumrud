@@ -36,7 +36,8 @@ COPY --chown=node:node apps/api apps/api
 RUN pnpm --filter @izumrud/shared build && pnpm --filter @izumrud/api prisma:generate
 ENV NODE_ENV=development
 EXPOSE 3000
-CMD ["pnpm", "exec", "turbo", "run", "dev", "--filter=@izumrud/api...", "--ui=stream", "--env-mode=loose"]
+# Prisma Client генерируется при каждом старте: volume api-generated не устаревает после изменения схемы.
+CMD ["sh", "-c", "pnpm --filter @izumrud/api prisma:generate && exec pnpm exec turbo run dev --filter=@izumrud/api... --ui=stream --env-mode=loose"]
 
 # ---------- build: компиляция shared + api ----------
 FROM deps AS build

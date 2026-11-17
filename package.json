@@ -24,6 +24,7 @@
     "db:migrate": "pnpm --filter @izumrud/api prisma:migrate:deploy",
     "db:migrate:dev": "pnpm --filter @izumrud/api prisma:migrate:dev",
     "db:seed": "pnpm --filter @izumrud/api prisma:seed",
+    "db:seed:demo": "pnpm --filter @izumrud/api prisma:seed:demo",
     "db:studio": "pnpm --filter @izumrud/api prisma:studio",
     "prepare": "husky || true"
   },

@@ -3,6 +3,7 @@ import type { CurrentUser } from '@izumrud/shared';
 import { render } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { routes } from '@/app/routes';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { AuthContext, type AuthContextValue } from '@/shared/auth/auth-context';
 
 /** Тестовый пользователь без реальных персональных данных. */
@@ -34,7 +35,9 @@ export function renderWithAuth(path: string, auth: Partial<AuthContextValue>) {
   const utils = render(
     <QueryClientProvider client={queryClient}>
       <AuthContext value={value}>
-        <RouterProvider router={router} />
+        <TooltipProvider>
+          <RouterProvider router={router} />
+        </TooltipProvider>
       </AuthContext>
     </QueryClientProvider>,
   );

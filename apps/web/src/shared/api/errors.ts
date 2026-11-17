@@ -9,6 +9,7 @@ export class ApiError extends Error {
     message: string,
     readonly requestId?: string,
     readonly details?: ApiErrorResponse['details'],
+    readonly conflicts?: ApiErrorResponse['conflicts'],
   ) {
     super(message);
     this.name = 'ApiError';
@@ -24,7 +25,14 @@ export function toApiError(error: unknown): ApiError {
   if (isAxiosError(error)) {
     const body: unknown = error.response?.data;
     if (error.response && isApiErrorBody(body)) {
-      return new ApiError(body.statusCode, body.code, body.message, body.requestId, body.details);
+      return new ApiError(
+        body.statusCode,
+        body.code,
+        body.message,
+        body.requestId,
+        body.details,
+        body.conflicts,
+      );
     }
     if (error.response) {
       return new ApiError(error.response.status, 'INTERNAL_ERROR', error.message);

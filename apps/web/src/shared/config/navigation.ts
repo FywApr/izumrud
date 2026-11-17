@@ -19,11 +19,13 @@ export interface NavItem {
   /** Пункт скрывается без разрешения (сервер всё равно проверяет доступ). */
   permission?: PermissionCode;
   end?: boolean;
+  /** Дополнительные пути, при которых пункт считается активным. */
+  activePaths?: string[];
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { key: 'home', path: '/', icon: LayoutDashboard, end: true },
-  { key: 'childrenParents', path: '/children', icon: Users },
+  { key: 'childrenParents', path: '/children', icon: Users, activePaths: ['/parents'] },
   { key: 'enrollments', path: '/enrollments', icon: ClipboardList },
   { key: 'branches', path: '/branches', icon: Building2 },
   { key: 'groupsHalls', path: '/groups', icon: CalendarRange },
@@ -31,10 +33,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
 ];
 
 /** Бизнес-модули первого этапа и ссылки на пункты ТЗ (без реализации на этом шаге). */
-export const PLANNED_MODULES: Record<ModuleKey, { path: string; tz: string; items: string[] }> = {
+export const PLANNED_MODULES: Record<
+  ModuleKey,
+  { path: string; tz: string; items: string[]; ready?: boolean }
+> = {
   childrenParents: {
     path: '/children',
     tz: '2.1.1–2.1.6',
+    ready: true,
     items: [
       'Список детей с фильтрами, поиском и статусами',
       'Карточка ребёнка с родителями, услугами, посещаемостью, документами и историей',

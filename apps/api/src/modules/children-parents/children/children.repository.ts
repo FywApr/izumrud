@@ -1,0 +1,160 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../../../database/prisma.service.js';
+import type { Prisma } from '../../../generated/prisma/client.js';
+
+type Db = Prisma.TransactionClient | PrismaService;
+
+/** Поля, нужные для строки реестра. ИИН (шифротекст) сюда не входит — только признак наличия. */
+export const CHILD_LIST_SELECT = {
+  id: true,
+  code: true,
+  organizationId: true,
+  lastName: true,
+  firstName: true,
+  middleName: true,
+  birthDate: true,
+  status: true,
+  iinHash: true,
+  branches: {
+    select: { branch: { select: { id: true, name: true } } },
+    orderBy: { createdAt: 'asc' },
+  },
+  parents: {
+    select: {
+      id: true,
+      relationshipType: true,
+      isPrimaryContact: true,
+      isLegalRepresentative: true,
+      parent: {
+        select: {
+          id: true,
+          lastName: true,
+          firstName: true,
+          middleName: true,
+          phone: true,
+          whatsappPhone: true,
+          email: true,
+        },
+      },
+    },
+    orderBy: [{ isPrimaryContact: 'desc' }, { createdAt: 'asc' }],
+  },
+  documents: {
+    where: { documentType: 'MEDICAL_CERTIFICATE', status: 'ACTIVE' },
+    select: { expiresAt: true },
+  },
+} satisfies Prisma.ChildSelect;
+
+export const CHILD_DETAIL_SELECT = {
+  ...CHILD_LIST_SELECT,
+  notes: true,
+  photoFileId: true,
+  createdAt: true,
+  updatedAt: true,
+  archivedAt: true,
+  organization: { select: { id: true, name: true } },
+} satisfies Prisma.ChildSelect;
+
+export type ChildListRow = Prisma.ChildGetPayload<{ select: typeof CHILD_LIST_SELECT }>;
+export type ChildDetailRow = Prisma.ChildGetPayload<{ select: typeof CHILD_DETAIL_SELECT }>;
+
+/** Слой доступа к данным детей (Prisma). Бизнес-правила — в ChildrenService. */
+@Injectable()
+export class ChildrenRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async findPage(
+    where: Prisma.ChildWhereInput,
+    orderBy: Prisma.ChildOrderByWithRelationInput[],
+    skip: number,
+    take: number,
+  ): Promise<{ total: number; rows: ChildListRow[] }> {
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.child.count({ where }),
+      this.prisma.child.findMany({ where, orderBy, skip, take, select: CHILD_LIST_SELECT }),
+    ]);
+    return { total, rows };
+  }
+
+  findMany(where: Prisma.ChildWhereInput, take: number): Promise<ChildListRow[]> {
+    return this.prisma.child.findMany({
+      where,
+      take,
+      select: CHILD_LIST_SELECT,
+      orderBy: { searchName: 'asc' },
+    });
+  }
+
+  findDetail(id: string, db: Db = this.prisma): Promise<ChildDetailRow | null> {
+    return db.child.findUnique({ where: { id }, select: CHILD_DETAIL_SELECT });
+  }
+
+  findSensitive(id: string) {
+    return this.prisma.child.findUnique({
+      where: { id },
+      select: { id: true, iinEncrypted: true, iinKeyVersion: true },
+    });
+  }
+
+  /** Снимок полей для аудита (без ИИН — он отражается только признаком изменения). */
+  findSnapshot(id: string, db: Db = this.prisma) {
+    return db.child.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        organizationId: true,
+        lastName: true,
+        firstName: true,
+        middleName: true,
+        birthDate: true,
+        status: true,
+        notes: true,
+        iinHash: true,
+        archivedAt: true,
+        branches: { select: { branchId: true }, orderBy: { createdAt: 'asc' } },
+      },
+    });
+  }
+
+  findByIinHash(organizationId: string, iinHash: string, db: Db = this.prisma) {
+    return db.child.findUnique({
+      where: { organizationId_iinHash: { organizationId, iinHash } },
+      select: {
+        id: true,
+        code: true,
+        lastName: true,
+        firstName: true,
+        middleName: true,
+        branches: { select: { branchId: true } },
+      },
+    });
+  }
+
+  findNameBirthMatches(
+    organizationId: string,
+    lastName: string,
+    firstName: string,
+    birthDate: Date,
+    db: Db = this.prisma,
+  ) {
+    return db.child.findMany({
+      where: {
+        organizationId,
+        birthDate,
+        lastName: { equals: lastName, mode: 'insensitive' },
+        firstName: { equals: firstName, mode: 'insensitive' },
+      },
+      take: 20,
+      select: {
+        id: true,
+        code: true,
+        organizationId: true,
+        lastName: true,
+        firstName: true,
+        middleName: true,
+        birthDate: true,
+        branches: { select: { branchId: true } },
+      },
+    });
+  }
+}

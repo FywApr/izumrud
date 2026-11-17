@@ -38,6 +38,9 @@ export default defineConfig({
       S3_AUTO_CREATE_BUCKET: 'false',
       JWT_ACCESS_SECRET: 'integration-tests-only-secret-0123456789abcdef',
       AUTH_COOKIE_SECURE: 'true',
+      // Тестовые ключи (только для тестовой БД).
+      PII_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+      PII_HMAC_KEY: Buffer.alloc(32, 9).toString('base64'),
       AUTH_RATE_LIMIT_PER_MINUTE: '1000',
       SWAGGER_ENABLED: 'false',
     },

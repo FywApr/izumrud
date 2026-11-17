@@ -9,7 +9,13 @@ import {
 } from '@/shared/auth/route-guards';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { LoginPage } from '@/pages/LoginPage';
+import { ChildCreatePage } from '@/pages/children/ChildCreatePage';
+import { ChildDetailPage } from '@/pages/children/ChildDetailPage';
+import { ChildrenListPage } from '@/pages/children/ChildrenListPage';
 import { ModulePlaceholderPage } from '@/pages/ModulePlaceholderPage';
+import { ParentCreatePage } from '@/pages/parents/ParentCreatePage';
+import { ParentDetailPage } from '@/pages/parents/ParentDetailPage';
+import { ParentsListPage } from '@/pages/parents/ParentsListPage';
 import { NotFoundPage, RouteErrorPage } from '@/pages/NotFoundPage';
 import { AuditLogPage } from '@/pages/settings/AuditLogPage';
 import { ProfileSettingsPage } from '@/pages/settings/ProfileSettingsPage';
@@ -40,8 +46,67 @@ export const routes: RouteObject[] = [
           { index: true, element: <DashboardPage /> },
           {
             path: 'children',
-            element: <ModulePlaceholderPage module="childrenParents" />,
-            handle: crumb((m) => m.nav.childrenParents),
+            handle: crumb((m) => m.cp.section.children),
+            children: [
+              {
+                index: true,
+                element: (
+                  <RequirePermission permission={PERMISSIONS.CHILDREN_READ}>
+                    <ChildrenListPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: 'new',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.CHILDREN_CREATE}>
+                    <ChildCreatePage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.cp.create.title),
+              },
+              {
+                path: ':id',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.CHILDREN_READ}>
+                    <ChildDetailPage />
+                  </RequirePermission>
+                ),
+                handle: crumb(() => 'Карточка ребёнка'),
+              },
+            ],
+          },
+          {
+            path: 'parents',
+            handle: crumb((m) => m.cp.section.parents),
+            children: [
+              {
+                index: true,
+                element: (
+                  <RequirePermission permission={PERMISSIONS.PARENTS_READ}>
+                    <ParentsListPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: 'new',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.PARENTS_CREATE}>
+                    <ParentCreatePage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.cp.parents.createTitle),
+              },
+              {
+                path: ':id',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.PARENTS_READ}>
+                    <ParentDetailPage />
+                  </RequirePermission>
+                ),
+                handle: crumb(() => 'Карточка родителя'),
+              },
+            ],
           },
           {
             path: 'enrollments',

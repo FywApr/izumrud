@@ -93,6 +93,33 @@ export class AccessControlService {
     }));
   }
 
+  /** Активные филиалы, в которых у пользователя есть указанное разрешение. */
+  async listBranches(context: AccessContext, permission: PermissionCode) {
+    const scope = context.scopeFilter(permission);
+    if (scope.kind === 'none') return [];
+    const where: Prisma.BranchWhereInput =
+      scope.kind === 'all'
+        ? { status: 'ACTIVE' }
+        : {
+            status: 'ACTIVE',
+            OR: [
+              ...(scope.organizationIds.length
+                ? [{ organizationId: { in: scope.organizationIds } }]
+                : []),
+              ...(scope.branchIds.length ? [{ id: { in: scope.branchIds } }] : []),
+            ],
+          };
+    return this.prisma.branch.findMany({
+      where,
+      orderBy: [{ organization: { name: 'asc' } }, { name: 'asc' }],
+      select: {
+        id: true,
+        name: true,
+        organization: { select: { id: true, name: true, type: true } },
+      },
+    });
+  }
+
   async listRoles(): Promise<RoleView[]> {
     const roles = await this.prisma.role.findMany({
       orderBy: { createdAt: 'asc' },

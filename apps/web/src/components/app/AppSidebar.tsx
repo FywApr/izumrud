@@ -1,5 +1,5 @@
 import { Gem } from 'lucide-react';
-import { NavLink } from 'react-router';
+import { NavLink, useLocation } from 'react-router';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/shared/auth/auth-context';
 import { NAV_ITEMS } from '@/shared/config/navigation';
@@ -24,6 +24,9 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const m = useMessages();
   const { can } = useAuth();
   const items = NAV_ITEMS.filter((item) => !item.permission || can(item.permission));
+  const { pathname } = useLocation();
+  const extraActive = (paths?: string[]) =>
+    (paths ?? []).some((path) => pathname === path || pathname.startsWith(`${path}/`));
 
   return (
     <nav aria-label={m.nav.mainSection} className="flex flex-col gap-1">
@@ -33,19 +36,23 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           to={item.path}
           end={item.end}
           onClick={onNavigate}
-          className={({ isActive }) =>
-            cn(
+          className={({ isActive: routeActive }) => {
+            const isActive = routeActive || extraActive(item.activePaths);
+            return cn(
               'flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors',
               'text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
               'focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none',
               isActive && 'bg-sidebar-accent text-sidebar-accent-foreground shadow-inner',
-            )
-          }
+            );
+          }}
         >
-          {({ isActive }) => (
+          {({ isActive: routeActive }) => (
             <>
               <item.icon
-                className={cn('size-4.5 shrink-0', isActive && 'text-sidebar-primary')}
+                className={cn(
+                  'size-4.5 shrink-0',
+                  (routeActive || extraActive(item.activePaths)) && 'text-sidebar-primary',
+                )}
                 aria-hidden
               />
               <span className="truncate">{m.nav[item.key]}</span>

@@ -10,15 +10,15 @@ import { DatabaseModule } from './database/database.module.js';
 import { AccessControlModule } from './modules/access-control/access-control.module.js';
 import { AuditModule } from './modules/audit/audit.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
+import { ChildrenParentsModule } from './modules/children-parents/children-parents.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { QueuesModule } from './modules/queues/queues.module.js';
 import { StorageModule } from './modules/storage/storage.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 
 /**
- * Корневой модуль. Инфраструктурные модули подключены здесь; бизнес-модули
- * (children-parents, enrollments-services, branches, groups-halls) будут добавлены
- * по мере реализации — см. src/modules/<module>/README.md.
+ * Корневой модуль. Бизнес-модули: children-parents (реализован);
+ * enrollments-services, branches, groups-halls — см. src/modules/<module>/README.md.
  */
 @Module({
   imports: [
@@ -32,6 +32,7 @@ import { UsersModule } from './modules/users/users.module.js';
     UsersModule,
     AuthModule,
     HealthModule,
+    ChildrenParentsModule,
   ],
   providers: [
     { provide: APP_PIPE, useFactory: createValidationPipe },

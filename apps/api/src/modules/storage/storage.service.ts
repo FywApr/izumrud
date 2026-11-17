@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   CreateBucketCommand,
+  DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
   PutObjectCommand,
@@ -8,6 +9,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { Readable } from 'node:stream';
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import type { PermissionCode } from '@izumrud/shared';
 import { AppException } from '../../common/errors/app.exception.js';
@@ -157,5 +159,28 @@ export class StorageService implements OnModuleInit, OnModuleDestroy {
       { expiresIn },
     );
     return { url, expiresIn };
+  }
+
+  /**
+   * Потоковое чтение объекта для отдачи через API (same-origin). Вызывающий сервис ОБЯЗАН
+   * предварительно проверить права на сущность-владельца файла.
+   */
+  async getObjectStream(key: string): Promise<{ stream: Readable; contentLength?: number }> {
+    const response = await this.client.send(
+      new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+    );
+    const body = response.Body;
+    if (!body) throw new Error('Пустой ответ хранилища');
+    const stream =
+      body instanceof Readable ? body : Readable.fromWeb(body.transformToWebStream() as never);
+    return {
+      stream,
+      ...(response.ContentLength !== undefined ? { contentLength: response.ContentLength } : {}),
+    };
+  }
+
+  /** Удаление объекта (компенсация при ошибке записи метаданных в БД). */
+  async deleteObject(key: string): Promise<void> {
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
   }
 }

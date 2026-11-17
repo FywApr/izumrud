@@ -8,9 +8,9 @@ describe('permission catalog', () => {
     expect([...ALL_PERMISSION_CODES].sort()).toEqual(Object.values(PERMISSIONS).sort());
   });
 
-  it('коды разрешений имеют формат module.action', () => {
+  it('коды разрешений имеют формат module.action[.subaction]', () => {
     for (const code of ALL_PERMISSION_CODES) {
-      expect(code).toMatch(/^[a-z_]+\.[a-z_]+$/);
+      expect(code).toMatch(/^[a-z_]+(\.[a-z_]+)+$/);
     }
   });
 });

@@ -45,7 +45,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['apps/api/prisma/seed.ts'],
+    files: ['apps/api/prisma/seed*.ts'],
     rules: { 'no-console': 'off' },
   },
   // Frontend

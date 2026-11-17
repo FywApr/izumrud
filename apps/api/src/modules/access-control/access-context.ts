@@ -84,6 +84,19 @@ export class AccessContext {
     });
   }
 
+  /**
+   * Ресурс, прикреплённый к организации и (возможно) нескольким филиалам — например, ребёнок.
+   * Доступ есть, если область покрывает организацию или хотя бы один из филиалов.
+   */
+  canAccessAny(
+    permission: PermissionCode,
+    organizationId: string,
+    branchIds: readonly string[],
+  ): boolean {
+    if (this.canAccess(permission, { organizationId })) return true;
+    return branchIds.some((branchId) => this.canAccess(permission, { organizationId, branchId }));
+  }
+
   /** Фильтр для выборок: какие организации/филиалы доступны по разрешению. */
   scopeFilter(permission: PermissionCode): ScopeFilter {
     const scopes = this.byPermission.get(permission);

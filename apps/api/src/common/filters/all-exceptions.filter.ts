@@ -6,7 +6,12 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common';
-import type { ApiErrorResponse, ErrorCode, ValidationIssue } from '@izumrud/shared';
+import type {
+  ApiErrorResponse,
+  ConflictCandidate,
+  ErrorCode,
+  ValidationIssue,
+} from '@izumrud/shared';
 import type { Request, Response } from 'express';
 import { Prisma } from '../../generated/prisma/client.js';
 import { AppException } from '../errors/app.exception.js';
@@ -17,6 +22,8 @@ const STATUS_TO_CODE: Partial<Record<number, ErrorCode>> = {
   [HttpStatus.FORBIDDEN]: 'FORBIDDEN',
   [HttpStatus.NOT_FOUND]: 'NOT_FOUND',
   [HttpStatus.CONFLICT]: 'CONFLICT',
+  [HttpStatus.PAYLOAD_TOO_LARGE]: 'PAYLOAD_TOO_LARGE',
+  [HttpStatus.UNSUPPORTED_MEDIA_TYPE]: 'UNSUPPORTED_MEDIA_TYPE',
   [HttpStatus.TOO_MANY_REQUESTS]: 'TOO_MANY_REQUESTS',
   [HttpStatus.SERVICE_UNAVAILABLE]: 'SERVICE_UNAVAILABLE',
 };
@@ -37,6 +44,7 @@ interface Normalized {
   code: ErrorCode;
   message: string;
   details?: ValidationIssue[];
+  conflicts?: ConflictCandidate[];
 }
 
 /**
@@ -66,6 +74,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       code: normalized.code,
       message: normalized.message,
       ...(normalized.details ? { details: normalized.details } : {}),
+      ...(normalized.conflicts ? { conflicts: normalized.conflicts } : {}),
       ...(requestId ? { requestId } : {}),
       timestamp: new Date().toISOString(),
       path: request.path,
@@ -83,6 +92,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
         code: exception.code,
         message: exception.message,
         ...(exception.details ? { details: exception.details } : {}),
+        ...(exception.conflicts ? { conflicts: exception.conflicts } : {}),
       };
     }
 

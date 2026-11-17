@@ -10,6 +10,16 @@ const optionalString = z.preprocess(
   z.string().optional(),
 );
 
+/** Base64-ключ заданной минимальной длины в байтах. */
+const base64Key = (minBytes: number) =>
+  z
+    .string()
+    .refine((value) => /^[A-Za-z0-9+/]+={0,2}$/.test(value), 'Ожидается base64')
+    .refine(
+      (value) => Buffer.from(value, 'base64').length >= minBytes,
+      `Ключ должен содержать не менее ${minBytes} байт`,
+    );
+
 const csvUrls = z
   .string()
   .transform((value) =>
@@ -49,6 +59,11 @@ export const envSchema = z
     REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(7),
     SESSION_MAX_LIFETIME_DAYS: z.coerce.number().int().min(1).max(365).default(30),
     AUTH_COOKIE_SECURE: booleanFromString.default(true),
+    PII_ENCRYPTION_KEY: base64Key(32).refine(
+      (value) => Buffer.from(value, 'base64').length === 32,
+      'PII_ENCRYPTION_KEY должен быть ровно 32 байта (AES-256)',
+    ),
+    PII_HMAC_KEY: base64Key(32),
     AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).max(10_000).default(10),
 
     SWAGGER_ENABLED: booleanFromString.default(false),

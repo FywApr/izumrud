@@ -2,7 +2,10 @@
  * Русские тексты интерфейса. Для добавления языка создайте объект того же типа (Messages)
  * и подключите его в shared/i18n/index.ts — компоненты читают тексты только через useMessages().
  */
+import { ruChildren } from './ru.children';
+
 export const ru = {
+  cp: ruChildren,
   app: {
     name: 'IZUMRUD',
     tagline: 'Сеть школ гимнастики',
@@ -81,6 +84,7 @@ export const ru = {
     systemTitle: 'Состояние системы',
     modulesTitle: 'Модули первого этапа',
     moduleStatusPreparing: 'Готовится',
+    moduleStatusReady: 'Доступен',
     lastLogin: 'Последний вход',
   },
   settings: {

@@ -13,6 +13,8 @@ const base = {
   S3_SECRET_KEY: 'secret-key',
   S3_BUCKET: 'izumrud-private',
   JWT_ACCESS_SECRET: 'a'.repeat(48),
+  PII_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
+  PII_HMAC_KEY: Buffer.alloc(32, 2).toString('base64'),
 };
 
 describe('validateEnv', () => {
@@ -33,6 +35,13 @@ describe('validateEnv', () => {
     } catch (error) {
       expect(String(error)).not.toContain('short-secret');
     }
+  });
+
+  it('требует ключ шифрования ПДн ровно 32 байта', () => {
+    expect(() =>
+      validateEnv({ ...base, PII_ENCRYPTION_KEY: Buffer.alloc(16).toString('base64') }),
+    ).toThrow(/PII_ENCRYPTION_KEY/);
+    expect(() => validateEnv({ ...base, PII_HMAC_KEY: undefined })).toThrow(/PII_HMAC_KEY/);
   });
 
   it('в production запрещает небезопасные cookie и Swagger без пароля', () => {

@@ -1,5 +1,5 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
-import type { ErrorCode, ValidationIssue } from '@izumrud/shared';
+import type { ConflictCandidate, ErrorCode, ValidationIssue } from '@izumrud/shared';
 
 /** Исключение с машинно-читаемым кодом из единого справочника ErrorCode. */
 export class AppException extends HttpException {
@@ -8,8 +8,27 @@ export class AppException extends HttpException {
     message: string,
     status: HttpStatus,
     readonly details?: ValidationIssue[],
+    readonly conflicts?: ConflictCandidate[],
   ) {
-    super({ code, message, details }, status);
+    super({ code, message, details, conflicts }, status);
+  }
+
+  static conflict(message: string, conflicts?: ConflictCandidate[]) {
+    return new AppException('CONFLICT', message, HttpStatus.CONFLICT, undefined, conflicts);
+  }
+
+  static possibleDuplicate(message: string, conflicts: ConflictCandidate[]) {
+    return new AppException(
+      'POSSIBLE_DUPLICATE',
+      message,
+      HttpStatus.CONFLICT,
+      undefined,
+      conflicts,
+    );
+  }
+
+  static badRequest(message: string) {
+    return new AppException('BAD_REQUEST', message, HttpStatus.BAD_REQUEST);
   }
 
   static unauthorized(message = 'Требуется авторизация', code: ErrorCode = 'UNAUTHORIZED') {
