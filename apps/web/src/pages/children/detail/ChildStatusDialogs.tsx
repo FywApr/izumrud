@@ -60,9 +60,7 @@ export function StatusChangeDialog({ child }: { child: ChildDetail }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm">
-          {m.actions.changeStatus}
-        </Button>
+        <Button variant="outline">{m.actions.changeStatus}</Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
@@ -145,8 +143,11 @@ export function ArchiveDialog({ child }: { child: ChildDetail }) {
       <DialogTrigger asChild>
         <Button
           variant={isArchived ? 'outline' : 'ghost'}
-          size="sm"
-          className={isArchived ? undefined : 'text-destructive'}
+          className={
+            isArchived
+              ? undefined
+              : 'text-destructive hover:bg-destructive/10 hover:text-destructive'
+          }
         >
           {isArchived ? m.actions.restore : m.actions.archive}
         </Button>

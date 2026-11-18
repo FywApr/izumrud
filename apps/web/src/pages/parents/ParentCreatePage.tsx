@@ -5,7 +5,7 @@ import {
   type ParentRelationType,
 } from '@izumrud/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2 } from 'lucide-react';
+import { Loader2, UserRound } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -15,7 +15,8 @@ import { DuplicateDialog } from '@/components/children-parents/DuplicateDialog';
 import { UnsavedChangesGuard } from '@/components/children-parents/UnsavedChangesGuard';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { SectionTitle } from '@/components/common/SectionTitle';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -107,7 +108,11 @@ export function ParentCreatePage() {
   }
 
   return (
-    <form onSubmit={handleSubmit((values) => submit(values))} noValidate className="space-y-5">
+    <form
+      onSubmit={handleSubmit((values) => submit(values))}
+      noValidate
+      className="mx-auto max-w-4xl space-y-5"
+    >
       <UnsavedChangesGuard when={formState.isDirty && !saved} />
       <PageHeader
         title={p.createTitle}
@@ -115,8 +120,11 @@ export function ParentCreatePage() {
           linkedChild.data ? `${m.cp.parents.linkChild}: ${linkedChild.data.fullName}` : undefined
         }
       />
-      <Card>
-        <CardContent className="space-y-4 pt-6">
+      <Card className="surface">
+        <CardHeader>
+          <SectionTitle icon={UserRound}>{p.fields.sectionTitle}</SectionTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
           <ParentFields register={register} errors={formState.errors} phoneValue={phoneValue} />
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">

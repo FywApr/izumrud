@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { PARENT_RELATION_TYPES, PERMISSIONS, type ConflictCandidate } from '@izumrud/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2 } from 'lucide-react';
+import { Baby, Loader2, MapPin, NotebookText, Users, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router';
@@ -13,7 +13,8 @@ import { UnsavedChangesGuard } from '@/components/children-parents/UnsavedChange
 import { FormField } from '@/components/common/FormField';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { SectionTitle } from '@/components/common/SectionTitle';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -33,11 +34,19 @@ import { useMessages } from '@/shared/i18n';
 import { todayInAlmaty } from '@/shared/lib/files';
 import { createChildSchema, type CreateChildForm } from './child-form-schema';
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({
+  title,
+  icon: Icon,
+  children,
+}: {
+  title: string;
+  icon: LucideIcon;
+  children: ReactNode;
+}) {
   return (
-    <Card>
+    <Card className="surface">
       <CardHeader>
-        <CardTitle className="text-base">{title}</CardTitle>
+        <SectionTitle icon={Icon}>{title}</SectionTitle>
       </CardHeader>
       <CardContent className="grid gap-4 sm:grid-cols-2">{children}</CardContent>
     </Card>
@@ -181,7 +190,11 @@ export function ChildCreatePage() {
   const noBranches = branches.isSuccess && branches.data.length === 0;
 
   return (
-    <form onSubmit={handleSubmit((values) => submit(values))} noValidate className="space-y-5">
+    <form
+      onSubmit={handleSubmit((values) => submit(values))}
+      noValidate
+      className="mx-auto max-w-5xl space-y-5"
+    >
       <UnsavedChangesGuard when={isDirty && !saved} />
       <PageHeader title={c.title} />
 
@@ -191,7 +204,7 @@ export function ChildCreatePage() {
         </p>
       ) : null}
 
-      <Section title={c.childSection}>
+      <Section title={c.childSection} icon={Baby}>
         <FormField label={c.lastName} error={errors.lastName} required>
           <Input autoComplete="off" {...register('lastName')} />
         </FormField>
@@ -223,7 +236,7 @@ export function ChildCreatePage() {
         </div>
       </Section>
 
-      <Section title={c.placementSection}>
+      <Section title={c.placementSection} icon={MapPin}>
         <FormField
           label={c.branch}
           error={errors.branchId}
@@ -268,9 +281,9 @@ export function ChildCreatePage() {
         </FormField>
       </Section>
 
-      <Card>
+      <Card className="surface">
         <CardHeader>
-          <CardTitle className="text-base">{c.parentSection}</CardTitle>
+          <SectionTitle icon={Users}>{c.parentSection}</SectionTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <Controller
@@ -403,9 +416,9 @@ export function ChildCreatePage() {
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="surface">
         <CardHeader>
-          <CardTitle className="text-base">{c.extraSection}</CardTitle>
+          <SectionTitle icon={NotebookText}>{c.extraSection}</SectionTitle>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <FormField label={c.notes} error={errors.notes}>
@@ -417,7 +430,7 @@ export function ChildCreatePage() {
         </CardContent>
       </Card>
 
-      <div className="sticky bottom-0 -mx-4 flex justify-end gap-2 border-t bg-background/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-xl sm:border">
+      <div className="surface sticky bottom-2 z-10 flex justify-end gap-2 px-4 py-3">
         <Button asChild variant="outline">
           <Link to="/children">{c.cancel}</Link>
         </Button>

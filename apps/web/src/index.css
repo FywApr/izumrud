@@ -51,7 +51,7 @@
 
 :root {
   /* IZUMRUD: светлая тема с изумрудными акцентами (emerald). Тёмная тема не входит в объём этапа. */
-  --background: oklch(0.985 0.004 165);
+  --background: oklch(0.975 0.006 160);
   --foreground: oklch(0.21 0.02 170);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.21 0.02 170);
@@ -61,12 +61,12 @@
   --primary-foreground: oklch(0.985 0.01 165);
   --secondary: oklch(0.962 0.018 166);
   --secondary-foreground: oklch(0.378 0.077 168.94);
-  --muted: oklch(0.967 0.006 165);
+  --muted: oklch(0.968 0.006 160);
   --muted-foreground: oklch(0.5 0.02 170);
   --accent: oklch(0.95 0.052 163.051);
   --accent-foreground: oklch(0.378 0.077 168.94);
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.91 0.01 165);
+  --border: oklch(0.925 0.008 160);
   --input: oklch(0.89 0.012 165);
   --ring: oklch(0.596 0.145 163.225);
   --chart-1: oklch(0.596 0.145 163.225);
@@ -74,14 +74,14 @@
   --chart-3: oklch(0.508 0.118 165.612);
   --chart-4: oklch(0.432 0.095 166.913);
   --chart-5: oklch(0.378 0.077 168.94);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.262 0.051 172.552);
+  --radius: 0.75rem;
+  --sidebar: oklch(0.28 0.062 166);
   --sidebar-foreground: oklch(0.95 0.02 165);
   --sidebar-primary: oklch(0.765 0.177 163.223);
   --sidebar-primary-foreground: oklch(0.262 0.051 172.552);
-  --sidebar-accent: oklch(0.33 0.06 170);
+  --sidebar-accent: oklch(0.43 0.098 160);
   --sidebar-accent-foreground: oklch(0.985 0.01 165);
-  --sidebar-border: oklch(0.36 0.05 170);
+  --sidebar-border: oklch(0.34 0.06 166);
   --sidebar-ring: oklch(0.696 0.17 162.48);
 }
 
@@ -100,5 +100,31 @@
   /* Цифры в таблицах — моноширинные для выравнивания. */
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Поверхности в стиле макетов ТЗ: белая карточка, крупное скругление, мягкая тень. */
+@layer components {
+  .surface {
+    @apply rounded-2xl border border-border/70 bg-card text-card-foreground;
+    box-shadow:
+      0 1px 2px oklch(0.3 0.03 165 / 0.04),
+      0 6px 20px oklch(0.3 0.03 165 / 0.05);
+  }
+  /* Единая высота полей ввода и селектов (40px) — читаемо и удобно на сенсорных экранах. */
+  [data-slot='input'] {
+    @apply h-10 rounded-lg bg-card;
+  }
+  [data-slot='select-trigger'][data-size='default'] {
+    @apply h-10 rounded-lg bg-card;
+  }
+  [data-slot='textarea'] {
+    @apply rounded-lg bg-card;
+  }
+  /* Тёмно-изумрудный градиент боковой панели. */
+  .sidebar-gradient {
+    background:
+      radial-gradient(120% 60% at 0% 100%, oklch(0.42 0.1 160 / 0.55), transparent 60%),
+      linear-gradient(180deg, oklch(0.3 0.065 166) 0%, oklch(0.25 0.055 168) 100%);
   }
 }

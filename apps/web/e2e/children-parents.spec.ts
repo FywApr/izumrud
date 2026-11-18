@@ -64,7 +64,7 @@ test('Вход → Дети → Добавить ребёнка с новым р
   await expect(page.getByText('Нет данных').first()).toBeVisible();
   await expect(page.getByText(/0\s?₸/)).toHaveCount(0);
   await page.getByRole('tab', { name: 'Родители' }).click();
-  await expect(page.getByRole('link', { name: `${lastName} Алия` })).toBeVisible();
+  await expect(page.getByRole('link', { name: `${lastName} Алия`, exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'История' }).click();
   await expect(page.getByText('Карточка создана')).toBeVisible();
 });
@@ -98,7 +98,9 @@ test('Вход → Родители → Добавить родителя → П
   await dialog.getByTestId('link-child-submit').click();
   await page.getByRole('tab', { name: 'Дети' }).click();
   await expect(
-    page.getByTestId('parent-children').getByRole('link', { name: `${childName} Данияр` }),
+    page
+      .getByTestId('parent-children')
+      .getByRole('link', { name: `${childName} Данияр`, exact: true }),
   ).toBeVisible();
 });
 
@@ -115,8 +117,11 @@ test('Поиск и фильтры синхронизируются с URL', asy
   await page.goto('/children');
   await page.getByRole('searchbox').fill(lastName);
   await expect(page).toHaveURL(new RegExp(`q=${encodeURIComponent(lastName)}`));
-  await expect(page.getByRole('link', { name: `${lastName} Ерлан` })).toBeVisible();
+  await expect(page.getByRole('link', { name: `${lastName} Ерлан`, exact: true })).toBeVisible();
 
+  // На узких экранах фильтры свёрнуты за кнопкой «Фильтры».
+  const filtersToggle = page.getByRole('button', { name: /^Фильтры/ });
+  if (await filtersToggle.isVisible()) await filtersToggle.click();
   await page.getByRole('combobox', { name: 'Статус' }).click();
   await page.getByRole('option', { name: 'Холодная база' }).click();
   await expect(page).toHaveURL(/status=COLD/);
@@ -124,11 +129,11 @@ test('Поиск и фильтры синхронизируются с URL', asy
 
   await page.getByRole('combobox', { name: 'Статус' }).click();
   await page.getByRole('option', { name: 'Пробное занятие' }).click();
-  await expect(page.getByRole('link', { name: `${lastName} Ерлан` })).toBeVisible();
+  await expect(page.getByRole('link', { name: `${lastName} Ерлан`, exact: true })).toBeVisible();
 
   // Состояние восстанавливается из URL после перезагрузки
   await page.reload();
-  await expect(page.getByRole('link', { name: `${lastName} Ерлан` })).toBeVisible();
+  await expect(page.getByRole('link', { name: `${lastName} Ерлан`, exact: true })).toBeVisible();
 });
 
 test('Запрет доступа к персональным данным другого филиала', async ({ page }) => {

@@ -10,7 +10,7 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet';
 import { useMessages } from '@/shared/i18n';
-import { AppSidebar, BrandMark, SidebarNav } from './AppSidebar';
+import { AppSidebar, BrandMark, SidebarMotto, SidebarNav } from './AppSidebar';
 import { Breadcrumbs } from './Breadcrumbs';
 import { UserMenu } from './UserMenu';
 
@@ -33,7 +33,7 @@ export function ApplicationShell() {
       <AppSidebar />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b bg-card/90 px-3 backdrop-blur supports-[backdrop-filter]:bg-card/75 sm:px-6">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-border/60 bg-background/85 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/70 sm:px-6 lg:h-18 lg:border-transparent lg:px-8">
           <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
             <SheetTrigger asChild>
               <Button
@@ -47,15 +47,18 @@ export function ApplicationShell() {
             </SheetTrigger>
             <SheetContent
               side="left"
-              className="w-72 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground"
+              className="sidebar-gradient flex w-72 flex-col border-sidebar-border p-0 text-sidebar-foreground"
             >
               <SheetTitle className="sr-only">{m.nav.mainSection}</SheetTitle>
               <SheetDescription className="sr-only">{m.app.tagline}</SheetDescription>
-              <div className="flex h-16 items-center px-5">
+              <div className="flex h-20 items-center px-5">
                 <BrandMark />
               </div>
-              <div className="px-3 py-4">
+              <div className="flex-1 overflow-y-auto px-3 py-2">
                 <SidebarNav onNavigate={() => setMobileOpen(false)} />
+              </div>
+              <div className="p-4">
+                <SidebarMotto />
               </div>
             </SheetContent>
           </Sheet>
@@ -68,7 +71,7 @@ export function ApplicationShell() {
 
         <main
           id="main-content"
-          className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6 sm:py-6 lg:px-8"
+          className="mx-auto w-full max-w-[1600px] flex-1 px-4 pt-2 pb-8 sm:px-6"
         >
           <Outlet />
         </main>

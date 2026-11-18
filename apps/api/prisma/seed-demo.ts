@@ -3,7 +3,8 @@
  *  - организация и два филиала (бизнес-модуль «Филиалы» ещё не реализован, а дети требуют филиал);
  *  - роль `demo_branch_operator` (несистемная) с правами модуля «Дети и родители» без ИИН и медицины;
  *  - пользователь этой роли в первом филиале (E2E_BRANCH_USER_EMAIL / E2E_BRANCH_USER_PASSWORD);
- *  - один ребёнок во втором филиале — для проверки, что чужие данные недоступны.
+ *  - один ребёнок во втором филиале — для проверки, что чужие данные недоступны;
+ *  - десять вымышленных семей (ребёнок + родитель) для наглядного реестра.
  * Идемпотентен. Отказывается работать при NODE_ENV=production. Существующие данные не изменяет.
  */
 import path from 'node:path';
@@ -125,10 +126,166 @@ async function main(): Promise<void> {
         });
       });
     }
-    console.log(`Демо-данные готовы: ${ORG_NAME}; пользователь ${email} (филиал «${BRANCH_1}»)`);
+    const createdFamilies = await seedDemoFamilies(prisma, org.id, [b1.id, b2.id]);
+    console.log(
+      `Демо-данные готовы: ${ORG_NAME}; пользователь ${email} (филиал «${BRANCH_1}»)` +
+        (createdFamilies ? `; добавлено семей: ${createdFamilies}` : ''),
+    );
   } finally {
     await prisma.$disconnect();
   }
+}
+
+/**
+ * Вымышленные семьи для наглядного реестра (ФИО собраны из распространённых имён, телефоны —
+ * из зарезервированного диапазона +7 700 000 0xxx, e-mail — домен example.test).
+ * Статусы только «Пробное занятие» и «Холодная база»: «Действующий клиент» выставляет модуль
+ * «Зачисление и услуги» (ТЗ 2.1.7), которого ещё нет. Документов и ИИН нет.
+ */
+type DemoFamily = {
+  child: [lastName: string, firstName: string, middleName: string | null, birthDate: string];
+  status: 'TRIAL' | 'COLD';
+  branch: 0 | 1;
+  parent: [lastName: string, firstName: string, middleName: string | null];
+  relation: 'MOTHER' | 'FATHER' | 'GUARDIAN';
+};
+
+const DEMO_FAMILIES: DemoFamily[] = [
+  {
+    child: ['Ахметова', 'Амина', 'Ерлановна', '2017-04-12'],
+    status: 'TRIAL',
+    branch: 0,
+    parent: ['Ахметова', 'Динара', 'Сериковна'],
+    relation: 'MOTHER',
+  },
+  {
+    child: ['Иванова', 'София', 'Андреевна', '2018-09-03'],
+    status: 'TRIAL',
+    branch: 0,
+    parent: ['Иванова', 'Ольга', 'Викторовна'],
+    relation: 'MOTHER',
+  },
+  {
+    child: ['Нурланова', 'Айлин', null, '2019-01-25'],
+    status: 'COLD',
+    branch: 0,
+    parent: ['Нурланов', 'Бауыржан', 'Маратович'],
+    relation: 'FATHER',
+  },
+  {
+    child: ['Ким', 'Валерия', 'Сергеевна', '2016-06-30'],
+    status: 'TRIAL',
+    branch: 0,
+    parent: ['Ким', 'Елена', 'Олеговна'],
+    relation: 'MOTHER',
+  },
+  {
+    child: ['Садыкова', 'Томирис', 'Асхатовна', '2015-11-08'],
+    status: 'COLD',
+    branch: 0,
+    parent: ['Садыкова', 'Гульнара', 'Тимуровна'],
+    relation: 'MOTHER',
+  },
+  {
+    child: ['Петрова', 'Алиса', 'Дмитриевна', '2018-02-14'],
+    status: 'TRIAL',
+    branch: 0,
+    parent: ['Петрова', 'Наталья', 'Игоревна'],
+    relation: 'MOTHER',
+  },
+  {
+    child: ['Жумабекова', 'Аружан', null, '2017-07-19'],
+    status: 'TRIAL',
+    branch: 0,
+    parent: ['Жумабекова', 'Сауле', 'Кайратовна'],
+    relation: 'GUARDIAN',
+  },
+  {
+    child: ['Смирнова', 'Ева', 'Павловна', '2019-05-02'],
+    status: 'COLD',
+    branch: 0,
+    parent: ['Смирнов', 'Павел', 'Александрович'],
+    relation: 'FATHER',
+  },
+  {
+    child: ['Оспанова', 'Камила', 'Ринатовна', '2016-10-21'],
+    status: 'TRIAL',
+    branch: 1,
+    parent: ['Оспанова', 'Айгерим', 'Болатовна'],
+    relation: 'MOTHER',
+  },
+  {
+    child: ['Белова', 'Мария', 'Евгеньевна', '2017-12-09'],
+    status: 'COLD',
+    branch: 1,
+    parent: ['Белова', 'Ирина', 'Сергеевна'],
+    relation: 'MOTHER',
+  },
+];
+
+async function seedDemoFamilies(
+  prisma: PrismaClient,
+  organizationId: string,
+  branchIds: [string, string],
+): Promise<number> {
+  const search = (...parts: (string | null)[]) =>
+    parts.filter(Boolean).join(' ').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+  let created = 0;
+  for (const [index, family] of DEMO_FAMILIES.entries()) {
+    const [lastName, firstName, middleName, birthDate] = family.child;
+    const exists = await prisma.child.findFirst({
+      where: {
+        organizationId,
+        lastName,
+        firstName,
+        birthDate: new Date(`${birthDate}T00:00:00.000Z`),
+      },
+    });
+    if (exists) continue;
+    const [pLast, pFirst, pMiddle] = family.parent;
+    const branchId = branchIds[family.branch];
+    await prisma.$transaction(async (tx) => {
+      const child = await tx.child.create({
+        data: {
+          organizationId,
+          lastName,
+          firstName,
+          middleName,
+          birthDate: new Date(`${birthDate}T00:00:00.000Z`),
+          status: family.status,
+          searchName: search(lastName, firstName, middleName),
+        },
+      });
+      await tx.childBranch.create({ data: { childId: child.id, branchId, organizationId } });
+      await tx.childStatusHistory.create({
+        data: { childId: child.id, newStatus: family.status, reason: 'Демо-данные' },
+      });
+      const parent = await tx.parent.create({
+        data: {
+          organizationId,
+          homeBranchId: branchId,
+          lastName: pLast,
+          firstName: pFirst,
+          middleName: pMiddle,
+          phone: `+77000000${String(101 + index).padStart(3, '0')}`,
+          email: `demo.parent${index + 1}@example.test`,
+          searchName: search(pLast, pFirst, pMiddle),
+        },
+      });
+      await tx.childParentRelation.create({
+        data: {
+          childId: child.id,
+          parentId: parent.id,
+          organizationId,
+          relationshipType: family.relation,
+          isPrimaryContact: true,
+          isLegalRepresentative: true,
+        },
+      });
+    });
+    created += 1;
+  }
+  return created;
 }
 
 main().catch((error: unknown) => {

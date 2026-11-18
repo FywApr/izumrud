@@ -9,6 +9,9 @@ export const ru = {
   app: {
     name: 'IZUMRUD',
     tagline: 'Сеть школ гимнастики',
+    brand: 'ИЗУМРУД',
+    brandSubtitle: 'Школа художественной гимнастики',
+    motto: 'Развиваем таланты сегодня для больших побед завтра',
   },
   nav: {
     home: 'Главная',
@@ -63,6 +66,8 @@ export const ru = {
     page: 'Страница',
     of: 'из',
     rowsPerPage: 'Строк на странице',
+    shown: 'Показано',
+    showBy: 'Показывать по',
     previous: 'Назад',
     next: 'Вперёд',
     total: 'Всего',

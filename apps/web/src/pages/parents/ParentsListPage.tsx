@@ -8,17 +8,17 @@ import {
   type Paginated,
 } from '@izumrud/shared';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
-import { Megaphone, Plus } from 'lucide-react';
+import { FilterX, Megaphone, PlusCircle } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { ClientsSectionNav } from '@/components/children-parents/ClientsSectionNav';
 import { IntegrationValue } from '@/components/children-parents/NotConnected';
 import { DataTable, type DataTableColumn } from '@/components/common/DataTable';
-import { FilterBar } from '@/components/common/FilterBar';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Pagination } from '@/components/common/Pagination';
 import { SearchInput } from '@/components/common/SearchInput';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -34,7 +34,7 @@ import { communicationsApi, parentsApi } from '@/shared/api/children-api';
 import { toApiError, type ApiError } from '@/shared/api/errors';
 import { useAuth } from '@/shared/auth/auth-context';
 import { useMessages } from '@/shared/i18n';
-import { formatMoney } from '@/shared/lib/format';
+import { formatMoney, initials } from '@/shared/lib/format';
 
 /** Выборка получателей рассылки (ТЗ 2.1.6). Сообщения не отправляются — провайдер не согласован. */
 function AudienceDialog() {
@@ -48,7 +48,7 @@ function AudienceDialog() {
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button variant="outline">
+        <Button variant="outline" className="h-12 rounded-xl">
           <Megaphone aria-hidden />
           {m.title}
         </Button>
@@ -148,12 +148,19 @@ export function ParentsListPage() {
         id: 'name',
         header: p.columns.name,
         cell: ({ row }) => (
-          <Link
-            to={`/parents/${row.original.id}`}
-            className="font-medium hover:text-primary hover:underline"
-          >
-            {row.original.fullName}
-          </Link>
+          <div className="flex min-w-48 items-center gap-3">
+            <Avatar className="size-9">
+              <AvatarFallback className="bg-accent text-xs font-semibold text-accent-foreground">
+                {initials(row.original.fullName)}
+              </AvatarFallback>
+            </Avatar>
+            <Link
+              to={`/parents/${row.original.id}`}
+              className="font-semibold hover:text-primary hover:underline"
+            >
+              {row.original.fullName}
+            </Link>
+          </div>
         ),
       },
       {
@@ -227,35 +234,40 @@ export function ParentsListPage() {
 
   return (
     <div className="space-y-5">
-      <ClientsSectionNav />
-      <PageHeader
-        title={p.title}
-        description={p.description}
-        actions={
-          <>
-            {can(PERMISSIONS.COMMUNICATIONS_MANAGE) ? <AudienceDialog /> : null}
-            {can(PERMISSIONS.PARENTS_CREATE) ? (
-              <Button asChild>
-                <Link to="/parents/new">
-                  <Plus aria-hidden />
-                  {p.add}
-                </Link>
-              </Button>
-            ) : null}
-          </>
-        }
-      />
-      <FilterBar
-        hasActiveFilters={Boolean(search)}
-        onReset={() => update({ q: undefined, page: undefined })}
+      <PageHeader title={p.title} description={p.description} actions={<ClientsSectionNav />} />
+      <div
+        role="search"
+        aria-label={m.common.filters}
+        className="surface flex flex-col gap-2 p-3 md:flex-row md:items-center"
       >
         <SearchInput
           value={search}
           onChange={(q) => update({ q, page: undefined })}
           placeholder={p.searchPlaceholder}
-          className="sm:max-w-sm"
+          className="md:max-w-md [&_input]:h-12 [&_input]:rounded-xl"
         />
-      </FilterBar>
+        <div className="flex flex-wrap items-center gap-2 md:ml-auto">
+          {search ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => update({ q: undefined, page: undefined })}
+            >
+              <FilterX aria-hidden />
+              {m.common.reset}
+            </Button>
+          ) : null}
+          {can(PERMISSIONS.COMMUNICATIONS_MANAGE) ? <AudienceDialog /> : null}
+          {can(PERMISSIONS.PARENTS_CREATE) ? (
+            <Button asChild className="h-12 rounded-xl px-5">
+              <Link to="/parents/new">
+                <PlusCircle aria-hidden />
+                {p.add}
+              </Link>
+            </Button>
+          ) : null}
+        </div>
+      </div>
       <DataTable
         columns={columns}
         data={list.data?.items}
@@ -265,16 +277,19 @@ export function ParentsListPage() {
         onRetry={() => void list.refetch()}
         emptyTitle={p.empty}
         caption={p.title}
+        footer={
+          list.data && list.data.meta.total > 0 ? (
+            <Pagination
+              page={page}
+              pageSize={pageSize}
+              total={list.data.meta.total}
+              entityLabel={p.entityGenitive}
+              onPageChange={(next) => update({ page: next })}
+              onPageSizeChange={(size) => update({ pageSize: size, page: undefined })}
+            />
+          ) : undefined
+        }
       />
-      {list.data && list.data.meta.total > 0 ? (
-        <Pagination
-          page={page}
-          pageSize={pageSize}
-          total={list.data.meta.total}
-          onPageChange={(next) => update({ page: next })}
-          onPageSizeChange={(size) => update({ pageSize: size, page: undefined })}
-        />
-      ) : null}
     </div>
   );
 }

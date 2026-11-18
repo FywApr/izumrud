@@ -1,15 +1,14 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { PARENT_RELATION_LABELS, type ChildDetail } from '@izumrud/shared';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { PARENT_RELATION_LABELS, type ChildCommentView, type ChildDetail } from '@izumrud/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { IdCard, MessageSquareText, NotebookText } from 'lucide-react';
 import { useMemo, type ReactNode } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
-import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { ChildStatusBadge } from '@/components/children-parents/ChildStatusBadge';
 import { FormField } from '@/components/common/FormField';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
@@ -21,15 +20,16 @@ import {
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { childrenApi, type UpdateChildInput } from '@/shared/api/children-api';
-import { toApiError } from '@/shared/api/errors';
+import { toApiError, type ApiError } from '@/shared/api/errors';
 import { useMessages, type Messages } from '@/shared/i18n';
 import { formatDate, formatDateTime } from '@/shared/lib/format';
 import { todayInAlmaty } from '@/shared/lib/files';
 import { birthDateField, nameField } from '../child-form-schema';
+import { PanelCard } from './ChildSidePanel';
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid gap-1 py-2 sm:grid-cols-3">
+    <div className="grid gap-1 py-2.5 sm:grid-cols-3">
       <dt className="text-sm text-muted-foreground">{label}</dt>
       <dd className="text-sm sm:col-span-2">{children}</dd>
     </div>
@@ -182,69 +182,92 @@ export function ChildEditDialog({
   );
 }
 
-export function ChildGeneralTab({ child }: { child: ChildDetail }) {
+/** Вкладка «Общие данные»: персональные данные + доп. сведения и последний комментарий (как нижние блоки макета ТЗ). */
+export function ChildGeneralTab({
+  child,
+  onOpenTab,
+}: {
+  child: ChildDetail;
+  onOpenTab?: (tab: string) => void;
+}) {
   const m = useMessages();
   const g = m.cp.detail.general;
+  const comments = useQuery<ChildCommentView[], ApiError>({
+    queryKey: ['children', child.id, 'comments'],
+    queryFn: () => childrenApi.comments(child.id),
+  });
+  const latest = comments.data?.[0];
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">{g.personal}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <dl className="divide-y">
-            <Row label={g.fullName}>{child.fullName}</Row>
-            <Row label={m.cp.detail.summary.code}>
-              <span className="font-mono">{child.code}</span>
-            </Row>
-            <Row label={g.birthDate}>
-              {formatDate(child.birthDate, { timeZone: 'UTC' })} · {m.cp.detail.years(child.age)}
-            </Row>
-            <Row label={m.cp.create.status}>
-              <ChildStatusBadge status={child.status} />
-            </Row>
-            <Row label={g.organization}>{child.organization.name}</Row>
-            <Row label={m.cp.detail.summary.branches}>
-              {child.branches.map((b) => b.name).join(', ')}
-            </Row>
-            <Row label={g.created}>{formatDateTime(child.createdAt)}</Row>
-            <Row label={g.updated}>{formatDateTime(child.updatedAt)}</Row>
-          </dl>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">{m.cp.detail.tabs.parents}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <p className="text-xs text-muted-foreground">{g.contactsViaParents}</p>
-          {child.parents.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{m.cp.detail.parents.empty}</p>
+      <PanelCard icon={IdCard} title={g.personal}>
+        <dl className="divide-y divide-border/60">
+          <Row label={g.fullName}>{child.fullName}</Row>
+          <Row label={m.cp.detail.summary.code}>
+            <span className="font-mono">{child.code}</span>
+          </Row>
+          <Row label={g.birthDate}>
+            {formatDate(child.birthDate, { timeZone: 'UTC' })} · {m.cp.detail.years(child.age)}
+          </Row>
+          <Row label={m.cp.create.status}>
+            <ChildStatusBadge status={child.status} />
+          </Row>
+          <Row label={g.organization}>{child.organization.name}</Row>
+          <Row label={m.cp.detail.summary.branches}>
+            {child.branches.map((b) => b.name).join(', ')}
+          </Row>
+          <Row label={m.cp.detail.tabs.parents}>
+            {child.parents.length
+              ? child.parents
+                  .map(
+                    (p) =>
+                      `${p.fullName} (${PARENT_RELATION_LABELS[p.relationshipType].toLowerCase()})`,
+                  )
+                  .join(', ')
+              : '—'}
+          </Row>
+          <Row label={g.created}>{formatDateTime(child.createdAt)}</Row>
+          <Row label={g.updated}>{formatDateTime(child.updatedAt)}</Row>
+        </dl>
+        <p className="mt-3 text-xs text-muted-foreground">{g.contactsViaParents}</p>
+      </PanelCard>
+      <div className="space-y-4">
+        <PanelCard icon={NotebookText} title={m.cp.detail.extra.notes}>
+          <p className="text-sm whitespace-pre-wrap text-foreground/85">
+            {child.notes ?? (
+              <span className="text-muted-foreground">{m.cp.detail.extra.noNotes}</span>
+            )}
+          </p>
+        </PanelCard>
+        <PanelCard
+          icon={MessageSquareText}
+          title={m.cp.detail.tabs.comments}
+          action={
+            onOpenTab ? (
+              <Button
+                variant="link"
+                size="sm"
+                className="px-0"
+                onClick={() => onOpenTab('comments')}
+              >
+                {m.cp.detail.allComments}
+              </Button>
+            ) : null
+          }
+        >
+          {latest ? (
+            <div className="text-sm">
+              <p className="line-clamp-3 whitespace-pre-wrap text-foreground/85">{latest.text}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {latest.author?.fullName ?? '—'} · {formatDateTime(latest.createdAt)}
+              </p>
+            </div>
           ) : (
-            <ul className="divide-y">
-              {child.parents.map((parent) => (
-                <li key={parent.relationId} className="py-2 text-sm">
-                  <Link
-                    to={`/parents/${parent.parentId}`}
-                    className="font-medium hover:text-primary hover:underline"
-                  >
-                    {parent.fullName}
-                  </Link>
-                  <span className="text-muted-foreground">
-                    {' '}
-                    · {PARENT_RELATION_LABELS[parent.relationshipType]}
-                  </span>
-                  {parent.contacts ? (
-                    <span className="block text-xs text-muted-foreground tabular-nums">
-                      {[parent.contacts.phone, parent.contacts.email].filter(Boolean).join(' · ')}
-                    </span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
+            <p className="text-sm text-muted-foreground">
+              {comments.isLoading ? m.common.loading : m.cp.detail.comments.empty}
+            </p>
           )}
-        </CardContent>
-      </Card>
+        </PanelCard>
+      </div>
     </div>
   );
 }

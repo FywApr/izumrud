@@ -87,16 +87,17 @@ Hot reload в Docker: исходники `apps/*/src` и `packages/shared/src` �
 
 ## Команды
 
-| Команда                                                     | Действие                                                                                                                           |
-| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm lint` / `pnpm typecheck` / `pnpm test` / `pnpm build` | проверки всех пакетов через Turborepo                                                                                              |
-| `pnpm format` / `pnpm format:check`                         | Prettier                                                                                                                           |
-| `pnpm test:integration`                                     | интеграционные тесты API на реальных PostgreSQL + Redis (БД `*_test` создаётся автоматически)                                      |
-| `pnpm test:e2e`                                             | Playwright (desktop + mobile) против запущенного стенда; первый раз: `pnpm --filter @izumrud/web exec playwright install chromium` |
-| `pnpm db:migrate`                                           | применить новые миграции (`prisma migrate deploy`, без сброса данных)                                                              |
-| `pnpm db:migrate:dev -- --create-only --name <name>`        | создать миграцию для ручной проверки                                                                                               |
-| `pnpm db:seed`                                              | справочник разрешений, роли, администратор                                                                                         |
-| `pnpm db:studio`                                            | Prisma Studio                                                                                                                      |
+| Команда                                                     | Действие                                                                                                                                                                 |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm lint` / `pnpm typecheck` / `pnpm test` / `pnpm build` | проверки всех пакетов через Turborepo                                                                                                                                    |
+| `pnpm format` / `pnpm format:check`                         | Prettier                                                                                                                                                                 |
+| `pnpm test:integration`                                     | интеграционные тесты API на реальных PostgreSQL + Redis (БД `*_test` создаётся автоматически)                                                                            |
+| `pnpm e2e:up && pnpm e2e:seed`                              | Изолированный E2E-стенд (profile `e2e`: БД `<POSTGRES_DB>_e2e`, web :5273, API :3100) — тесты не засоряют dev-БД                                                         |
+| `pnpm test:e2e`                                             | Playwright (desktop + mobile) против E2E-стенда; против dev-стенда (:5173) запуск отклоняется; первый раз: `pnpm --filter @izumrud/web exec playwright install chromium` |
+| `pnpm db:migrate`                                           | применить новые миграции (`prisma migrate deploy`, без сброса данных)                                                                                                    |
+| `pnpm db:migrate:dev -- --create-only --name <name>`        | создать миграцию для ручной проверки                                                                                                                                     |
+| `pnpm db:seed`                                              | справочник разрешений, роли, администратор                                                                                                                               |
+| `pnpm db:studio`                                            | Prisma Studio                                                                                                                                                            |
 
 Pre-commit (Husky + lint-staged): ESLint без предупреждений + Prettier для изменённых файлов.
 

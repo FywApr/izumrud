@@ -88,14 +88,13 @@ jobs:
           sed -i "s#CHANGE_ME_base64_32_bytes_encryption#$(openssl rand -base64 32)#; s#CHANGE_ME_base64_32_bytes_hmac#$(openssl rand -base64 32)#" .env
           sed -i "s/CHANGE_ME_branch_password/Ci-Branch-$(openssl rand -hex 8)/" .env
           echo "AUTH_RATE_LIMIT_PER_MINUTE=100" >> .env
-      - run: docker compose up -d --build --wait
-      - run: docker compose exec -T api pnpm --filter @izumrud/api prisma:seed
-      - run: docker compose exec -T api pnpm --filter @izumrud/api prisma:seed:demo
+      - run: docker compose --profile e2e up -d --build --wait api-e2e web-e2e
+      - run: pnpm e2e:seed
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @izumrud/web exec playwright install --with-deps chromium
       - run: pnpm test:e2e
       - if: failure()
-        run: docker compose logs --no-color --tail=200
+        run: docker compose --profile e2e logs --no-color --tail=200
       - if: always()
         uses: actions/upload-artifact@v4
         with:

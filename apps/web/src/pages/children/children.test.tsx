@@ -90,7 +90,14 @@ describe('Реестр детей', () => {
     expect(
       await screen.findByText(/Данные появятся после подключения модуля «Финансы»/),
     ).toBeInTheDocument();
-    expect(listMock).not.toHaveBeenCalled();
+    // Запрашиваются только количества для KPI (pageSize=1); реестр должников не формируется.
+    await waitFor(() => expect(listMock).toHaveBeenCalled());
+    expect(
+      listMock.mock.calls.every(([query]) => (query as { pageSize: number }).pageSize === 1),
+    ).toBe(true);
+    expect(screen.getByRole('region', { name: 'С задолженностью' })).toHaveTextContent(
+      'Нет данных',
+    );
   });
 
   it('фильтр статуса синхронизируется с URL и уходит на сервер', async () => {

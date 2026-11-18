@@ -145,8 +145,121 @@ services:
       retries: 30
       start_period: 30s
 
+  # ---------------------------------------------------------------------------------------
+  # Изолированный стенд для E2E (profile `e2e`): отдельная БД `<POSTGRES_DB>_e2e`, Redis db 1 и
+  # bucket `<S3_BUCKET>-e2e`. Playwright создаёт записи, поэтому не должен работать с dev-БД,
+  # которую видит разработчик (иначе в реестре копятся «Тестабвгде Арман»).
+  # Запуск: pnpm e2e:up && pnpm e2e:seed && pnpm test:e2e
+  # ---------------------------------------------------------------------------------------
+  e2e-db-init:
+    profiles: [e2e]
+    image: postgres:18.7-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+      E2E_DB: ${POSTGRES_DB}_e2e
+    # Только создаёт БД, если её нет. Ничего не удаляет.
+    command:
+      - sh
+      - -c
+      - >-
+        psql -tAc "SELECT 1 FROM pg_database WHERE datname = '$${E2E_DB}'" | grep -q 1
+        || createdb "$${E2E_DB}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  api-e2e-migrate:
+    profiles: [e2e]
+    build:
+      context: .
+      dockerfile: infra/docker/api.Dockerfile
+      target: dev
+    command: ['pnpm', '--filter', '@izumrud/api', 'prisma:migrate:deploy']
+    environment:
+      <<: *node-env
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}_e2e?schema=public
+    volumes:
+      - ./apps/api/prisma:/app/apps/api/prisma:ro
+    depends_on:
+      e2e-db-init:
+        condition: service_completed_successfully
+    restart: 'no'
+
+  api-e2e:
+    profiles: [e2e]
+    build:
+      context: .
+      dockerfile: infra/docker/api.Dockerfile
+      target: dev
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      <<: *node-env
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}_e2e?schema=public
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/1
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: ${S3_BUCKET:-izumrud-private}-e2e
+      API_PORT: '3000'
+      WEB_ORIGIN: http://localhost:${E2E_WEB_PORT:-5273}
+      CORS_ORIGINS: http://localhost:${E2E_WEB_PORT:-5273},http://127.0.0.1:${E2E_WEB_PORT:-5273}
+    volumes:
+      - ./apps/api/src:/app/apps/api/src
+      - ./apps/api/prisma:/app/apps/api/prisma
+      - ./packages/shared/src:/app/packages/shared/src
+      - api-e2e-generated:/app/apps/api/src/generated
+    ports:
+      - 127.0.0.1:${E2E_API_PORT:-3100}:3000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_started
+      api-e2e-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000/api/v1/health/live']
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  web-e2e:
+    profiles: [e2e]
+    build:
+      context: .
+      dockerfile: infra/docker/web.Dockerfile
+      target: dev
+    restart: unless-stopped
+    environment:
+      <<: *node-env
+      VITE_API_PROXY_TARGET: http://api-e2e:3000
+      VITE_USE_POLLING: ${VITE_USE_POLLING:-false}
+    volumes:
+      - ./apps/web/src:/app/apps/web/src
+      - ./apps/web/public:/app/apps/web/public
+      - ./apps/web/index.html:/app/apps/web/index.html
+      - ./packages/shared/src:/app/packages/shared/src
+    ports:
+      - 127.0.0.1:${E2E_WEB_PORT:-5273}:5173
+    depends_on:
+      api-e2e:
+        condition: service_started
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:5173/']
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
 volumes:
   postgres-data:
   redis-data:
   minio-data:
   api-generated:
+  api-e2e-generated:

@@ -28,6 +28,10 @@ interface DataTableProps<TData extends object> {
   emptyDescription?: ReactNode;
   caption?: string;
   className?: string;
+  /** Подвал внутри карточки таблицы (например, пагинация), как в макетах ТЗ. */
+  footer?: ReactNode;
+  /** Доп. классы ячеек колонки по её id (адаптивное скрытие, закрепление). */
+  columnClassName?: Partial<Record<string, string>>;
 }
 
 const EMPTY: never[] = [];
@@ -47,6 +51,8 @@ export function DataTable<TData extends object>({
   emptyDescription,
   caption,
   className,
+  footer,
+  columnClassName,
 }: DataTableProps<TData>) {
   const table = useTable({
     features: dataTableFeatures,
@@ -62,16 +68,19 @@ export function DataTable<TData extends object>({
     return <EmptyState title={emptyTitle} description={emptyDescription} />;
 
   return (
-    <div className={cn('overflow-hidden rounded-xl border bg-card', className)}>
+    <div className={cn('surface overflow-hidden', className)}>
       <Table>
         {caption ? <caption className="sr-only">{caption}</caption> : null}
-        <TableHeader className="bg-muted/60">
+        <TableHeader className="bg-muted/50">
           {table.getHeaderGroups().map((group) => (
             <TableRow key={group.id} className="hover:bg-transparent">
               {group.headers.map((header) => (
                 <TableHead
                   key={header.id}
-                  className="h-10 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+                  className={cn(
+                    'h-11 px-2 text-[13px] font-medium whitespace-nowrap text-muted-foreground first:pl-4 last:pr-4',
+                    columnClassName?.[header.column.id],
+                  )}
                 >
                   {header.isPlaceholder ? null : <table.FlexRender header={header} />}
                 </TableHead>
@@ -81,9 +90,15 @@ export function DataTable<TData extends object>({
         </TableHeader>
         <TableBody>
           {table.getRowModel().rows.map((row) => (
-            <TableRow key={row.id}>
+            <TableRow key={row.id} className="border-border/60 hover:bg-accent/30">
               {row.getAllCells().map((cell) => (
-                <TableCell key={cell.id} className="py-2.5 align-top">
+                <TableCell
+                  key={cell.id}
+                  className={cn(
+                    'px-2 py-2.5 align-middle text-[13px] whitespace-normal first:pl-4 last:pr-4',
+                    columnClassName?.[cell.column.id],
+                  )}
+                >
                   <table.FlexRender cell={cell} />
                 </TableCell>
               ))}
@@ -91,6 +106,7 @@ export function DataTable<TData extends object>({
           ))}
         </TableBody>
       </Table>
+      {footer ? <div className="border-t border-border/60 px-5 py-3">{footer}</div> : null}
     </div>
   );
 }

@@ -14,7 +14,7 @@ import {
   type ParentRelationType,
 } from '@izumrud/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Plus, ShieldCheck, Users } from 'lucide-react';
+import { Link2, Pencil, Plus, ShieldCheck, Users } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { Link, useParams, useSearchParams } from 'react-router';
@@ -27,6 +27,7 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { EntitySummary } from '@/components/common/EntitySummary';
 import { ErrorState } from '@/components/common/ErrorState';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
+import { PageHeader } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -266,7 +267,7 @@ function ConsentsTab({ parent }: { parent: ParentDetail }) {
     <div className="space-y-4">
       <div className="grid gap-3 md:grid-cols-2">
         {consents.data.states.map((state) => (
-          <Card key={state.consentType}>
+          <Card key={state.consentType} className="surface">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-sm">
                 <ShieldCheck className="size-4 text-primary" aria-hidden />
@@ -299,7 +300,7 @@ function ConsentsTab({ parent }: { parent: ParentDetail }) {
           {m.record}
         </Button>
       ) : null}
-      <Card>
+      <Card className="surface">
         <CardHeader>
           <CardTitle className="text-base">{m.history}</CardTitle>
         </CardHeader>
@@ -443,29 +444,28 @@ export function ParentDetailPage() {
 
   return (
     <div className="space-y-5">
-      <Button asChild variant="ghost" size="sm" className="-ml-2">
-        <Link to="/parents">
-          <ArrowLeft aria-hidden />
-          {p.back}
-        </Link>
-      </Button>
-      <EntitySummary
-        title={data.fullName}
-        subtitle={data.organization.name}
+      <PageHeader
+        title={p.detailTitle}
         actions={
           <>
             {data.abilities.update ? (
-              <Button size="sm" onClick={() => setEditOpen(true)}>
+              <Button onClick={() => setEditOpen(true)}>
+                <Pencil aria-hidden />
                 {m.cp.detail.actions.edit}
               </Button>
             ) : null}
             {can(PERMISSIONS.CHILDREN_UPDATE) ? (
-              <Button size="sm" variant="outline" onClick={() => setLinkOpen(true)}>
+              <Button variant="outline" onClick={() => setLinkOpen(true)}>
+                <Link2 aria-hidden />
                 {p.linkChild}
               </Button>
             ) : null}
           </>
         }
+      />
+      <EntitySummary
+        title={data.fullName}
+        subtitle={[data.organization.name, data.homeBranch?.name].filter(Boolean).join(' · ')}
         fields={[
           { label: p.fields.phone, value: data.contacts ? data.contacts.phone : p.contactsHidden },
           {
@@ -497,17 +497,21 @@ export function ParentDetailPage() {
           )
         }
       >
-        <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-          <TabsList className="w-max">
+        <div className="surface overflow-x-auto px-2 sm:px-3">
+          <TabsList variant="line" className="h-13 w-max gap-0">
             {visibleTabs.map((key) => (
-              <TabsTrigger key={key} value={key}>
+              <TabsTrigger
+                key={key}
+                value={key}
+                className="h-12 px-3 text-[15px] font-medium text-muted-foreground after:!bottom-0 after:!h-[3px] after:rounded-full after:!bg-primary data-active:text-primary sm:px-4"
+              >
                 {p.tabs[key]}
               </TabsTrigger>
             ))}
           </TabsList>
         </div>
-        <TabsContent value="general" className="mt-4">
-          <Card>
+        <TabsContent value="general" className="mt-1">
+          <Card className="surface">
             <CardContent className="pt-6">
               <dl className="divide-y">
                 <Row label={p.columns.name}>{data.fullName}</Row>
@@ -520,13 +524,13 @@ export function ParentDetailPage() {
             </CardContent>
           </Card>
         </TabsContent>
-        <TabsContent value="children" className="mt-4">
+        <TabsContent value="children" className="mt-1">
           {data.children.length === 0 ? (
             <EmptyState icon={Users} title={p.childrenEmpty} />
           ) : (
             <ul className="grid gap-3 md:grid-cols-2" data-testid="parent-children">
               {data.children.map((child) => (
-                <li key={child.relationId} className="space-y-1 rounded-xl border bg-card p-4">
+                <li key={child.relationId} className="surface space-y-1 p-4">
                   <Link
                     to={`/children/${child.childId}`}
                     className="font-medium hover:text-primary hover:underline"
@@ -547,17 +551,17 @@ export function ParentDetailPage() {
             </ul>
           )}
         </TabsContent>
-        <TabsContent value="consents" className="mt-4">
+        <TabsContent value="consents" className="mt-1">
           <ConsentsTab parent={data} />
         </TabsContent>
-        <TabsContent value="requests" className="mt-4">
+        <TabsContent value="requests" className="mt-1">
           <NotConnectedPanel module="enrollments" text={m.cp.notConnected.requestsText} />
         </TabsContent>
-        <TabsContent value="payments" className="mt-4">
+        <TabsContent value="payments" className="mt-1">
           <NotConnectedPanel module="finance" text={m.cp.notConnected.paymentsText} />
         </TabsContent>
         {data.abilities.readHistory ? (
-          <TabsContent value="history" className="mt-4">
+          <TabsContent value="history" className="mt-1">
             <HistoryList
               queryKey={['parents', data.id, 'history', data.updatedAt]}
               load={(page) => parentsApi.history(data.id, page)}

@@ -33,17 +33,17 @@ export function EntitySummary({
   className,
 }: EntitySummaryProps) {
   return (
-    <section className={cn('rounded-xl border bg-card p-4 sm:p-5', className)} aria-label={title}>
+    <section className={cn('surface p-4 sm:p-5', className)} aria-label={title}>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 items-start gap-3">
-          <Avatar className="size-12 shrink-0">
-            <AvatarFallback className="bg-accent font-semibold text-accent-foreground">
+          <Avatar className="size-16 shrink-0 rounded-2xl">
+            <AvatarFallback className="rounded-2xl bg-accent text-xl font-semibold text-accent-foreground">
               {avatarText ?? initials(title)}
             </AvatarFallback>
           </Avatar>
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="truncate text-lg font-semibold">{title}</h2>
+              <h2 className="truncate text-xl font-bold tracking-tight sm:text-2xl">{title}</h2>
               {status}
             </div>
             {subtitle ? (

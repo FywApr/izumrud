@@ -49,7 +49,8 @@ pnpm db:seed                 # идемпотентный seed (нужен SEED_
 pnpm dev                     # API + web на хосте (инфраструктура — в Docker)
 pnpm lint && pnpm typecheck && pnpm test && pnpm build
 pnpm test:integration        # API + реальные PostgreSQL/Redis (БД *_test)
-pnpm test:e2e                # Playwright против запущенного стенда
+pnpm e2e:up && pnpm e2e:seed # изолированный E2E-стенд (БД <POSTGRES_DB>_e2e, web :5273)
+pnpm test:e2e                # Playwright против E2E-стенда (dev-стенд :5173 защищён)
 ```
 
 ## Соглашения

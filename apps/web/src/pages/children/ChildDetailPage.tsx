@@ -1,12 +1,10 @@
 import type { ChildDetail } from '@izumrud/shared';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft } from 'lucide-react';
-import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { useSearchParams, useParams } from 'react-router';
 import { HistoryList } from '@/components/children-parents/HistoryList';
 import { ErrorState } from '@/components/common/ErrorState';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
-import { Button } from '@/components/ui/button';
+import { PageHeader } from '@/components/common/PageHeader';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { childrenApi } from '@/shared/api/children-api';
 import type { ApiError } from '@/shared/api/errors';
@@ -21,14 +19,16 @@ import {
   ChildServicesTab,
 } from './detail/ChildIntegrationTabs';
 import { ChildParentsTab } from './detail/ChildParentsTab';
-import { ChildSummary } from './detail/ChildSummary';
+import { ChildSidePanel } from './detail/ChildSidePanel';
+import { ChildActions, ChildSummary } from './detail/ChildSummary';
 
+/** Порядок вкладок — как в макете ТЗ; набор вкладок прежний. */
 const TABS = [
   'general',
-  'parents',
   'services',
-  'attendance',
   'finance',
+  'attendance',
+  'parents',
   'documents',
   'comments',
   'history',
@@ -36,14 +36,26 @@ const TABS = [
 ] as const;
 type TabKey = (typeof TABS)[number];
 
-/** Карточка ребёнка (ТЗ 2.1.2–2.1.5): summary + вкладки; активная вкладка — в URL. */
+/** Карточка ребёнка (ТЗ 2.1.2–2.1.5): summary + вкладки; активная вкладка и диалог изменения — в URL. */
 export function ChildDetailPage() {
   const m = useMessages();
   const { id = '' } = useParams();
   const [params, setParams] = useSearchParams();
-  const [editOpen, setEditOpen] = useState(false);
   const tabParam = params.get('tab');
   const tab: TabKey = TABS.includes(tabParam as TabKey) ? (tabParam as TabKey) : 'general';
+  const editOpen = params.get('edit') === '1';
+
+  const setParam = (key: string, value: string | null) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (value === null) next.delete(key);
+        else next.set(key, value);
+        return next;
+      },
+      { replace: true },
+    );
+  const openTab = (value: string) => setParam('tab', value === 'general' ? null : value);
 
   const child = useQuery<ChildDetail, ApiError>({
     queryKey: ['children', id],
@@ -64,73 +76,79 @@ export function ChildDetailPage() {
   }
   const data = child.data;
   const visibleTabs = TABS.filter((key) => key !== 'history' || data.abilities.readHistory);
+  const canEdit = data.abilities.update && data.status !== 'ARCHIVED';
 
   return (
     <div className="space-y-5">
-      <Button asChild variant="ghost" size="sm" className="-ml-2">
-        <Link to="/children">
-          <ArrowLeft aria-hidden />
-          {m.cp.detail.back}
-        </Link>
-      </Button>
-      <ChildSummary child={data} onEdit={() => setEditOpen(true)} />
-      <ChildEditDialog child={data} open={editOpen} onOpenChange={setEditOpen} />
-
-      <Tabs
-        value={tab}
-        onValueChange={(value) =>
-          setParams(
-            (current) => {
-              const next = new URLSearchParams(current);
-              if (value === 'general') next.delete('tab');
-              else next.set('tab', value);
-              return next;
-            },
-            { replace: true },
-          )
+      <PageHeader
+        title={m.cp.detail.title}
+        actions={
+          <ChildActions child={data} onEdit={canEdit ? () => setParam('edit', '1') : undefined} />
         }
-      >
-        <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-          <TabsList className="w-max">
+      />
+      <ChildSummary child={data} onOpenTab={openTab} />
+      {canEdit ? (
+        <ChildEditDialog
+          child={data}
+          open={editOpen}
+          onOpenChange={(open) => setParam('edit', open ? '1' : null)}
+        />
+      ) : null}
+
+      <Tabs value={tab} onValueChange={openTab} className="gap-4">
+        <div className="surface overflow-x-auto px-2 sm:px-3">
+          <TabsList variant="line" className="h-13 w-max gap-0">
             {visibleTabs.map((key) => (
-              <TabsTrigger key={key} value={key}>
+              <TabsTrigger
+                key={key}
+                value={key}
+                className="h-12 px-3 text-[15px] font-medium text-muted-foreground after:!bottom-0 after:!h-[3px] after:rounded-full after:!bg-primary data-active:text-primary sm:px-4"
+              >
                 {m.cp.detail.tabs[key]}
               </TabsTrigger>
             ))}
           </TabsList>
         </div>
-        <TabsContent value="general" className="mt-4">
-          <ChildGeneralTab child={data} />
-        </TabsContent>
-        <TabsContent value="parents" className="mt-4">
-          <ChildParentsTab child={data} />
-        </TabsContent>
-        <TabsContent value="services" className="mt-4">
-          <ChildServicesTab child={data} />
-        </TabsContent>
-        <TabsContent value="attendance" className="mt-4">
-          <ChildAttendanceTab child={data} />
-        </TabsContent>
-        <TabsContent value="finance" className="mt-4">
-          <ChildFinanceTab child={data} />
-        </TabsContent>
-        <TabsContent value="documents" className="mt-4">
-          <ChildDocumentsTab child={data} />
-        </TabsContent>
-        <TabsContent value="comments" className="mt-4">
-          <ChildCommentsTab child={data} />
-        </TabsContent>
-        {data.abilities.readHistory ? (
-          <TabsContent value="history" className="mt-4">
-            <HistoryList
-              queryKey={['children', data.id, 'history', data.updatedAt]}
-              load={(page) => childrenApi.history(data.id, page)}
-            />
-          </TabsContent>
-        ) : null}
-        <TabsContent value="extra" className="mt-4">
-          <ChildExtraTab child={data} />
-        </TabsContent>
+
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
+          <div className="min-w-0">
+            <TabsContent value="general">
+              <ChildGeneralTab child={data} onOpenTab={openTab} />
+            </TabsContent>
+            <TabsContent value="services">
+              <ChildServicesTab child={data} />
+            </TabsContent>
+            <TabsContent value="finance">
+              <ChildFinanceTab child={data} />
+            </TabsContent>
+            <TabsContent value="attendance">
+              <ChildAttendanceTab child={data} />
+            </TabsContent>
+            <TabsContent value="parents">
+              <ChildParentsTab child={data} />
+            </TabsContent>
+            <TabsContent value="documents">
+              <ChildDocumentsTab child={data} />
+            </TabsContent>
+            <TabsContent value="comments">
+              <ChildCommentsTab child={data} />
+            </TabsContent>
+            {data.abilities.readHistory ? (
+              <TabsContent value="history">
+                <HistoryList
+                  queryKey={['children', data.id, 'history', data.updatedAt]}
+                  load={(page) => childrenApi.history(data.id, page)}
+                />
+              </TabsContent>
+            ) : null}
+            <TabsContent value="extra">
+              <ChildExtraTab child={data} />
+            </TabsContent>
+          </div>
+          <aside aria-label={m.cp.detail.sidePanel}>
+            <ChildSidePanel child={data} showParents={tab !== 'parents'} />
+          </aside>
+        </div>
       </Tabs>
     </div>
   );
