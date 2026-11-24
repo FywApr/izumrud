@@ -1,0 +1,169 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  PRICE_SCOPES,
+  TARIFF_CATEGORIES,
+  TRAINING_LEVELS,
+  type PriceScope,
+  type TariffCategory,
+  type TrainingLevel,
+} from '@izumrud/shared';
+import { Transform, Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayUnique,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
+import { DateOnly, OptionalText, trim } from '../../children-parents/shared/validation.js';
+
+/** Деньги — строкой, до 2 знаков (NUMERIC(14,2)). */
+export const MONEY = /^\d{1,12}(\.\d{1,2})?$/;
+const STATUSES = ['ACTIVE', 'ARCHIVED'] as const;
+const nullable = Transform(({ value }: { value: unknown }) => (value === '' ? null : value));
+
+export class PriceVersionInputDto {
+  @ApiProperty({ example: '8800.00' })
+  @Matches(MONEY, { message: 'Сумма в тенге, до 2 знаков' })
+  amount: string;
+
+  @ApiPropertyOptional({ example: '800.00', description: 'Доплата родителя («Ваучер с доплатой»)' })
+  @IsOptional()
+  @Matches(MONEY, { message: 'Сумма в тенге, до 2 знаков' })
+  surchargeAmount?: string;
+
+  @ApiProperty({ example: '2026-12-01' }) @DateOnly() effectiveFrom: string;
+
+  @ApiProperty({ enum: PRICE_SCOPES }) @IsIn(PRICE_SCOPES) scope: PriceScope;
+
+  @ApiPropertyOptional()
+  @ValidateIf((o: PriceVersionInputDto) => o.scope === 'CITY')
+  @trim
+  @IsString()
+  @IsNotEmpty({ message: 'Укажите город' })
+  @MaxLength(120)
+  city?: string;
+
+  @ApiPropertyOptional({ type: [String] })
+  @ValidateIf((o: PriceVersionInputDto) => o.scope === 'BRANCHES')
+  @IsArray()
+  @ArrayUnique()
+  @ArrayMaxSize(200)
+  @IsUUID('all', { each: true })
+  branchIds?: string[];
+
+  @ApiPropertyOptional() @OptionalText(500) comment?: string;
+}
+
+class TariffFieldsDto {
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @nullable @IsUUID() directionId?:
+    string | null;
+  @ApiPropertyOptional({ enum: TRAINING_LEVELS, nullable: true })
+  @IsOptional()
+  @nullable
+  @IsIn(TRAINING_LEVELS)
+  level?: TrainingLevel | null;
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @nullable
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(7)
+  lessonsPerWeek?: number | null;
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @nullable
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(62)
+  lessonsPerMonth?: number | null;
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @nullable
+  @Type(() => Number)
+  @IsInt()
+  @Min(5)
+  @Max(600)
+  lessonDurationMinutes?: number | null;
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @nullable
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(3660)
+  validityDays?: number | null;
+  @ApiPropertyOptional({ enum: PRICE_SCOPES })
+  @IsOptional()
+  @IsIn(PRICE_SCOPES)
+  territory?: PriceScope;
+  @ApiPropertyOptional()
+  @ValidateIf((o: TariffFieldsDto) => o.territory === 'CITY')
+  @trim
+  @IsString()
+  @IsNotEmpty({ message: 'Укажите город' })
+  @MaxLength(120)
+  territoryCity?: string;
+  @ApiPropertyOptional({ type: [String] })
+  @ValidateIf((o: TariffFieldsDto) => o.territory === 'BRANCHES')
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  territoryBranchIds?: string[];
+}
+
+export class CreateTariffDto extends TariffFieldsDto {
+  @ApiProperty()
+  @trim
+  @IsString()
+  @IsNotEmpty({ message: 'Обязательное поле' })
+  @MaxLength(200)
+  name: string;
+  @ApiProperty({ enum: TARIFF_CATEGORIES }) @IsIn(TARIFF_CATEGORIES) category: TariffCategory;
+  @ApiProperty({ type: PriceVersionInputDto, description: 'Первая версия цены' })
+  @ValidateNested()
+  @Type(() => PriceVersionInputDto)
+  price: PriceVersionInputDto;
+}
+
+export class UpdateTariffDto extends TariffFieldsDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @trim
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  name?: string;
+  @ApiPropertyOptional({ enum: STATUSES })
+  @IsOptional()
+  @IsIn(STATUSES)
+  status?: (typeof STATUSES)[number];
+}
+
+export class TariffsQueryDto {
+  @ApiPropertyOptional({ enum: TARIFF_CATEGORIES })
+  @IsOptional()
+  @IsIn(TARIFF_CATEGORIES)
+  category?: TariffCategory;
+  @ApiPropertyOptional() @IsOptional() @trim @IsString() @MaxLength(100) search?: string;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
+  includeArchived?: boolean;
+}

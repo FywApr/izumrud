@@ -14,6 +14,7 @@ import { ParentsController } from './parents/parents.controller.js';
 import { ParentsService } from './parents/parents.service.js';
 import { ParentChildRelationsService } from './relations/parent-child-relations.service.js';
 import { ChildrenAccessPolicy } from './shared/access.policy.js';
+import { ChildIntegrationsRegistry } from './shared/child-integrations.registry.js';
 import { PiiCryptoService } from './shared/pii-crypto.service.js';
 
 /** Модуль «Дети и родители» (ТЗ 2.1.1–2.1.6). Описание: docs/modules/children-parents.md */
@@ -27,6 +28,7 @@ import { PiiCryptoService } from './shared/pii-crypto.service.js';
   ],
   providers: [
     ChildrenAccessPolicy,
+    ChildIntegrationsRegistry,
     PiiCryptoService,
     ChildrenRepository,
     ChildrenService,
@@ -38,6 +40,6 @@ import { PiiCryptoService } from './shared/pii-crypto.service.js';
     ParentConsentsService,
     CommunicationsService,
   ],
-  exports: [ChildrenAccessPolicy, ChildrenService, ParentsService],
+  exports: [ChildrenAccessPolicy, ChildIntegrationsRegistry, ChildrenService, ParentsService],
 })
 export class ChildrenParentsModule {}

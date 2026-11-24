@@ -1,0 +1,637 @@
+import {
+  MAX_DURATION_MONTHS,
+  PERMISSIONS,
+  type DiscountInput,
+  type ServiceDetail,
+} from '@izumrud/shared';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, Info } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { accessBranchesApi } from '@/shared/api/children-api';
+import { enrollmentsApi, servicesApi } from '@/shared/api/enrollments-api';
+import { toApiError } from '@/shared/api/errors';
+import { useMessages } from '@/shared/i18n';
+import { DiscountFields } from './DiscountFields';
+import { SlotPicker } from './SlotPicker';
+import { discountComplete } from './discount';
+import { slotsSummary, todayAlmaty } from './schedule';
+
+interface DialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+/** После операции обновляем все представления: карточку услуги, вкладку услуг, ребёнка. */
+function useRefresh() {
+  const queryClient = useQueryClient();
+  return (service?: ServiceDetail) => {
+    if (service) queryClient.setQueryData(['services', service.id], service);
+    void queryClient.invalidateQueries({ queryKey: ['services'] });
+    void queryClient.invalidateQueries({ queryKey: ['child-services'] });
+    void queryClient.invalidateQueries({ queryKey: ['children'] });
+  };
+}
+
+function Field({
+  label,
+  htmlFor,
+  children,
+}: {
+  label: string;
+  htmlFor?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={htmlFor}>{label}</Label>
+      {children}
+    </div>
+  );
+}
+
+function Notice({ children, tone = 'info' }: { children: ReactNode; tone?: 'info' | 'warning' }) {
+  const Icon = tone === 'info' ? Info : AlertTriangle;
+  return (
+    <p
+      className={`flex items-start gap-2 rounded-xl p-3 text-sm ${tone === 'info' ? 'bg-muted/60 text-muted-foreground' : 'bg-amber-50 text-amber-800'}`}
+    >
+      <Icon className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+function useService(serviceId: string, open: boolean) {
+  return useQuery({
+    queryKey: ['services', serviceId],
+    queryFn: () => servicesApi.get(serviceId),
+    enabled: open,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Завершение одной услуги (ТЗ 2.1.8)
+// ---------------------------------------------------------------------------
+export function EndServiceDialog({
+  serviceId,
+  open,
+  onOpenChange,
+}: DialogProps & { serviceId: string }) {
+  const m = useMessages().en;
+  const refresh = useRefresh();
+  const [endDate, setEndDate] = useState(todayAlmaty());
+  const [reason, setReason] = useState('');
+  const mutation = useMutation({
+    mutationFn: () => servicesApi.end(serviceId, { endDate, reason: reason.trim() }),
+    onSuccess: (service) => {
+      refresh(service);
+      toast.success(m.endDialog.success);
+      onOpenChange(false);
+      setReason('');
+    },
+    onError: (error) => toast.error(toApiError(error).message),
+  });
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{m.endDialog.title}</DialogTitle>
+          <DialogDescription>{m.endDialog.description}</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <Field label={m.endDialog.endDate} htmlFor="end-date">
+            <Input
+              id="end-date"
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+            />
+          </Field>
+          <Field label={m.common.reason} htmlFor="end-reason">
+            <Textarea
+              id="end-reason"
+              rows={3}
+              maxLength={1000}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </Field>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            {m.common.cancel}
+          </Button>
+          <Button
+            variant="destructive"
+            disabled={!endDate || !reason.trim() || mutation.isPending}
+            onClick={() => mutation.mutate()}
+          >
+            {m.endDialog.submit}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Полное отчисление (ТЗ 2.1.8, 2.1.9)
+// ---------------------------------------------------------------------------
+export function ExpelDialog({ childId, open, onOpenChange }: DialogProps & { childId: string }) {
+  const m = useMessages().en;
+  const refresh = useRefresh();
+  const [endDate, setEndDate] = useState(todayAlmaty());
+  const [reason, setReason] = useState('');
+  const mutation = useMutation({
+    mutationFn: () => enrollmentsApi.expel(childId, { endDate, reason: reason.trim() }),
+    onSuccess: () => {
+      refresh();
+      toast.success(m.expelDialog.success);
+      onOpenChange(false);
+      setReason('');
+    },
+    onError: (error) => toast.error(toApiError(error).message),
+  });
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{m.expelDialog.title}</DialogTitle>
+          <DialogDescription>{m.expelDialog.description}</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <Field label={m.expelDialog.endDate} htmlFor="expel-date">
+            <Input
+              id="expel-date"
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+            />
+          </Field>
+          <Field label={m.common.reason} htmlFor="expel-reason">
+            <Textarea
+              id="expel-reason"
+              rows={3}
+              maxLength={1000}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </Field>
+          <Notice>{m.expelDialog.debt}</Notice>
+          <Notice>{m.expelDialog.balance}</Notice>
+          <Notice tone="warning">{m.expelDialog.documents}</Notice>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            {m.common.cancel}
+          </Button>
+          <Button
+            variant="destructive"
+            disabled={!endDate || !reason.trim() || mutation.isPending}
+            onClick={() => mutation.mutate()}
+          >
+            {m.expelDialog.submit}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Изменение условий (ТЗ 2.1.12) — создаёт заявку, дальше проверка и согласование
+// ---------------------------------------------------------------------------
+export function ChangeConditionsDialog({
+  serviceId,
+  open,
+  onOpenChange,
+}: DialogProps & { serviceId: string }) {
+  const service = useService(serviceId, open);
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
+        {service.data ? (
+          <ChangeConditionsForm service={service.data} onDone={() => onOpenChange(false)} />
+        ) : (
+          <DialogHeader>
+            <DialogTitle>…</DialogTitle>
+          </DialogHeader>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ChangeConditionsForm({ service, onDone }: { service: ServiceDetail; onDone: () => void }) {
+  const m = useMessages().en;
+  const refresh = useRefresh();
+  const current = service.conditions.find((c) => c.validTo === null) ?? service.conditions[0]!;
+  const [tariffId, setTariffId] = useState(current.tariff.id);
+  const [slotIds, setSlotIds] = useState(current.slots.map((s) => s.slotId));
+  const [durationMonths, setDurationMonths] = useState(current.durationMonths);
+  const [discount, setDiscount] = useState<DiscountInput>({
+    type: current.discountType,
+    ...(current.discountType !== 'NONE'
+      ? { percent: String(Number(current.discountPercent)) }
+      : {}),
+    ...(current.discountValidUntil ? { validUntil: current.discountValidUntil } : {}),
+    ...(current.discountRelative ? { relativeChildId: current.discountRelative.id } : {}),
+    ...(current.discountReason ? { reason: current.discountReason } : {}),
+  });
+  const [effectiveFrom, setEffectiveFrom] = useState(todayAlmaty());
+  const [reason, setReason] = useState('');
+  const [comment, setComment] = useState('');
+
+  const options = useQuery({
+    queryKey: ['enrollment-options', service.branch.id, 'change', service.group?.id ?? null],
+    queryFn: () =>
+      enrollmentsApi.options({
+        branchId: service.branch.id,
+        ...(service.group ? { groupId: service.group.id } : {}),
+      }),
+    placeholderData: keepPreviousData,
+  });
+  const group = options.data?.groups.find((g) => g.id === service.group?.id) ?? null;
+  const tariffs = (options.data?.tariffs ?? []).filter((t) => t.category === service.category);
+  const tariff = tariffs.find((t) => t.id === tariffId) ?? null;
+
+  const mutation = useMutation({
+    mutationFn: () =>
+      servicesApi.requestChange(service.id, {
+        tariffId,
+        slotIds: service.group ? slotIds : [],
+        durationMonths,
+        discount,
+        effectiveFrom,
+        reason: reason.trim(),
+        ...(comment.trim() ? { comment: comment.trim() } : {}),
+      }),
+    onSuccess: (updated) => {
+      refresh(updated);
+      toast.success(m.changeDialog.success);
+      onDone();
+    },
+    onError: (error) => toast.error(toApiError(error).message),
+  });
+  const valid =
+    tariffId &&
+    reason.trim() &&
+    effectiveFrom &&
+    discountComplete(discount) &&
+    (!service.group || slotIds.length > 0);
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{m.changeDialog.title}</DialogTitle>
+        <DialogDescription>{m.changeDialog.description}</DialogDescription>
+      </DialogHeader>
+      <div className="space-y-4">
+        <p className="text-sm text-muted-foreground">
+          {service.branch.name}
+          {service.group ? ` · ${service.group.name}` : ''} · {m.changeDialog.groupHint}
+        </p>
+        <Field label={m.form.tariff}>
+          <Select value={tariffId} onValueChange={setTariffId}>
+            <SelectTrigger className="w-full" aria-label={m.form.tariff}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {tariffs.map((t) => (
+                <SelectItem
+                  key={t.id}
+                  value={t.id}
+                  disabled={!t.compatible && t.id !== current.tariff.id}
+                >
+                  {t.name}
+                  {!t.compatible ? ` — ${m.form.incompatible.toLowerCase()}` : ''}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+        {group ? (
+          <Field label={m.form.days}>
+            <SlotPicker
+              label={m.form.days}
+              slots={group.slots}
+              value={slotIds}
+              onChange={setSlotIds}
+              required={tariff?.lessonsPerWeek ?? null}
+              durationMinutes={tariff?.lessonDurationMinutes ?? null}
+            />
+          </Field>
+        ) : null}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <DiscountFields
+            value={discount}
+            onChange={setDiscount}
+            childId={service.childId}
+            category={service.category}
+          />
+          <div className="space-y-3">
+            <Field label={m.form.duration}>
+              <Select
+                value={String(durationMonths)}
+                onValueChange={(v) => setDurationMonths(Number(v))}
+              >
+                <SelectTrigger className="w-full" aria-label={m.form.duration}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {Array.from({ length: MAX_DURATION_MONTHS }, (_, i) => i + 1).map((n) => (
+                    <SelectItem key={n} value={String(n)}>
+                      {m.common.months(n)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label={m.changeDialog.effectiveFrom} htmlFor="change-from">
+              <Input
+                id="change-from"
+                type="date"
+                value={effectiveFrom}
+                onChange={(e) => setEffectiveFrom(e.target.value)}
+              />
+            </Field>
+          </div>
+        </div>
+        <Field label={m.changeDialog.reason} htmlFor="change-reason">
+          <Textarea
+            id="change-reason"
+            rows={2}
+            maxLength={1000}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </Field>
+        <Field label={m.common.comment} htmlFor="change-comment">
+          <Textarea
+            id="change-comment"
+            rows={2}
+            maxLength={2000}
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+          />
+        </Field>
+      </div>
+      <DialogFooter>
+        <Button variant="outline" onClick={onDone}>
+          {m.common.cancel}
+        </Button>
+        <Button disabled={!valid || mutation.isPending} onClick={() => mutation.mutate()}>
+          {m.changeDialog.submit}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Перевод (ТЗ 2.1.13) — применяется сразу
+// ---------------------------------------------------------------------------
+export function TransferDialog({
+  serviceId,
+  open,
+  onOpenChange,
+}: DialogProps & { serviceId: string }) {
+  const service = useService(serviceId, open);
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
+        {service.data ? (
+          <TransferForm service={service.data} onDone={() => onOpenChange(false)} />
+        ) : (
+          <DialogHeader>
+            <DialogTitle>…</DialogTitle>
+          </DialogHeader>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const KEEP = '__keep__';
+
+function TransferForm({ service, onDone }: { service: ServiceDetail; onDone: () => void }) {
+  const m = useMessages().en;
+  const refresh = useRefresh();
+  const current = service.conditions.find((c) => c.validTo === null) ?? service.conditions[0]!;
+  const [branchId, setBranchId] = useState(service.branch.id);
+  const [coachId, setCoachId] = useState('');
+  const [groupId, setGroupId] = useState('');
+  const [tariffChoice, setTariffChoice] = useState(KEEP);
+  const [slotIds, setSlotIds] = useState<string[]>([]);
+  const [transferDate, setTransferDate] = useState(todayAlmaty());
+  const [reason, setReason] = useState('');
+  const withGroup = service.group !== null;
+
+  const branches = useQuery({
+    queryKey: ['access-branches', PERMISSIONS.SERVICES_TRANSFER],
+    queryFn: () => accessBranchesApi.list(PERMISSIONS.SERVICES_TRANSFER),
+  });
+  const options = useQuery({
+    queryKey: ['enrollment-options', branchId, 'transfer', coachId, groupId],
+    queryFn: () =>
+      enrollmentsApi.options({
+        branchId,
+        ...(coachId ? { coachId } : {}),
+        ...(groupId ? { groupId } : {}),
+      }),
+    enabled: Boolean(branchId),
+    placeholderData: keepPreviousData,
+  });
+  const group = options.data?.groups.find((g) => g.id === groupId) ?? null;
+  const tariffs = (options.data?.tariffs ?? []).filter((t) => t.category === service.category);
+  const keepTariff = tariffs.find((t) => t.id === current.tariff.id);
+  const tariff = tariffChoice === KEEP ? keepTariff : tariffs.find((t) => t.id === tariffChoice);
+
+  const mutation = useMutation({
+    mutationFn: () =>
+      servicesApi.transfer(service.id, {
+        branchId,
+        ...(withGroup ? { groupId } : { coachId }),
+        ...(tariffChoice !== KEEP ? { tariffId: tariffChoice } : {}),
+        slotIds: withGroup ? slotIds : [],
+        transferDate,
+        reason: reason.trim(),
+      }),
+    onSuccess: (updated) => {
+      refresh(updated);
+      toast.success(m.transferDialog.success);
+      onDone();
+    },
+    onError: (error) => toast.error(toApiError(error).message),
+  });
+  const valid =
+    branchId &&
+    transferDate &&
+    reason.trim() &&
+    (withGroup ? groupId && slotIds.length > 0 : coachId);
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{m.transferDialog.title}</DialogTitle>
+        <DialogDescription>{m.transferDialog.description}</DialogDescription>
+      </DialogHeader>
+      <div className="space-y-4">
+        <div className="rounded-xl bg-muted/50 p-3 text-sm">
+          <span className="text-muted-foreground">{m.transferDialog.from}: </span>
+          {service.branch.name} · {service.group?.name ?? m.form.groupLess} ·{' '}
+          {service.coach?.fullName ?? '—'} · {slotsSummary(current.slots)}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label={m.form.branch}>
+            <Select
+              value={branchId}
+              onValueChange={(v) => {
+                setBranchId(v);
+                setCoachId('');
+                setGroupId('');
+                setSlotIds([]);
+              }}
+            >
+              <SelectTrigger className="w-full" aria-label={m.form.branch}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(branches.data ?? []).map((b) => (
+                  <SelectItem key={b.id} value={b.id}>
+                    {b.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label={m.form.coach}>
+            <Select
+              value={coachId}
+              onValueChange={(v) => {
+                setCoachId(v);
+                setGroupId('');
+                setSlotIds([]);
+              }}
+            >
+              <SelectTrigger className="w-full" aria-label={m.form.coach}>
+                <SelectValue placeholder={m.form.selectCoach} />
+              </SelectTrigger>
+              <SelectContent>
+                {(options.data?.coaches ?? []).map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.fullName}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          {withGroup ? (
+            <Field label={m.form.group}>
+              <Select
+                value={groupId}
+                onValueChange={(v) => {
+                  setGroupId(v);
+                  setSlotIds([]);
+                }}
+              >
+                <SelectTrigger className="w-full" aria-label={m.form.group}>
+                  <SelectValue placeholder={m.form.selectGroup} />
+                </SelectTrigger>
+                <SelectContent>
+                  {(options.data?.groups ?? [])
+                    .filter((g) => g.id !== service.group?.id)
+                    .map((g) => (
+                      <SelectItem key={g.id} value={g.id}>
+                        {g.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          ) : null}
+        </div>
+        <Field label={m.transferDialog.newTariff}>
+          <Select value={tariffChoice} onValueChange={setTariffChoice}>
+            <SelectTrigger className="w-full" aria-label={m.transferDialog.newTariff}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={KEEP}>
+                {m.transferDialog.keepTariff}: {current.tariff.name}
+                {group && keepTariff && !keepTariff.compatible
+                  ? ` — ${m.form.incompatible.toLowerCase()}`
+                  : ''}
+              </SelectItem>
+              {tariffs
+                .filter((t) => t.id !== current.tariff.id)
+                .map((t) => (
+                  <SelectItem key={t.id} value={t.id} disabled={Boolean(group) && !t.compatible}>
+                    {t.name}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+        </Field>
+        {group ? (
+          <Field label={m.form.days}>
+            <SlotPicker
+              label={m.form.days}
+              slots={group.slots}
+              value={slotIds}
+              onChange={setSlotIds}
+              required={tariff?.lessonsPerWeek ?? null}
+              durationMinutes={tariff?.lessonDurationMinutes ?? null}
+            />
+          </Field>
+        ) : null}
+        <Field label={m.transferDialog.date} htmlFor="transfer-date">
+          <Input
+            id="transfer-date"
+            type="date"
+            value={transferDate}
+            onChange={(e) => setTransferDate(e.target.value)}
+          />
+        </Field>
+        <Field label={m.common.reason} htmlFor="transfer-reason">
+          <Textarea
+            id="transfer-reason"
+            rows={2}
+            maxLength={1000}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </Field>
+        <Notice>{m.detail.split}</Notice>
+      </div>
+      <DialogFooter>
+        <Button variant="outline" onClick={onDone}>
+          {m.common.cancel}
+        </Button>
+        <Button disabled={!valid || mutation.isPending} onClick={() => mutation.mutate()}>
+          {m.transferDialog.submit}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}

@@ -26,7 +26,12 @@ export interface NavItem {
 export const NAV_ITEMS: readonly NavItem[] = [
   { key: 'home', path: '/', icon: LayoutDashboard, end: true },
   { key: 'childrenParents', path: '/children', icon: Users, activePaths: ['/parents'] },
-  { key: 'enrollments', path: '/enrollments', icon: ClipboardList },
+  {
+    key: 'enrollments',
+    path: '/enrollments',
+    icon: ClipboardList,
+    activePaths: ['/services'],
+  },
   { key: 'branches', path: '/branches', icon: Building2 },
   { key: 'groupsHalls', path: '/groups', icon: CalendarRange },
   { key: 'settings', path: '/settings', icon: Settings },
@@ -53,6 +58,7 @@ export const PLANNED_MODULES: Record<
   enrollments: {
     path: '/enrollments',
     tz: '2.1.7–2.1.13',
+    ready: true,
     items: [
       'Оформление абонемента: филиал → тренер → группа → тариф → дни → дата начала',
       'Завершение одной услуги без полного отчисления',

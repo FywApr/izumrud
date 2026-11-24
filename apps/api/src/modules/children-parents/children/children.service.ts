@@ -27,6 +27,7 @@ import {
   type UploadedFileLike,
 } from '../shared/file-validation.js';
 import { isValidIin } from '../shared/iin.js';
+import { ChildIntegrationsRegistry } from '../shared/child-integrations.registry.js';
 import { childIntegrationsNotConnected } from '../shared/integrations.js';
 import {
   birthDateRangeForAge,
@@ -82,6 +83,7 @@ export class ChildrenService {
     private readonly relations: ParentChildRelationsService,
     private readonly audit: AuditService,
     private readonly storage: StorageService,
+    private readonly integrations: ChildIntegrationsRegistry,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -132,7 +134,10 @@ export class ChildrenService {
       query.pageSize,
     );
     return {
-      items: rows.map((row) => this.toListItem(ctx, row, today)),
+      items: await this.integrations.enrich(
+        ctx,
+        rows.map((row) => this.toListItem(ctx, row, today)),
+      ),
       meta: {
         page: query.page,
         pageSize: query.pageSize,
@@ -224,7 +229,7 @@ export class ChildrenService {
     const today = todayIso();
     const abilities = this.policy.childAbilities(ctx, scope);
     const base = toChildListItem(row, today, abilities.readParentContacts);
-    return {
+    const detail: ChildDetail = {
       id: base.id,
       code: base.code,
       lastName: base.lastName,
@@ -251,6 +256,8 @@ export class ChildrenService {
       updatedAt: row.updatedAt.toISOString(),
       archivedAt: row.archivedAt?.toISOString() ?? null,
     };
+    const [enriched] = await this.integrations.enrich(ctx, [detail]);
+    return enriched as ChildDetail;
   }
 
   // ---------------------------------------------------------------------------

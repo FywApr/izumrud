@@ -64,7 +64,7 @@ export async function createTestApp(options: { storage?: FakeStorage } = {}): Pr
 /** Полная очистка тестовой БД (TRUNCATE не активирует триггер запрета UPDATE/DELETE аудита). */
 export async function resetDatabase(prisma: PrismaService): Promise<void> {
   await prisma.$executeRawUnsafe(
-    'TRUNCATE TABLE parent_consents, child_documents, child_comments, child_status_history, child_parent_relations, child_branches, children, parents, files, external_references, import_batches, audit_logs, refresh_sessions, access_assignments, role_permissions, permissions, roles, users, branches, organizations RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE service_change_request_events, service_change_requests, service_transfers, service_sales, child_service_condition_slots, child_service_conditions, child_services, tariff_price_version_branches, tariff_price_versions, tariff_branches, tariffs, schedule_slots, groups, halls, coach_branches, coaches, directions, parent_consents, child_documents, child_comments, child_status_history, child_parent_relations, child_branches, children, parents, files, external_references, import_batches, audit_logs, refresh_sessions, access_assignments, role_permissions, permissions, roles, users, branches, organizations RESTART IDENTITY CASCADE',
   );
 }
 

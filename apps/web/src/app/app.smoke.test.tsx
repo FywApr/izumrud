@@ -59,7 +59,7 @@ describe('App smoke', () => {
   });
 
   it('раздел бизнес-модуля показывает состояние «Модуль готовится» без данных и кнопок', async () => {
-    renderWithAuth('/groups', { status: 'authenticated', user: testUser });
+    renderWithAuth('/branches', { status: 'authenticated', user: testUser });
     expect(await screen.findByText('Модуль готовится')).toBeInTheDocument();
     const main = screen.getByRole('main');
     expect(within(main).queryAllByRole('button')).toHaveLength(0);

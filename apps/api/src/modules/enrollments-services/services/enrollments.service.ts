@@ -1,0 +1,539 @@
+import { Injectable } from '@nestjs/common';
+import {
+  ENROLLABLE_CATEGORIES,
+  PERMISSIONS,
+  VOUCHER_CATEGORIES,
+  type ChangeRequestView,
+  type ChildServicesView,
+  type EnrollmentOptions,
+  type QuoteResult,
+  type ServiceDetail,
+} from '@izumrud/shared';
+import { AppException } from '../../../common/errors/app.exception.js';
+import type { ClientInfo, RequestUser } from '../../../common/http/request-context.js';
+import { PrismaService } from '../../../database/prisma.service.js';
+import type { Prisma } from '../../../generated/prisma/client.js';
+import type { AccessContext } from '../../access-control/access-context.js';
+import { AuditService } from '../../audit/audit.service.js';
+import { ChildrenAccessPolicy } from '../../children-parents/shared/access.policy.js';
+import {
+  dateOnly,
+  fullName,
+  parseDateOnly,
+  todayIso,
+} from '../../children-parents/shared/normalize.js';
+import { GROUP_INCLUDE, toGroupView } from '../../groups-halls/groups-catalog.service.js';
+import {
+  groupIncompatibility,
+  requiresGroup,
+  selectPriceVersion,
+  tariffAvailableInBranch,
+} from '../domain/enrollment-rules.js';
+import { TARIFF_INCLUDE, toPriceCandidates, toTariffListItem } from '../tariffs/tariffs.service.js';
+import {
+  ConditionBuilder,
+  conditionData,
+  toQuote,
+  type BuildInput,
+  type Db,
+} from './condition-builder.js';
+import {
+  CONDITION_INCLUDE,
+  SERVICE_LIST_INCLUDE,
+  SERVICE_LIST_INCLUDE_ANY,
+  ServiceSupport,
+  proposedOf,
+  toConditionView,
+  toServiceListItem,
+} from './service-support.js';
+import type { CreateEnrollmentDto, OptionsQueryDto, QuoteDto } from './services.dto.js';
+
+type Tx = Prisma.TransactionClient;
+
+/**
+ * Оформление абонемента и просмотр услуг (ТЗ 2.1.7, 2.1.8, 2.1.10, 2.1.11).
+ * Все расчёты и проверки — на сервере; клиент получает предварительный расчёт через /quote.
+ */
+@Injectable()
+export class EnrollmentsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly policy: ChildrenAccessPolicy,
+    private readonly builder: ConditionBuilder,
+    private readonly support: ServiceSupport,
+  ) {}
+
+  // ---------------------------------------------------------------------------
+  // Каскад «Филиал → Тренер → Группа → Тариф» (ТЗ 2.1.7)
+  // ---------------------------------------------------------------------------
+  async options(ctx: AccessContext, query: OptionsQueryDto): Promise<EnrollmentOptions> {
+    const branch = await this.prisma.branch.findUnique({
+      where: { id: query.branchId },
+      select: { id: true, organizationId: true, city: true, status: true },
+    });
+    const allowed =
+      branch &&
+      [
+        PERMISSIONS.SERVICES_ENROLL,
+        PERMISSIONS.SERVICES_TRANSFER,
+        PERMISSIONS.SERVICES_CHANGE,
+      ].some((p) =>
+        ctx.canAccess(p, { organizationId: branch.organizationId, branchId: branch.id }),
+      );
+    if (!branch || !allowed) throw AppException.forbidden('Нет прав на оформление в этом филиале');
+
+    const coaches = await this.prisma.coach.findMany({
+      where: { status: 'ACTIVE', branches: { some: { branchId: branch.id } } },
+      orderBy: { fullName: 'asc' },
+      select: { id: true, fullName: true },
+    });
+    const groups = await this.prisma.group.findMany({
+      where: {
+        branchId: branch.id,
+        status: 'ACTIVE',
+        ...(query.coachId ? { coachId: query.coachId } : {}),
+      },
+      orderBy: { name: 'asc' },
+      include: GROUP_INCLUDE,
+    });
+    const selectedGroup = query.groupId ? groups.find((g) => g.id === query.groupId) : undefined;
+    const tariffs = await this.prisma.tariff.findMany({
+      where: { status: 'ACTIVE', category: { in: [...ENROLLABLE_CATEGORIES] } },
+      orderBy: [{ category: 'asc' }, { name: 'asc' }],
+      include: TARIFF_INCLUDE,
+    });
+    const today = todayIso();
+    return {
+      coaches,
+      groups: groups.map(toGroupView),
+      tariffs: tariffs
+        .filter((t) =>
+          tariffAvailableInBranch(
+            {
+              territory: t.territory,
+              territoryCity: t.territoryCity,
+              branchIds: t.branches.map((b) => b.branch.id),
+            },
+            branch,
+          ),
+        )
+        .map((t) => {
+          let reason: string | null = null;
+          if (!selectPriceVersion(toPriceCandidates(t), branch, today))
+            reason = 'Нет цены на сегодня для этого филиала';
+          else if (selectedGroup) reason = groupIncompatibility(t, selectedGroup);
+          else if (requiresGroup(t.category)) reason = 'Выберите группу';
+          return {
+            ...toTariffListItem(t, today),
+            compatible: reason === null,
+            incompatibilityReason: reason,
+          };
+        }),
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Предварительный расчёт и оформление
+  // ---------------------------------------------------------------------------
+  private async enrollContext(ctx: AccessContext, childId: string, branchId: string) {
+    const child = await this.policy.assertChild(ctx, childId, PERMISSIONS.CHILDREN_READ);
+    await this.policy.resolveBranch(ctx, branchId, PERMISSIONS.SERVICES_ENROLL);
+    return child;
+  }
+
+  private buildInput(
+    ctx: AccessContext,
+    child: { id: string; organizationId: string },
+    dto: QuoteDto,
+    branchScope: { organizationId: string; branchId: string },
+  ): BuildInput {
+    return {
+      child,
+      branchId: dto.branchId,
+      groupId: dto.groupId ?? null,
+      coachId: dto.coachId ?? null,
+      tariffId: dto.tariffId,
+      slotIds: dto.slotIds,
+      validFrom: dto.startDate,
+      // ТЗ 2.1.7: цена тарифа фиксируется на дату оформления.
+      priceDate: todayIso(),
+      durationMonths: dto.durationMonths,
+      discount: dto.discount,
+      canGrantSpecial: ctx.canAccess(PERMISSIONS.SERVICES_DISCOUNT_SPECIAL, branchScope),
+    };
+  }
+
+  async quote(ctx: AccessContext, dto: QuoteDto): Promise<QuoteResult> {
+    const child = await this.enrollContext(ctx, dto.childId, dto.branchId);
+    const built = await this.builder.build(
+      this.prisma,
+      this.buildInput(ctx, child, dto, {
+        organizationId: child.organizationId,
+        branchId: dto.branchId,
+      }),
+    );
+    return toQuote(built);
+  }
+
+  async create(
+    ctx: AccessContext,
+    user: RequestUser,
+    dto: CreateEnrollmentDto,
+    client: ClientInfo,
+  ): Promise<ServiceDetail> {
+    const child = await this.enrollContext(ctx, dto.childId, dto.branchId);
+    const input = this.buildInput(ctx, child, dto, {
+      organizationId: child.organizationId,
+      branchId: dto.branchId,
+    });
+
+    const serviceId = await this.prisma.$transaction(async (tx: Tx) => {
+      // Сериализация по ребёнку: классификация продажи и статус считаются без гонок.
+      await this.support.lockChild(tx, child.id);
+      const built = await this.builder.build(tx, input);
+      const voucher = VOUCHER_CATEGORIES.includes(built.tariff.category);
+      if (voucher && !dto.voucherApplicationNumber)
+        throw AppException.badRequest('Для ваучерного тарифа укажите номер заявки');
+      if (!voucher && dto.voucherApplicationNumber)
+        throw AppException.badRequest('Номер заявки указывается только для ваучерных тарифов');
+      if (built.group) {
+        const duplicate = await tx.childService.count({
+          where: { childId: child.id, groupId: built.group.id, status: 'ACTIVE' },
+        });
+        if (duplicate > 0)
+          throw AppException.conflict('У ребёнка уже есть действующая услуга в этой группе');
+      }
+
+      await this.support.attachChildToBranch(tx, child, built.branch.id, user.id);
+      const service = await tx.childService.create({
+        data: {
+          organizationId: child.organizationId,
+          childId: child.id,
+          branchId: built.branch.id,
+          groupId: built.group?.id ?? null,
+          coachId: built.coachId,
+          tariffId: built.tariff.id,
+          category: built.tariff.category,
+          startDate: parseDateOnly(dto.startDate),
+          plannedEndDate: parseDateOnly(built.plannedEndDate),
+          saleType: built.sale.saleType,
+          voucherApplicationNumber: dto.voucherApplicationNumber ?? null,
+          comment: dto.comment ?? null,
+          createdById: user.id,
+          conditions: {
+            create: {
+              version: 1,
+              kind: 'CREATED',
+              ...conditionData(built, {
+                durationMonths: dto.durationMonths,
+                validFrom: dto.startDate,
+                reason: null,
+                userId: user.id,
+              }),
+            },
+          },
+        },
+      });
+      if (built.sale.saleType) {
+        // Атрибуция продажи для будущих отчётов и мотивации (ТЗ 2.1.10).
+        await tx.serviceSale.create({
+          data: {
+            serviceId: service.id,
+            childId: child.id,
+            saleType: built.sale.saleType,
+            soldById: user.id,
+            previousServiceId: built.sale.previousServiceId,
+            gapReferenceDate: built.sale.gapReferenceDate
+              ? parseDateOnly(built.sale.gapReferenceDate)
+              : null,
+            attribution: built.sale.attribution ?? 'SALES',
+            finalPrice: built.price.finalPrice,
+          },
+        });
+      }
+      // ТЗ 2.1.9: «Холодная база»/«Отчислен»/«Архив» (и «Пробное» после решения) → «Действующий».
+      await this.support.setChildStatus(tx, {
+        child,
+        to: 'ACTIVE',
+        reason: 'Оформлен абонемент',
+        user,
+        client,
+        branchId: built.branch.id,
+      });
+      await this.audit.record(
+        {
+          actorUserId: user.id,
+          action: 'service.enrolled',
+          entityType: 'ChildService',
+          entityId: service.id,
+          organizationId: child.organizationId,
+          branchId: built.branch.id,
+          data: {
+            childId: child.id,
+            tariffId: built.tariff.id,
+            groupId: built.group?.id ?? null,
+            coachId: built.coachId,
+            startDate: dto.startDate,
+            saleType: built.sale.saleType,
+            finalPrice: built.price.finalPrice.toFixed(2),
+            discountType: built.discount.type,
+          },
+          client,
+        },
+        tx,
+      );
+      return service.id;
+    });
+    return this.get(ctx, serviceId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Просмотр
+  // ---------------------------------------------------------------------------
+  /** Услуги ребёнка в области services.read (ТЗ 2.1.8: действующие и завершённые). */
+  async listForChild(ctx: AccessContext, childId: string): Promise<ChildServicesView> {
+    const child = await this.policy.assertChild(ctx, childId, PERMISSIONS.CHILDREN_READ);
+    const scope = ctx.scopeFilter(PERMISSIONS.SERVICES_READ);
+    if (scope.kind === 'none') throw AppException.forbidden();
+    const where: Prisma.ChildServiceWhereInput = { childId };
+    if (scope.kind === 'scoped')
+      where.OR = [
+        { organizationId: { in: scope.organizationIds } },
+        { branchId: { in: scope.branchIds } },
+      ];
+    const [active, ended] = await Promise.all([
+      this.prisma.childService.findMany({
+        where: { ...where, status: 'ACTIVE' },
+        orderBy: { startDate: 'desc' },
+        include: SERVICE_LIST_INCLUDE,
+      }),
+      this.prisma.childService.findMany({
+        where: { ...where, status: 'ENDED' },
+        orderBy: { endedOn: 'desc' },
+        include: SERVICE_LIST_INCLUDE_ANY,
+      }),
+    ]);
+    return {
+      active: active.map(toServiceListItem),
+      ended: ended.map(toServiceListItem),
+      abilities: {
+        enroll: ctx.has(PERMISSIONS.SERVICES_ENROLL),
+        expel: this.policy.canAccessChild(ctx, PERMISSIONS.SERVICES_EXPEL, child),
+      },
+    };
+  }
+
+  /** Вход для расчёта новых условий по заявке (ТЗ 2.1.12): филиал и группа не меняются. */
+  async changeBuildInput(
+    db: Db,
+    ctx: AccessContext,
+    serviceId: string,
+    proposed: {
+      tariffId: string;
+      slotIds: string[];
+      durationMonths: number;
+      discount: BuildInput['discount'];
+    },
+    effectiveFrom: string,
+  ): Promise<BuildInput> {
+    const service = await db.childService.findUniqueOrThrow({ where: { id: serviceId } });
+    const current = await this.support.openCondition(db, serviceId);
+    const samePrice = proposed.tariffId === current.tariffId;
+    return {
+      child: { id: service.childId, organizationId: service.organizationId },
+      branchId: current.branchId,
+      groupId: current.groupId,
+      coachId: current.coachId,
+      tariffId: proposed.tariffId,
+      slotIds: proposed.slotIds,
+      validFrom: effectiveFrom,
+      priceDate: effectiveFrom,
+      durationMonths: proposed.durationMonths,
+      discount: proposed.discount,
+      saleType: service.saleType,
+      serviceId,
+      // ТЗ 2.2.1: тот же тариф — сохраняется зафиксированная цена; новый тариф — цена на дату изменения.
+      keepPrice: samePrice
+        ? {
+            priceVersionId: current.priceVersionId,
+            basePrice: current.basePrice,
+            surchargeAmount: current.surchargeAmount,
+          }
+        : null,
+      canGrantSpecial: ctx.canAccess(PERMISSIONS.SERVICES_DISCOUNT_SPECIAL, {
+        organizationId: service.organizationId,
+        branchId: current.branchId,
+      }),
+    };
+  }
+
+  async get(ctx: AccessContext, id: string): Promise<ServiceDetail> {
+    const scope = await this.support.assertService(ctx, id);
+    const row = await this.prisma.childService.findUniqueOrThrow({
+      where: { id },
+      include: {
+        ...SERVICE_LIST_INCLUDE_ANY,
+        child: {
+          select: { id: true, lastName: true, firstName: true, middleName: true, status: true },
+        },
+        createdBy: { select: { id: true, fullName: true } },
+        sale: { include: { soldBy: { select: { id: true, fullName: true } } } },
+        transfers: {
+          orderBy: { createdAt: 'desc' },
+          include: {
+            createdBy: { select: { id: true, fullName: true } },
+            fromCondition: { include: CONDITION_INCLUDE },
+            toCondition: { include: CONDITION_INCLUDE },
+          },
+        },
+        changeRequests: {
+          orderBy: { createdAt: 'desc' },
+          include: {
+            createdBy: { select: { id: true, fullName: true } },
+            events: {
+              orderBy: { createdAt: 'asc' },
+              include: { actor: { select: { id: true, fullName: true } } },
+            },
+          },
+        },
+      },
+    });
+    const conditions = await this.prisma.childServiceCondition.findMany({
+      where: { serviceId: id },
+      orderBy: { version: 'desc' },
+      include: CONDITION_INCLUDE,
+    });
+    const can = (p: Parameters<AccessContext['canAccess']>[0]) =>
+      this.support.canOnService(ctx, p, scope);
+    const active = row.status === 'ACTIVE';
+    const listItem = toServiceListItem({
+      ...row,
+      changeRequests: row.changeRequests.filter((r) =>
+        ['CREATED', 'CHECKED', 'APPROVED'].includes(r.status),
+      ),
+    });
+
+    const changeRequests: ChangeRequestView[] = [];
+    for (const r of row.changeRequests) {
+      const proposed = proposedOf(r.proposed);
+      const open = ['CREATED', 'CHECKED', 'APPROVED'].includes(r.status);
+      let preview: QuoteResult | null = null;
+      let previewError: string | null = null;
+      if (open && active) {
+        try {
+          const input = await this.changeBuildInput(
+            this.prisma,
+            ctx,
+            id,
+            proposed,
+            dateOnly(r.effectiveFrom),
+          );
+          preview = toQuote(await this.builder.build(this.prisma, input));
+        } catch (error) {
+          previewError = error instanceof Error ? error.message : 'Условия недопустимы';
+        }
+      }
+      const approver = can(PERMISSIONS.SERVICES_CHANGE_APPROVE);
+      changeRequests.push({
+        id: r.id,
+        serviceId: id,
+        status: r.status,
+        effectiveFrom: dateOnly(r.effectiveFrom),
+        reason: r.reason,
+        proposed,
+        preview,
+        previewError,
+        parentNotifiedAt: r.parentNotifiedAt?.toISOString() ?? null,
+        createdBy: r.createdBy,
+        createdAt: r.createdAt.toISOString(),
+        events: r.events.map((e) => ({
+          id: e.id,
+          action: e.action,
+          fromStatus: e.fromStatus,
+          toStatus: e.toStatus,
+          comment: e.comment,
+          actor: e.actor,
+          createdAt: e.createdAt.toISOString(),
+        })),
+        abilities: {
+          check: approver && r.status === 'CREATED' && active,
+          approve: approver && r.status === 'CHECKED' && active,
+          execute: approver && r.status === 'APPROVED' && active,
+          reject: approver && open,
+          cancel: open && (can(PERMISSIONS.SERVICES_CHANGE) || approver),
+          notify:
+            r.status === 'EXECUTED' &&
+            !r.parentNotifiedAt &&
+            (can(PERMISSIONS.SERVICES_CHANGE) || approver),
+        },
+      });
+    }
+
+    return {
+      ...listItem,
+      organizationId: row.organizationId,
+      child: { id: row.child.id, fullName: fullName(row.child), status: row.child.status },
+      voucherApplicationNumber: row.voucherApplicationNumber,
+      comment: row.comment,
+      endComment: row.endComment,
+      createdBy: row.createdBy,
+      createdAt: row.createdAt.toISOString(),
+      conditions: conditions.map(toConditionView),
+      transfers: row.transfers.map((t) => ({
+        id: t.id,
+        transferDate: dateOnly(t.transferDate),
+        from: {
+          branch: t.fromCondition.branch.name,
+          group: t.fromCondition.group?.name ?? null,
+          coach: t.fromCondition.coach?.fullName ?? null,
+        },
+        to: {
+          branch: t.toCondition.branch.name,
+          group: t.toCondition.group?.name ?? null,
+          coach: t.toCondition.coach?.fullName ?? null,
+        },
+        reason: t.reason,
+        createdBy: t.createdBy,
+        createdAt: t.createdAt.toISOString(),
+      })),
+      changeRequests,
+      sale: row.sale
+        ? {
+            saleType: row.sale.saleType,
+            attribution: row.sale.attribution,
+            soldBy: row.sale.soldBy,
+            soldAt: row.sale.soldAt.toISOString(),
+            gapReferenceDate: row.sale.gapReferenceDate
+              ? dateOnly(row.sale.gapReferenceDate)
+              : null,
+            finalPrice: row.sale.finalPrice.toFixed(2),
+          }
+        : null,
+      abilities: {
+        change: active && can(PERMISSIONS.SERVICES_CHANGE),
+        approve: active && can(PERMISSIONS.SERVICES_CHANGE_APPROVE),
+        end: active && can(PERMISSIONS.SERVICES_END),
+        transfer: active && can(PERMISSIONS.SERVICES_TRANSFER),
+      },
+    };
+  }
+
+  /** Журнал аудита по услуге (история изменений, ТЗ 2.1.12). */
+  async history(ctx: AccessContext, id: string) {
+    await this.support.assertService(ctx, id);
+    const rows = await this.prisma.auditLog.findMany({
+      where: { entityType: 'ChildService', entityId: id },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+      select: {
+        id: true,
+        action: true,
+        diff: true,
+        createdAt: true,
+        actor: { select: { id: true, fullName: true } },
+      },
+    });
+    return rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() }));
+  }
+}

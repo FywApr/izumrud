@@ -1,0 +1,346 @@
+import { Injectable } from '@nestjs/common';
+import {
+  ENROLLABLE_CATEGORIES,
+  MAX_DURATION_MONTHS,
+  VOUCHER_CATEGORIES,
+  type DiscountInput,
+  type QuoteResult,
+  type SaleType,
+} from '@izumrud/shared';
+import { AppException } from '../../../common/errors/app.exception.js';
+import { PrismaService } from '../../../database/prisma.service.js';
+import { Prisma } from '../../../generated/prisma/client.js';
+import { dateOnly, parseDateOnly } from '../../children-parents/shared/normalize.js';
+import { isRealDate } from '../../children-parents/shared/validation.js';
+import {
+  RuleViolation,
+  classifySale,
+  computePrice,
+  groupIncompatibility,
+  plannedEndDate,
+  requiresGroup,
+  resolveDiscount,
+  selectPriceVersion,
+  tariffAvailableInBranch,
+  validateSelectedSlots,
+  type PriceBreakdown,
+  type ResolvedDiscount,
+  type SaleClassification,
+  type SlotShape,
+} from '../domain/enrollment-rules.js';
+import { TARIFF_INCLUDE, toPriceCandidates, type TariffRow } from '../tariffs/tariffs.service.js';
+
+export type Db = Prisma.TransactionClient | PrismaService;
+
+export interface BuildInput {
+  child: { id: string; organizationId: string };
+  branchId: string;
+  groupId?: string | null;
+  coachId?: string | null;
+  tariffId: string;
+  slotIds: string[];
+  /** Дата начала действия условий (начало услуги / дата изменения / дата перевода). */
+  validFrom: string;
+  /** Дата, на которую определяется цена (ТЗ 2.1.7: дата оформления). */
+  priceDate: string;
+  durationMonths: number;
+  discount: DiscountInput;
+  /** Тип продажи уже определён при оформлении (изменение/перевод); иначе — классифицировать. */
+  saleType?: SaleType | null;
+  /** Исключить услугу из классификации и из подсчёта занятости группы. */
+  serviceId?: string;
+  /** Сохранить зафиксированную цену (тот же тариф и филиал) — ТЗ 2.2.1. */
+  keepPrice?: {
+    priceVersionId: string;
+    basePrice: Prisma.Decimal;
+    surchargeAmount: Prisma.Decimal;
+  } | null;
+  canGrantSpecial: boolean;
+  /** Перевод (ТЗ 2.1.13): действующая скидка переносится как есть, без повторного расчёта сроков. */
+  carriedDiscount?: ResolvedDiscount;
+}
+
+export interface BuiltCondition {
+  branch: { id: string; name: string; organizationId: string };
+  group: { id: string; name: string } | null;
+  coachId: string | null;
+  tariff: TariffRow;
+  priceVersionId: string;
+  priceVersionEffectiveFrom: string;
+  priceScope: TariffRow['priceVersions'][number]['scope'];
+  slots: SlotShape[];
+  discount: ResolvedDiscount;
+  price: PriceBreakdown;
+  sale: SaleClassification;
+  plannedEndDate: string;
+  notes: string[];
+}
+
+const money = (d: Prisma.Decimal) => d.toFixed(2);
+
+export function toQuote(built: BuiltCondition): QuoteResult {
+  return {
+    saleType: built.sale.saleType,
+    priceVersionId: built.priceVersionId,
+    currency: 'KZT',
+    basePrice: money(built.price.basePrice),
+    discountType: built.discount.type,
+    discountPercent: built.discount.percent.toFixed(2),
+    discountAmount: money(built.price.discountAmount),
+    discountValidUntil: built.discount.validUntil,
+    surchargeAmount: money(built.price.surchargeAmount),
+    finalPrice: money(built.price.finalPrice),
+    voucherFundingAmount: money(built.price.voucherFundingAmount),
+    parentAmount: money(built.price.parentAmount),
+    plannedEndDate: built.plannedEndDate,
+    notes: built.notes,
+  };
+}
+
+/** Данные для создания версии условий в БД. */
+export function conditionData(
+  built: BuiltCondition,
+  input: { durationMonths: number; validFrom: string; reason: string | null; userId: string },
+) {
+  const t = built.tariff;
+  return {
+    validFrom: parseDateOnly(input.validFrom),
+    branchId: built.branch.id,
+    groupId: built.group?.id ?? null,
+    coachId: built.coachId,
+    tariffId: t.id,
+    priceVersionId: built.priceVersionId,
+    tariffSnapshot: {
+      name: t.name,
+      category: t.category,
+      lessonsPerWeek: t.lessonsPerWeek,
+      lessonsPerMonth: t.lessonsPerMonth,
+      lessonDurationMinutes: t.lessonDurationMinutes,
+      validityDays: t.validityDays,
+      priceEffectiveFrom: built.priceVersionEffectiveFrom,
+      priceScope: built.priceScope,
+    },
+    durationMonths: input.durationMonths,
+    basePrice: built.price.basePrice,
+    discountType: built.discount.type,
+    discountPercent: built.discount.percent,
+    discountAmount: built.price.discountAmount,
+    discountValidUntil: built.discount.validUntil ? parseDateOnly(built.discount.validUntil) : null,
+    discountRelativeChildId: built.discount.relativeChildId,
+    discountReason: built.discount.reason,
+    surchargeAmount: built.price.surchargeAmount,
+    finalPrice: built.price.finalPrice,
+    voucherFundingAmount: built.price.voucherFundingAmount,
+    parentAmount: built.price.parentAmount,
+    reason: input.reason,
+    createdById: input.userId,
+    slots: {
+      create: built.slots.map((s) => ({
+        slotId: s.id,
+        dayOfWeek: s.dayOfWeek,
+        startMinute: s.startMinute,
+        endMinute: s.endMinute,
+      })),
+    },
+  };
+}
+
+/**
+ * Единая серверная проверка и расчёт условий услуги: используется предварительным расчётом,
+ * оформлением, изменением условий и переводом. Каскад «филиал → тренер → группа → тариф → дни»
+ * (ТЗ 2.1.7) проверяется полностью независимо от того, что прислал клиент.
+ */
+@Injectable()
+export class ConditionBuilder {
+  async build(db: Db, input: BuildInput): Promise<BuiltCondition> {
+    try {
+      return await this.buildUnsafe(db, input);
+    } catch (error) {
+      if (error instanceof RuleViolation) throw AppException.badRequest(error.message);
+      throw error;
+    }
+  }
+
+  private async buildUnsafe(db: Db, input: BuildInput): Promise<BuiltCondition> {
+    if (!isRealDate(input.validFrom)) throw new RuleViolation('Некорректная дата начала');
+    if (
+      !Number.isInteger(input.durationMonths) ||
+      input.durationMonths < 1 ||
+      input.durationMonths > MAX_DURATION_MONTHS
+    )
+      throw new RuleViolation(`Длительность — от 1 до ${MAX_DURATION_MONTHS} мес.`);
+
+    const branch = await db.branch.findUnique({
+      where: { id: input.branchId },
+      select: { id: true, name: true, organizationId: true, city: true, status: true },
+    });
+    if (!branch || branch.status !== 'ACTIVE')
+      throw new RuleViolation('Филиал не найден или в архиве');
+    if (branch.organizationId !== input.child.organizationId)
+      throw new RuleViolation('Филиал относится к другой организации, чем ребёнок');
+
+    const tariff = await db.tariff.findUnique({
+      where: { id: input.tariffId },
+      include: TARIFF_INCLUDE,
+    });
+    if (!tariff || tariff.status !== 'ACTIVE')
+      throw new RuleViolation('Тариф не найден или в архиве');
+    if (!ENROLLABLE_CATEGORIES.includes(tariff.category))
+      throw new RuleViolation('Пробное занятие оформляется записью на пробное, а не абонементом');
+    if (
+      !tariffAvailableInBranch(
+        {
+          territory: tariff.territory,
+          territoryCity: tariff.territoryCity,
+          branchIds: tariff.branches.map((b) => b.branch.id),
+        },
+        branch,
+      )
+    )
+      throw new RuleViolation('Тариф не действует в выбранном филиале');
+
+    const notes: string[] = [];
+    let group: { id: string; name: string } | null = null;
+    let coachId: string | null;
+    let slots: SlotShape[];
+
+    if (requiresGroup(tariff.category)) {
+      if (!input.groupId) throw new RuleViolation('Выберите группу');
+      const row = await db.group.findUnique({
+        where: { id: input.groupId },
+        include: {
+          slots: {
+            where: { archivedAt: null },
+            select: { id: true, dayOfWeek: true, startMinute: true, endMinute: true },
+          },
+        },
+      });
+      if (!row || row.status !== 'ACTIVE' || row.branchId !== branch.id)
+        throw new RuleViolation('Группа не найдена в выбранном филиале');
+      if (input.coachId && input.coachId !== row.coachId)
+        throw new RuleViolation('Группу ведёт другой тренер');
+      const reason = groupIncompatibility(tariff, row);
+      if (reason) throw new RuleViolation(`Тариф несовместим с группой: ${reason}`);
+      slots = validateSelectedSlots(tariff, row.slots, input.slotIds);
+      group = { id: row.id, name: row.name };
+      coachId = row.coachId;
+      const occupied = await db.childService.count({
+        where: {
+          groupId: row.id,
+          status: 'ACTIVE',
+          ...(input.serviceId ? { id: { not: input.serviceId } } : {}),
+        },
+      });
+      // ТЗ 2.1.19: заполненность от лимита — предупреждение (запрет сверх лимита не определён, Q-B3).
+      if (occupied >= row.capacity)
+        notes.push(`Группа заполнена: ${occupied} из ${row.capacity} мест`);
+    } else {
+      if (input.groupId) throw new RuleViolation('Тариф этой категории оформляется без группы');
+      if (!input.coachId) throw new RuleViolation('Выберите тренера');
+      const coach = await db.coach.findFirst({
+        where: {
+          id: input.coachId,
+          status: 'ACTIVE',
+          organizationId: branch.organizationId,
+          branches: { some: { branchId: branch.id } },
+        },
+      });
+      if (!coach) throw new RuleViolation('Тренер не работает в выбранном филиале');
+      coachId = coach.id;
+      slots = validateSelectedSlots(tariff, [], input.slotIds);
+    }
+
+    // Цена (ТЗ 2.2.1): зафиксированная или действующая на дату оформления для филиала.
+    let priceVersionId: string;
+    let basePrice: Prisma.Decimal;
+    let surcharge: Prisma.Decimal | null;
+    let effectiveFrom: string;
+    let scope: TariffRow['priceVersions'][number]['scope'];
+    if (input.keepPrice) {
+      const kept = tariff.priceVersions.find((v) => v.id === input.keepPrice!.priceVersionId);
+      if (!kept) throw new RuleViolation('Зафиксированная версия цены не найдена');
+      priceVersionId = kept.id;
+      basePrice = input.keepPrice.basePrice;
+      surcharge = input.keepPrice.surchargeAmount;
+      effectiveFrom = dateOnly(kept.effectiveFrom);
+      scope = kept.scope;
+    } else {
+      const version = selectPriceVersion(toPriceCandidates(tariff), branch, input.priceDate);
+      if (!version)
+        throw new RuleViolation('Для тарифа не задана цена на дату оформления в этом филиале');
+      const row = tariff.priceVersions.find((v) => v.id === version.id)!;
+      priceVersionId = version.id;
+      basePrice = version.amount;
+      surcharge = version.surchargeAmount;
+      effectiveFrom = version.effectiveFrom;
+      scope = row.scope;
+    }
+
+    // Классификация продажи (ТЗ 2.1.10) — только сервер.
+    let sale: SaleClassification;
+    if (input.saleType !== undefined) {
+      sale = {
+        saleType: input.saleType,
+        previousServiceId: null,
+        gapReferenceDate: null,
+        attribution: null,
+      };
+    } else {
+      const previous = await db.childService.findMany({
+        where: {
+          childId: input.child.id,
+          ...(input.serviceId ? { id: { not: input.serviceId } } : {}),
+        },
+        select: { id: true, category: true, status: true, endedOn: true },
+      });
+      sale = classifySale(
+        tariff.category,
+        input.validFrom,
+        previous.map((p) => ({ ...p, endedOn: p.endedOn ? dateOnly(p.endedOn) : null })),
+      );
+    }
+
+    const discount =
+      input.carriedDiscount ??
+      resolveDiscount(input.discount, {
+        category: tariff.category,
+        saleType: sale.saleType,
+        durationMonths: input.durationMonths,
+        startDate: input.validFrom,
+        canGrantSpecial: input.canGrantSpecial,
+      });
+    if (discount.relativeChildId && !input.carriedDiscount) {
+      // ТЗ 2.1.11: родственник — ребёнок того же родителя.
+      if (discount.relativeChildId === input.child.id)
+        throw new RuleViolation('Родственником не может быть сам ребёнок');
+      const shared = await db.childParentRelation.count({
+        where: {
+          childId: discount.relativeChildId,
+          parent: { children: { some: { childId: input.child.id } } },
+        },
+      });
+      if (shared === 0)
+        throw new RuleViolation('Родственник должен быть ребёнком того же родителя');
+    }
+
+    const price = computePrice(tariff.category, basePrice, surcharge, discount.percent);
+    if (VOUCHER_CATEGORIES.includes(tariff.category))
+      notes.push('Ваучерное финансирование и доплата родителя учитываются раздельно');
+
+    return {
+      branch: { id: branch.id, name: branch.name, organizationId: branch.organizationId },
+      group,
+      coachId,
+      tariff,
+      priceVersionId,
+      priceVersionEffectiveFrom: effectiveFrom,
+      priceScope: scope,
+      slots,
+      discount,
+      price,
+      sale,
+      plannedEndDate: plannedEndDate(input.validFrom, input.durationMonths),
+      notes,
+    };
+  }
+}

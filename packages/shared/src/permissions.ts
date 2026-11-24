@@ -29,6 +29,24 @@ export const PERMISSIONS = {
   DOCUMENTS_UPLOAD: 'documents.upload',
   COMMUNICATIONS_MANAGE: 'communications.manage',
   PERSONAL_DATA_EXPORT: 'personal_data.export',
+
+  // Минимальные справочники «Группы и залы» для зачисления (ТЗ 2.1.18–2.1.20)
+  GROUPS_READ: 'groups.read',
+  GROUPS_MANAGE: 'groups.manage',
+
+  // Тарифы (ТЗ 2.2.1, 2.2.2)
+  TARIFFS_READ: 'tariffs.read',
+  TARIFFS_MANAGE: 'tariffs.manage',
+
+  // Модуль «Зачисление и услуги» (ТЗ 2.1.7–2.1.13)
+  SERVICES_READ: 'services.read',
+  SERVICES_ENROLL: 'services.enroll',
+  SERVICES_CHANGE: 'services.change',
+  SERVICES_CHANGE_APPROVE: 'services.change.approve',
+  SERVICES_END: 'services.end',
+  SERVICES_EXPEL: 'services.expel',
+  SERVICES_TRANSFER: 'services.transfer',
+  SERVICES_DISCOUNT_SPECIAL: 'services.discount.special',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -138,6 +156,63 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
     code: PERMISSIONS.PERSONAL_DATA_EXPORT,
     module: 'personal_data',
     description: 'Экспорт персональных данных',
+  },
+
+  {
+    code: PERMISSIONS.GROUPS_READ,
+    module: 'groups',
+    description: 'Просмотр групп, залов, тренеров и расписания',
+  },
+  {
+    code: PERMISSIONS.GROUPS_MANAGE,
+    module: 'groups',
+    description: 'Создание и изменение групп, залов, тренеров и расписания',
+  },
+  {
+    code: PERMISSIONS.TARIFFS_READ,
+    module: 'tariffs',
+    description: 'Просмотр справочника тарифов',
+  },
+  {
+    code: PERMISSIONS.TARIFFS_MANAGE,
+    module: 'tariffs',
+    description: 'Управление тарифами и версиями цен (уровень сети)',
+  },
+  {
+    code: PERMISSIONS.SERVICES_READ,
+    module: 'services',
+    description: 'Просмотр услуг ребёнка и их истории',
+  },
+  { code: PERMISSIONS.SERVICES_ENROLL, module: 'services', description: 'Оформление абонемента' },
+  {
+    code: PERMISSIONS.SERVICES_CHANGE,
+    module: 'services',
+    description: 'Создание заявок на изменение условий услуги',
+  },
+  {
+    code: PERMISSIONS.SERVICES_CHANGE_APPROVE,
+    module: 'services',
+    description: 'Проверка, согласование и выполнение изменения условий',
+  },
+  {
+    code: PERMISSIONS.SERVICES_END,
+    module: 'services',
+    description: 'Завершение отдельной услуги',
+  },
+  {
+    code: PERMISSIONS.SERVICES_EXPEL,
+    module: 'services',
+    description: 'Полное отчисление ребёнка (закрытие всех услуг)',
+  },
+  {
+    code: PERMISSIONS.SERVICES_TRANSFER,
+    module: 'services',
+    description: 'Перевод между группами, тренерами и филиалами',
+  },
+  {
+    code: PERMISSIONS.SERVICES_DISCOUNT_SPECIAL,
+    module: 'services',
+    description: 'Индивидуальные скидки и спецусловия руководства',
   },
 ];
 

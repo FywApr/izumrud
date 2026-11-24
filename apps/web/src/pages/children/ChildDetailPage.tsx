@@ -12,13 +12,9 @@ import { useMessages } from '@/shared/i18n';
 import { ChildCommentsTab } from './detail/ChildCommentsTab';
 import { ChildDocumentsTab } from './detail/ChildDocumentsTab';
 import { ChildEditDialog, ChildGeneralTab } from './detail/ChildGeneralTab';
-import {
-  ChildAttendanceTab,
-  ChildExtraTab,
-  ChildFinanceTab,
-  ChildServicesTab,
-} from './detail/ChildIntegrationTabs';
+import { ChildAttendanceTab, ChildExtraTab, ChildFinanceTab } from './detail/ChildIntegrationTabs';
 import { ChildParentsTab } from './detail/ChildParentsTab';
+import { ChildServicesTab } from './detail/ChildServicesTab';
 import { ChildSidePanel } from './detail/ChildSidePanel';
 import { ChildActions, ChildSummary } from './detail/ChildSummary';
 

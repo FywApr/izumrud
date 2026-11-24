@@ -11,6 +11,8 @@ import { AccessControlModule } from './modules/access-control/access-control.mod
 import { AuditModule } from './modules/audit/audit.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { ChildrenParentsModule } from './modules/children-parents/children-parents.module.js';
+import { EnrollmentsServicesModule } from './modules/enrollments-services/enrollments-services.module.js';
+import { GroupsHallsModule } from './modules/groups-halls/groups-halls.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { QueuesModule } from './modules/queues/queues.module.js';
 import { StorageModule } from './modules/storage/storage.module.js';
@@ -33,6 +35,8 @@ import { UsersModule } from './modules/users/users.module.js';
     AuthModule,
     HealthModule,
     ChildrenParentsModule,
+    GroupsHallsModule,
+    EnrollmentsServicesModule,
   ],
   providers: [
     { provide: APP_PIPE, useFactory: createValidationPipe },

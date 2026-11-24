@@ -56,6 +56,7 @@ model Organization {
   children    Child[]
   parents     Parent[]
   files       StoredFile[]
+  coaches     Coach[]
 
   @@map("organizations")
 }
@@ -69,13 +70,22 @@ model Branch {
   status         RecordStatus @default(ACTIVE)
   /// IANA-зона филиала: все даты/время занятий интерпретируются в ней.
   timeZone       String       @default("Asia/Almaty") @map("time_zone") @db.VarChar(64)
+  /// Город филиала — область цен «город» (ТЗ 2.2.1). Заполняется модулем «Филиалы» (сейчас — seed).
+  city           String?      @db.VarChar(120)
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization  Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  organization  Organization               @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   assignments   AccessAssignment[]
   childBranches ChildBranch[]
   homeParents   Parent[]
+  coaches       CoachBranch[]
+  halls         Hall[]
+  groups        Group[]
+  tariffs       TariffBranch[]
+  priceVersions TariffPriceVersionBranch[]
+  services      ChildService[]
+  conditions    ChildServiceCondition[]    @relation("ConditionBranch")
 
   // Нужен для составного FK из access_assignments: филиал обязан принадлежать указанной организации.
   @@unique([id, organizationId])
@@ -114,6 +124,15 @@ model User {
   consentsRecorded     ParentConsent[]
   filesUploaded        StoredFile[]
   importBatches        ImportBatch[]
+
+  priceVersionsCreated  TariffPriceVersion[]        @relation("PriceVersionCreatedBy")
+  servicesCreated       ChildService[]              @relation("ServiceCreatedBy")
+  servicesEnded         ChildService[]              @relation("ServiceEndedBy")
+  conditionsCreated     ChildServiceCondition[]     @relation("ConditionCreatedBy")
+  salesSold             ServiceSale[]               @relation("SaleSoldBy")
+  transfersCreated      ServiceTransfer[]           @relation("TransferCreatedBy")
+  changeRequestsCreated ServiceChangeRequest[]      @relation("ChangeRequestCreatedBy")
+  changeRequestEvents   ServiceChangeRequestEvent[] @relation("ChangeRequestEventActor")
 
   @@map("users")
 }
@@ -365,15 +384,17 @@ model Child {
   updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
   archivedAt     DateTime?   @map("archived_at") @db.Timestamptz(3)
 
-  organization  Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  photo         StoredFile?           @relation(fields: [photoFileId], references: [id], onDelete: SetNull)
-  createdBy     User?                 @relation("ChildCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  updatedBy     User?                 @relation("ChildUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  organization  Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  photo         StoredFile?             @relation(fields: [photoFileId], references: [id], onDelete: SetNull)
+  createdBy     User?                   @relation("ChildCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy     User?                   @relation("ChildUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
   branches      ChildBranch[]
   parents       ChildParentRelation[]
   statusHistory ChildStatusHistory[]
   comments      ChildComment[]
   documents     ChildDocument[]
+  services      ChildService[]
+  discountFor   ChildServiceCondition[] @relation("ConditionRelativeChild")
 
   @@unique([id, organizationId])
   @@unique([organizationId, iinHash])
@@ -572,4 +593,514 @@ model ExternalReference {
   @@unique([source, entityType, externalId])
   @@index([entityType, entityId])
   @@map("external_references")
+}
+
+// ===========================================================================
+// Минимальные справочники «Группы и залы» для зачисления (ТЗ 2.1.18–2.1.20).
+// Полная карточка группы, исключения расписания, посещаемость — модуль «Группы и залы».
+// ===========================================================================
+
+/// Уровень подготовки (ТЗ 2.1.18: «начальная подготовка / спортивная группа»).
+enum TrainingLevel {
+  BEGINNER
+  SPORT
+
+  @@map("training_level")
+}
+
+/// Направление занятий (справочник сети). Используется группами и тарифами (ТЗ 2.1.19).
+model Direction {
+  id        String       @id @default(uuid(7)) @db.Uuid
+  name      String       @unique @db.VarChar(120)
+  status    RecordStatus @default(ACTIVE)
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  groups  Group[]
+  tariffs Tariff[]
+
+  @@map("directions")
+}
+
+/// Тренер (минимально; полная карточка сотрудника — модуль «Сотрудники», ТЗ 2.3.1).
+model Coach {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  fullName       String       @map("full_name") @db.VarChar(255)
+  phone          String?      @db.VarChar(20)
+  status         RecordStatus @default(ACTIVE)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branches     CoachBranch[]
+  groups       Group[]
+  slots        ScheduleSlot[]
+  services     ChildService[]
+  conditions   ChildServiceCondition[] @relation("ConditionCoach")
+
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@map("coaches")
+}
+
+/// Филиалы, в которых работает тренер (каскад «Филиал → Тренер», ТЗ 2.1.7).
+model CoachBranch {
+  coachId        String   @map("coach_id") @db.Uuid
+  branchId       String   @map("branch_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  coach  Coach  @relation(fields: [coachId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  branch Branch @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@id([coachId, branchId])
+  @@index([branchId])
+  @@map("coach_branches")
+}
+
+/// Зал филиала.
+model Hall {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  branchId       String       @map("branch_id") @db.Uuid
+  name           String       @db.VarChar(120)
+  status         RecordStatus @default(ACTIVE)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  branch Branch         @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  groups Group[]
+  slots  ScheduleSlot[]
+
+  @@unique([id, branchId])
+  @@unique([branchId, name])
+  @@map("halls")
+}
+
+/// Группа — физическая связка «тренер + зал + расписание», независимая от тарифов (ТЗ 2.1.18).
+model Group {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  branchId       String        @map("branch_id") @db.Uuid
+  name           String        @db.VarChar(120)
+  directionId    String        @map("direction_id") @db.Uuid
+  level          TrainingLevel
+  coachId        String        @map("coach_id") @db.Uuid
+  hallId         String        @map("hall_id") @db.Uuid
+  /// Лимит группы. По умолчанию 23 (ТЗ 2.1.19); настраиваемость — вопрос Q-B3.
+  capacity       Int           @default(23)
+  isCompetitive  Boolean       @default(false) @map("is_competitive")
+  status         RecordStatus  @default(ACTIVE)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  branch     Branch                  @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  direction  Direction               @relation(fields: [directionId], references: [id], onDelete: Restrict)
+  coach      Coach                   @relation(fields: [coachId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  hall       Hall                    @relation(fields: [hallId, branchId], references: [id, branchId], onDelete: Restrict)
+  slots      ScheduleSlot[]
+  services   ChildService[]
+  conditions ChildServiceCondition[] @relation("ConditionGroup")
+
+  @@unique([id, branchId])
+  @@index([branchId, status])
+  @@index([coachId])
+  @@map("groups")
+}
+
+/// Регулярный слот расписания группы (ТЗ 2.1.20): день недели ISO (1 = пн) и время в минутах
+/// от полуночи в зоне филиала. Пересечения зала и тренера запрещены EXCLUDE-ограничениями.
+/// Изменение расписания — архивирование слота и создание нового (история сохраняется).
+model ScheduleSlot {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  groupId     String    @map("group_id") @db.Uuid
+  branchId    String    @map("branch_id") @db.Uuid
+  hallId      String    @map("hall_id") @db.Uuid
+  coachId     String    @map("coach_id") @db.Uuid
+  dayOfWeek   Int       @map("day_of_week") @db.SmallInt
+  startMinute Int       @map("start_minute") @db.SmallInt
+  endMinute   Int       @map("end_minute") @db.SmallInt
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  group Group @relation(fields: [groupId, branchId], references: [id, branchId], onDelete: Restrict)
+  hall  Hall  @relation(fields: [hallId, branchId], references: [id, branchId], onDelete: Restrict)
+  coach Coach @relation(fields: [coachId], references: [id], onDelete: Restrict)
+
+  conditionSlots ChildServiceConditionSlot[]
+
+  @@index([groupId])
+  @@map("schedule_slots")
+}
+
+// ===========================================================================
+// Справочник тарифов (ТЗ 2.2.1, 2.2.2)
+// ===========================================================================
+
+enum TariffCategory {
+  GROUP
+  INDIVIDUAL
+  ADDITIONAL
+  PROGRAM_STAGING
+  TRIAL
+  SINGLE
+  VOUCHER
+  VOUCHER_WITH_SURCHARGE
+
+  @@map("tariff_category")
+}
+
+/// Территория действия тарифа и область применения версии цены: сеть / город / филиалы.
+enum PriceScope {
+  NETWORK
+  CITY
+  BRANCHES
+
+  @@map("price_scope")
+}
+
+model Tariff {
+  id                    String         @id @default(uuid(7)) @db.Uuid
+  name                  String         @db.VarChar(200)
+  category              TariffCategory
+  directionId           String?        @map("direction_id") @db.Uuid
+  /// null — любой уровень подготовки.
+  level                 TrainingLevel?
+  lessonsPerWeek        Int?           @map("lessons_per_week") @db.SmallInt
+  lessonsPerMonth       Int?           @map("lessons_per_month") @db.SmallInt
+  lessonDurationMinutes Int?           @map("lesson_duration_minutes") @db.SmallInt
+  /// Срок действия абонемента, дней.
+  validityDays          Int?           @map("validity_days") @db.SmallInt
+  territory             PriceScope     @default(NETWORK)
+  territoryCity         String?        @map("territory_city") @db.VarChar(120)
+  status                RecordStatus   @default(ACTIVE)
+  createdAt             DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  direction     Direction?              @relation(fields: [directionId], references: [id], onDelete: Restrict)
+  branches      TariffBranch[]
+  priceVersions TariffPriceVersion[]
+  services      ChildService[]
+  conditions    ChildServiceCondition[] @relation("ConditionTariff")
+
+  @@index([category, status])
+  @@map("tariffs")
+}
+
+/// Филиалы территории тарифа (territory = BRANCHES).
+model TariffBranch {
+  tariffId String @map("tariff_id") @db.Uuid
+  branchId String @map("branch_id") @db.Uuid
+
+  tariff Tariff @relation(fields: [tariffId], references: [id], onDelete: Restrict)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@id([tariffId, branchId])
+  @@index([branchId])
+  @@map("tariff_branches")
+}
+
+/// Версия цены тарифа (ТЗ 2.2.1). Append-only: изменение цены — новая версия с датой начала.
+/// Оформленные услуги хранят собственный снимок цены и от версий не зависят.
+model TariffPriceVersion {
+  id              String     @id @default(uuid(7)) @db.Uuid
+  tariffId        String     @map("tariff_id") @db.Uuid
+  amount          Decimal    @db.Decimal(14, 2)
+  /// Доплата родителя для «Ваучер с доплатой» (ТЗ 2.1.7: «из справочника»).
+  surchargeAmount Decimal?   @map("surcharge_amount") @db.Decimal(14, 2)
+  currency        String     @default("KZT") @db.Char(3)
+  effectiveFrom   DateTime   @map("effective_from") @db.Date
+  scope           PriceScope
+  city            String?    @db.VarChar(120)
+  comment         String?
+  createdById     String?    @map("created_by_id") @db.Uuid
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tariff     Tariff                     @relation(fields: [tariffId], references: [id], onDelete: Restrict)
+  createdBy  User?                      @relation("PriceVersionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  branches   TariffPriceVersionBranch[]
+  conditions ChildServiceCondition[]
+
+  @@index([tariffId, effectiveFrom])
+  @@map("tariff_price_versions")
+}
+
+model TariffPriceVersionBranch {
+  priceVersionId String @map("price_version_id") @db.Uuid
+  branchId       String @map("branch_id") @db.Uuid
+
+  priceVersion TariffPriceVersion @relation(fields: [priceVersionId], references: [id], onDelete: Restrict)
+  branch       Branch             @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@id([priceVersionId, branchId])
+  @@index([branchId])
+  @@map("tariff_price_version_branches")
+}
+
+// ===========================================================================
+// Модуль «Зачисление и услуги» (ТЗ 2.1.7–2.1.13)
+// ===========================================================================
+
+enum ChildServiceStatus {
+  ACTIVE
+  ENDED
+
+  @@map("child_service_status")
+}
+
+enum ServiceEndReason {
+  /// «Завершить услугу» — только эта услуга (ТЗ 2.1.8).
+  COMPLETED
+  /// «Отчислить» — все услуги ребёнка (ТЗ 2.1.8).
+  EXPELLED
+
+  @@map("service_end_reason")
+}
+
+enum SaleType {
+  FIRST_SALE
+  RENEWAL
+  RETURNING_CLIENT
+
+  @@map("sale_type")
+}
+
+enum DiscountType {
+  NONE
+  LARGE_FAMILY
+  FAMILY
+  PROMO
+  PREPAY_3_6
+  PREPAY_12
+  OTHER
+  SPECIAL
+
+  @@map("discount_type")
+}
+
+enum ConditionKind {
+  CREATED
+  CONDITIONS_CHANGED
+  TRANSFER
+
+  @@map("condition_kind")
+}
+
+enum ChangeRequestStatus {
+  CREATED
+  CHECKED
+  APPROVED
+  EXECUTED
+  REJECTED
+  CANCELLED
+
+  @@map("change_request_status")
+}
+
+/// Услуга ребёнка (ТЗ 2.1.8). Текущие филиал/группа/тренер/тариф денормализованы для списков;
+/// источник истины по условиям — версии `child_service_conditions`.
+model ChildService {
+  id                       String             @id @default(uuid(7)) @db.Uuid
+  organizationId           String             @map("organization_id") @db.Uuid
+  childId                  String             @map("child_id") @db.Uuid
+  branchId                 String             @map("branch_id") @db.Uuid
+  groupId                  String?            @map("group_id") @db.Uuid
+  coachId                  String?            @map("coach_id") @db.Uuid
+  tariffId                 String             @map("tariff_id") @db.Uuid
+  category                 TariffCategory
+  status                   ChildServiceStatus @default(ACTIVE)
+  startDate                DateTime           @map("start_date") @db.Date
+  /// Плановая дата окончания (дата начала + длительность в месяцах − 1 день).
+  plannedEndDate           DateTime?          @map("planned_end_date") @db.Date
+  endedOn                  DateTime?          @map("ended_on") @db.Date
+  endReason                ServiceEndReason?  @map("end_reason")
+  endComment               String?            @map("end_comment")
+  saleType                 SaleType?          @map("sale_type")
+  /// Номер заявки по ваучеру (ТЗ 2.1.13).
+  voucherApplicationNumber String?            @map("voucher_application_number") @db.VarChar(64)
+  comment                  String?
+  createdById              String?            @map("created_by_id") @db.Uuid
+  endedById                String?            @map("ended_by_id") @db.Uuid
+  createdAt                DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  child          Child                   @relation(fields: [childId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  branch         Branch                  @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  group          Group?                  @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  coach          Coach?                  @relation(fields: [coachId], references: [id], onDelete: Restrict)
+  tariff         Tariff                  @relation(fields: [tariffId], references: [id], onDelete: Restrict)
+  previousOf     ServiceSale[]           @relation("SalePreviousService")
+  createdBy      User?                   @relation("ServiceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  endedBy        User?                   @relation("ServiceEndedBy", fields: [endedById], references: [id], onDelete: SetNull)
+  conditions     ChildServiceCondition[]
+  sale           ServiceSale?
+  transfers      ServiceTransfer[]
+  changeRequests ServiceChangeRequest[]
+
+  @@index([childId, status])
+  @@index([branchId, status])
+  @@index([groupId, status])
+  @@map("child_services")
+}
+
+/// Версия условий услуги (ТЗ 2.1.7, 2.1.12, 2.1.13). Прежняя версия закрывается датой
+/// `valid_to`, остальные поля неизменяемы (триггер). Снимок цены не зависит от справочника.
+model ChildServiceCondition {
+  id                      String        @id @default(uuid(7)) @db.Uuid
+  serviceId               String        @map("service_id") @db.Uuid
+  version                 Int
+  kind                    ConditionKind
+  validFrom               DateTime      @map("valid_from") @db.Date
+  validTo                 DateTime?     @map("valid_to") @db.Date
+  branchId                String        @map("branch_id") @db.Uuid
+  groupId                 String?       @map("group_id") @db.Uuid
+  coachId                 String?       @map("coach_id") @db.Uuid
+  tariffId                String        @map("tariff_id") @db.Uuid
+  priceVersionId          String        @map("price_version_id") @db.Uuid
+  /// Применённые условия тарифа на момент оформления (название, категория, частота, длительность).
+  tariffSnapshot          Json          @map("tariff_snapshot")
+  durationMonths          Int           @map("duration_months") @db.SmallInt
+  basePrice               Decimal       @map("base_price") @db.Decimal(14, 2)
+  discountType            DiscountType  @default(NONE) @map("discount_type")
+  discountPercent         Decimal       @default(0) @map("discount_percent") @db.Decimal(5, 2)
+  discountAmount          Decimal       @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  discountValidUntil      DateTime?     @map("discount_valid_until") @db.Date
+  discountRelativeChildId String?       @map("discount_relative_child_id") @db.Uuid
+  discountReason          String?       @map("discount_reason")
+  surchargeAmount         Decimal       @default(0) @map("surcharge_amount") @db.Decimal(14, 2)
+  /// Итоговая стоимость периода: base − discount + surcharge.
+  finalPrice              Decimal       @map("final_price") @db.Decimal(14, 2)
+  /// Раздельные денежные потоки (ТЗ 2.1.13): ваучерное финансирование и оплата родителя.
+  voucherFundingAmount    Decimal       @default(0) @map("voucher_funding_amount") @db.Decimal(14, 2)
+  parentAmount            Decimal       @map("parent_amount") @db.Decimal(14, 2)
+  currency                String        @default("KZT") @db.Char(3)
+  reason                  String?
+  createdById             String?       @map("created_by_id") @db.Uuid
+  createdAt               DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  service       ChildService                @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  priceVersion  TariffPriceVersion          @relation(fields: [priceVersionId], references: [id], onDelete: Restrict)
+  branch        Branch                      @relation("ConditionBranch", fields: [branchId], references: [id], onDelete: Restrict)
+  group         Group?                      @relation("ConditionGroup", fields: [groupId], references: [id], onDelete: Restrict)
+  coach         Coach?                      @relation("ConditionCoach", fields: [coachId], references: [id], onDelete: Restrict)
+  tariff        Tariff                      @relation("ConditionTariff", fields: [tariffId], references: [id], onDelete: Restrict)
+  relativeChild Child?                      @relation("ConditionRelativeChild", fields: [discountRelativeChildId], references: [id], onDelete: Restrict)
+  transfersFrom ServiceTransfer[]           @relation("TransferFromCondition")
+  transfersTo   ServiceTransfer[]           @relation("TransferToCondition")
+  createdBy     User?                       @relation("ConditionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  slots         ChildServiceConditionSlot[]
+
+  @@unique([serviceId, version])
+  @@index([serviceId, validFrom])
+  @@index([coachId, validFrom])
+  @@map("child_service_conditions")
+}
+
+/// Выбранные дни занятий версии условий (снимок слота расписания группы).
+model ChildServiceConditionSlot {
+  conditionId String @map("condition_id") @db.Uuid
+  slotId      String @map("slot_id") @db.Uuid
+  dayOfWeek   Int    @map("day_of_week") @db.SmallInt
+  startMinute Int    @map("start_minute") @db.SmallInt
+  endMinute   Int    @map("end_minute") @db.SmallInt
+
+  condition ChildServiceCondition @relation(fields: [conditionId], references: [id], onDelete: Restrict)
+  slot      ScheduleSlot          @relation(fields: [slotId], references: [id], onDelete: Restrict)
+
+  @@id([conditionId, slotId])
+  @@map("child_service_condition_slots")
+}
+
+/// Атрибуция продажи для будущих отчётов и мотивации (ТЗ 2.1.10). Append-only.
+model ServiceSale {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  serviceId         String    @unique @map("service_id") @db.Uuid
+  childId           String    @map("child_id") @db.Uuid
+  saleType          SaleType  @map("sale_type")
+  soldById          String?   @map("sold_by_id") @db.Uuid
+  soldAt            DateTime  @default(now()) @map("sold_at") @db.Timestamptz(3)
+  /// Предыдущая платная услуга, от окончания которой считался разрыв.
+  previousServiceId String?   @map("previous_service_id") @db.Uuid
+  gapReferenceDate  DateTime? @map("gap_reference_date") @db.Date
+  /// Куда относится продажа: SALES / RENEWAL / SALES_OR_RENEWAL (возврат — с пометкой).
+  attribution       String    @db.VarChar(32)
+  finalPrice        Decimal   @map("final_price") @db.Decimal(14, 2)
+
+  service         ChildService  @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  previousService ChildService? @relation("SalePreviousService", fields: [previousServiceId], references: [id], onDelete: Restrict)
+  soldBy          User?         @relation("SaleSoldBy", fields: [soldById], references: [id], onDelete: SetNull)
+
+  @@index([childId])
+  @@index([soldAt])
+  @@map("service_sales")
+}
+
+/// Перевод (ТЗ 2.1.13): применяется сразу; хранит обе версии условий для деления периода
+/// и зарплатной базы по дате перевода. Append-only.
+model ServiceTransfer {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  serviceId       String   @map("service_id") @db.Uuid
+  fromConditionId String   @map("from_condition_id") @db.Uuid
+  toConditionId   String   @map("to_condition_id") @db.Uuid
+  transferDate    DateTime @map("transfer_date") @db.Date
+  fromBranchId    String   @map("from_branch_id") @db.Uuid
+  toBranchId      String   @map("to_branch_id") @db.Uuid
+  fromGroupId     String?  @map("from_group_id") @db.Uuid
+  toGroupId       String?  @map("to_group_id") @db.Uuid
+  fromCoachId     String?  @map("from_coach_id") @db.Uuid
+  toCoachId       String?  @map("to_coach_id") @db.Uuid
+  reason          String
+  createdById     String?  @map("created_by_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  service       ChildService          @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  fromCondition ChildServiceCondition @relation("TransferFromCondition", fields: [fromConditionId], references: [id], onDelete: Restrict)
+  toCondition   ChildServiceCondition @relation("TransferToCondition", fields: [toConditionId], references: [id], onDelete: Restrict)
+  createdBy     User?                 @relation("TransferCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([serviceId, transferDate])
+  @@map("service_transfers")
+}
+
+/// Заявка на изменение условий (ТЗ 2.1.12): создание → проверка → согласование → выполнение →
+/// уведомление родителя. Переходы фиксируются в append-only журнале событий.
+model ServiceChangeRequest {
+  id                String              @id @default(uuid(7)) @db.Uuid
+  serviceId         String              @map("service_id") @db.Uuid
+  status            ChangeRequestStatus @default(CREATED)
+  effectiveFrom     DateTime            @map("effective_from") @db.Date
+  /// Предлагаемые условия (тариф, дни, длительность, скидка, комментарий).
+  proposed          Json
+  reason            String
+  resultConditionId String?             @map("result_condition_id") @db.Uuid
+  parentNotifiedAt  DateTime?           @map("parent_notified_at") @db.Timestamptz(3)
+  createdById       String?             @map("created_by_id") @db.Uuid
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  service   ChildService                @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  createdBy User?                       @relation("ChangeRequestCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  events    ServiceChangeRequestEvent[]
+
+  @@index([serviceId, status])
+  @@map("service_change_requests")
+}
+
+model ServiceChangeRequestEvent {
+  id         String               @id @default(uuid(7)) @db.Uuid
+  requestId  String               @map("request_id") @db.Uuid
+  fromStatus ChangeRequestStatus? @map("from_status")
+  toStatus   ChangeRequestStatus  @map("to_status")
+  /// PARENT_NOTIFIED — отметка об уведомлении родителя (статус не меняется).
+  action     String               @db.VarChar(32)
+  comment    String?
+  actorId    String?              @map("actor_id") @db.Uuid
+  createdAt  DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  request ServiceChangeRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  actor   User?                @relation("ChangeRequestEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([requestId, createdAt])
+  @@map("service_change_request_events")
 }

@@ -40,6 +40,15 @@ const OPERATOR: PermissionCode[] = [
   PERMISSIONS.PARENTS_CONTACTS_READ,
   PERMISSIONS.DOCUMENTS_READ,
   PERMISSIONS.DOCUMENTS_UPLOAD,
+  // «Зачисление и услуги»: без согласования изменений и спецусловий (они — у руководства).
+  PERMISSIONS.GROUPS_READ,
+  PERMISSIONS.TARIFFS_READ,
+  PERMISSIONS.SERVICES_READ,
+  PERMISSIONS.SERVICES_ENROLL,
+  PERMISSIONS.SERVICES_CHANGE,
+  PERMISSIONS.SERVICES_END,
+  PERMISSIONS.SERVICES_EXPEL,
+  PERMISSIONS.SERVICES_TRANSFER,
 ];
 
 async function main(): Promise<void> {
@@ -127,9 +136,11 @@ async function main(): Promise<void> {
       });
     }
     const createdFamilies = await seedDemoFamilies(prisma, org.id, [b1.id, b2.id]);
+    const catalog = await seedDemoCatalog(prisma, org.id, [b1.id, b2.id]);
     console.log(
       `Демо-данные готовы: ${ORG_NAME}; пользователь ${email} (филиал «${BRANCH_1}»)` +
-        (createdFamilies ? `; добавлено семей: ${createdFamilies}` : ''),
+        (createdFamilies ? `; добавлено семей: ${createdFamilies}` : '') +
+        (catalog ? `; справочники: ${catalog}` : ''),
     );
   } finally {
     await prisma.$disconnect();
@@ -286,6 +297,197 @@ async function seedDemoFamilies(
     created += 1;
   }
   return created;
+}
+
+/**
+ * Демо-справочники для зачисления: направление, тренеры, залы, группы с регулярным расписанием
+ * и тарифы с версией цены. Только создаёт недостающее (по названию); существующее не меняет.
+ */
+async function seedDemoCatalog(
+  prisma: PrismaClient,
+  organizationId: string,
+  [b1, b2]: [string, string],
+): Promise<string | null> {
+  const created: string[] = [];
+  const direction =
+    (await prisma.direction.findUnique({ where: { name: 'Художественная гимнастика' } })) ??
+    (await prisma.direction.create({ data: { name: 'Художественная гимнастика' } }));
+
+  const coach = async (fullName: string, branchIds: string[]) => {
+    const found = await prisma.coach.findFirst({ where: { organizationId, fullName } });
+    if (found) return found;
+    created.push(`тренер ${fullName}`);
+    const row = await prisma.coach.create({ data: { organizationId, fullName } });
+    await prisma.coachBranch.createMany({
+      data: branchIds.map((branchId) => ({ coachId: row.id, branchId, organizationId })),
+    });
+    return row;
+  };
+  const c1 = await coach('Демо Тренер Айгуль Серикова', [b1]);
+  const c2 = await coach('Демо Тренер Мария Ковалёва', [b1, b2]);
+  const c3 = await coach('Демо Тренер Дана Мухамедова', [b2]);
+
+  const hall = async (branchId: string, name: string) =>
+    (await prisma.hall.findUnique({ where: { branchId_name: { branchId, name } } })) ??
+    (await prisma.hall.create({ data: { organizationId, branchId, name } }));
+  const h1 = await hall(b1, 'Большой зал');
+  const h2 = await hall(b1, 'Малый зал');
+  const h3 = await hall(b2, 'Зал 1');
+
+  const group = async (
+    branchId: string,
+    name: string,
+    level: 'BEGINNER' | 'SPORT',
+    coachId: string,
+    hallId: string,
+    days: number[],
+    start: number,
+  ) => {
+    const found = await prisma.group.findFirst({ where: { branchId, name } });
+    if (found) return;
+    created.push(`группа ${name}`);
+    await prisma.$transaction(async (tx) => {
+      const g = await tx.group.create({
+        data: { organizationId, branchId, name, directionId: direction.id, level, coachId, hallId },
+      });
+      await tx.scheduleSlot.createMany({
+        data: days.map((dayOfWeek) => ({
+          groupId: g.id,
+          branchId,
+          hallId,
+          coachId,
+          dayOfWeek,
+          startMinute: start,
+          endMinute: start + 60,
+        })),
+      });
+    });
+  };
+  await group(
+    b1,
+    'Начальная подготовка · Пн/Ср/Пт 17:00',
+    'BEGINNER',
+    c1.id,
+    h1.id,
+    [1, 3, 5],
+    17 * 60,
+  );
+  await group(b1, 'Начальная подготовка · Вт/Чт 17:00', 'BEGINNER', c2.id, h2.id, [2, 4], 17 * 60);
+  await group(
+    b1,
+    'Спортивная группа · Пн/Ср/Пт 18:30',
+    'SPORT',
+    c1.id,
+    h1.id,
+    [1, 3, 5],
+    18 * 60 + 30,
+  );
+  await group(b2, 'Начальная подготовка · Пн/Ср 18:00', 'BEGINNER', c3.id, h3.id, [1, 3], 18 * 60);
+
+  const tariff = async (data: {
+    name: string;
+    category: 'GROUP' | 'INDIVIDUAL' | 'TRIAL' | 'SINGLE' | 'VOUCHER' | 'VOUCHER_WITH_SURCHARGE';
+    level?: 'BEGINNER' | 'SPORT';
+    lessonsPerWeek?: number;
+    lessonsPerMonth?: number;
+    validityDays?: number;
+    amount: string;
+    surcharge?: string;
+    withDirection?: boolean;
+  }) => {
+    const found = await prisma.tariff.findFirst({ where: { name: data.name } });
+    if (found) return;
+    created.push(`тариф ${data.name}`);
+    await prisma.tariff.create({
+      data: {
+        name: data.name,
+        category: data.category,
+        directionId: data.withDirection === false ? null : direction.id,
+        level: data.level ?? null,
+        lessonsPerWeek: data.lessonsPerWeek ?? null,
+        lessonsPerMonth: data.lessonsPerMonth ?? null,
+        lessonDurationMinutes: 60,
+        validityDays: data.validityDays ?? 30,
+        priceVersions: {
+          create: {
+            amount: data.amount,
+            surchargeAmount: data.surcharge ?? null,
+            effectiveFrom: new Date('2026-01-01T00:00:00.000Z'),
+            scope: 'NETWORK',
+            comment: 'Демо-цена',
+          },
+        },
+      },
+    });
+  };
+  await tariff({
+    name: 'Демо · Групповой 2 раза в неделю',
+    category: 'GROUP',
+    level: 'BEGINNER',
+    lessonsPerWeek: 2,
+    lessonsPerMonth: 8,
+    amount: '20000',
+  });
+  await tariff({
+    name: 'Демо · Групповой 3 раза в неделю',
+    category: 'GROUP',
+    level: 'BEGINNER',
+    lessonsPerWeek: 3,
+    lessonsPerMonth: 12,
+    amount: '27000',
+  });
+  await tariff({
+    name: 'Демо · Спортивная 3 раза в неделю',
+    category: 'GROUP',
+    level: 'SPORT',
+    lessonsPerWeek: 3,
+    lessonsPerMonth: 12,
+    amount: '32000',
+  });
+  await tariff({
+    name: 'Демо · Индивидуальное занятие',
+    category: 'INDIVIDUAL',
+    lessonsPerMonth: 4,
+    amount: '10000',
+    withDirection: false,
+  });
+  await tariff({
+    name: 'Демо · Разовое занятие',
+    category: 'SINGLE',
+    level: 'BEGINNER',
+    lessonsPerWeek: 1,
+    lessonsPerMonth: 1,
+    amount: '3000',
+  });
+  await tariff({
+    name: 'Демо · Ваучер 2 раза в неделю',
+    category: 'VOUCHER',
+    level: 'BEGINNER',
+    lessonsPerWeek: 2,
+    lessonsPerMonth: 8,
+    validityDays: 60,
+    amount: '15000',
+  });
+  await tariff({
+    name: 'Демо · Ваучер с доплатой',
+    category: 'VOUCHER_WITH_SURCHARGE',
+    level: 'BEGINNER',
+    lessonsPerWeek: 2,
+    lessonsPerMonth: 8,
+    validityDays: 60,
+    amount: '15000',
+    surcharge: '5000',
+  });
+  await tariff({
+    name: 'Демо · Пробное занятие',
+    category: 'TRIAL',
+    lessonsPerWeek: 1,
+    lessonsPerMonth: 1,
+    validityDays: 7,
+    amount: '0',
+    withDirection: false,
+  });
+  return created.length ? `${created.length} записей` : null;
 }
 
 main().catch((error: unknown) => {

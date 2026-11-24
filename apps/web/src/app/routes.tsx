@@ -1,5 +1,5 @@
 import { PERMISSIONS } from '@izumrud/shared';
-import type { RouteObject } from 'react-router';
+import { Navigate, type RouteObject } from 'react-router';
 import { ApplicationShell } from '@/components/app/ApplicationShell';
 import type { RouteHandle } from '@/components/app/Breadcrumbs';
 import {
@@ -13,6 +13,11 @@ import { ChildCreatePage } from '@/pages/children/ChildCreatePage';
 import { ChildDetailPage } from '@/pages/children/ChildDetailPage';
 import { ChildrenListPage } from '@/pages/children/ChildrenListPage';
 import { ModulePlaceholderPage } from '@/pages/ModulePlaceholderPage';
+import { EnrollmentCreatePage } from '@/pages/enrollments/EnrollmentCreatePage';
+import { TariffDetailPage } from '@/pages/enrollments/TariffDetailPage';
+import { TariffsPage } from '@/pages/enrollments/TariffsPage';
+import { GroupsPage } from '@/pages/groups/GroupsPage';
+import { ServiceDetailPage } from '@/pages/services/ServiceDetailPage';
 import { ParentCreatePage } from '@/pages/parents/ParentCreatePage';
 import { ParentDetailPage } from '@/pages/parents/ParentDetailPage';
 import { ParentsListPage } from '@/pages/parents/ParentsListPage';
@@ -110,8 +115,51 @@ export const routes: RouteObject[] = [
           },
           {
             path: 'enrollments',
-            element: <ModulePlaceholderPage module="enrollments" />,
             handle: crumb((m) => m.nav.enrollments),
+            children: [
+              { index: true, element: <Navigate to="tariffs" replace /> },
+              {
+                path: 'new',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.SERVICES_ENROLL}>
+                    <EnrollmentCreatePage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.en.form.title),
+              },
+              {
+                path: 'tariffs',
+                handle: crumb((m) => m.en.tariffs.title),
+                children: [
+                  {
+                    index: true,
+                    element: (
+                      <RequirePermission permission={PERMISSIONS.TARIFFS_READ}>
+                        <TariffsPage />
+                      </RequirePermission>
+                    ),
+                  },
+                  {
+                    path: ':id',
+                    element: (
+                      <RequirePermission permission={PERMISSIONS.TARIFFS_READ}>
+                        <TariffDetailPage />
+                      </RequirePermission>
+                    ),
+                    handle: crumb(() => 'Карточка тарифа'),
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            path: 'services/:id',
+            element: (
+              <RequirePermission permission={PERMISSIONS.SERVICES_READ}>
+                <ServiceDetailPage />
+              </RequirePermission>
+            ),
+            handle: crumb((m) => m.en.detail.title),
           },
           {
             path: 'branches',
@@ -120,7 +168,11 @@ export const routes: RouteObject[] = [
           },
           {
             path: 'groups',
-            element: <ModulePlaceholderPage module="groupsHalls" />,
+            element: (
+              <RequirePermission permission={PERMISSIONS.GROUPS_READ}>
+                <GroupsPage />
+              </RequirePermission>
+            ),
             handle: crumb((m) => m.nav.groupsHalls),
           },
           {
