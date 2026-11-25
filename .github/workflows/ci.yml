@@ -88,10 +88,12 @@ jobs:
           sed -i "s#CHANGE_ME_base64_32_bytes_encryption#$(openssl rand -base64 32)#; s#CHANGE_ME_base64_32_bytes_hmac#$(openssl rand -base64 32)#" .env
           sed -i "s/CHANGE_ME_branch_password/Ci-Branch-$(openssl rand -hex 8)/" .env
           echo "AUTH_RATE_LIMIT_PER_MINUTE=100" >> .env
-      - run: docker compose --profile e2e up -d --build --wait api-e2e web-e2e
-      - run: pnpm e2e:seed
+      # Зависимости хоста — до запуска контейнеров: контейнер (root) пишет в смонтированный
+      # apps/api/src (prisma generate), и созданные им каталоги недоступны пользователю runner.
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @izumrud/web exec playwright install --with-deps chromium
+      - run: docker compose --profile e2e up -d --build --wait api-e2e web-e2e
+      - run: pnpm e2e:seed
       - run: pnpm test:e2e
       - if: failure()
         run: docker compose --profile e2e logs --no-color --tail=200
