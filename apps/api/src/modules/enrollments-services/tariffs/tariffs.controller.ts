@@ -21,7 +21,9 @@ import {
 import { AccessControlService } from '../../access-control/access-control.service.js';
 import { RequirePermissions } from '../../access-control/require-permissions.decorator.js';
 import {
+  CoachCategoryDto,
   CreateTariffDto,
+  UpdateCoachCategoryDto,
   PriceVersionInputDto,
   TariffsQueryDto,
   UpdateTariffDto,
@@ -96,5 +98,53 @@ export class TariffsController {
     @Client() client: ClientInfo,
   ) {
     return this.tariffs.addPriceVersion(await this.access.getContext(req), user, id, dto, client);
+  }
+}
+
+@ApiTags('tariffs')
+@ApiBearerAuth()
+@Controller('coach-categories')
+export class CoachCategoriesController {
+  constructor(
+    private readonly tariffs: TariffsService,
+    private readonly access: AccessControlService,
+  ) {}
+
+  @Get()
+  @RequirePermissions(PERMISSIONS.TARIFFS_READ)
+  @ApiOperation({ summary: 'Категории тренеров для цены индивидуальных и доп. занятий (ТЗ 2.2.3)' })
+  list(@Query('includeArchived') includeArchived?: string) {
+    return this.tariffs.listCoachCategories(includeArchived === 'true');
+  }
+
+  @Post()
+  @RequirePermissions(PERMISSIONS.TARIFFS_MANAGE)
+  @ApiOperation({ summary: 'Создать категорию тренера (уровень «Сеть»)' })
+  async create(
+    @Req() req: Request,
+    @Body() dto: CoachCategoryDto,
+    @CurrentUser() user: RequestUser,
+    @Client() client: ClientInfo,
+  ) {
+    return this.tariffs.createCoachCategory(await this.access.getContext(req), user, dto, client);
+  }
+
+  @Patch(':id')
+  @RequirePermissions(PERMISSIONS.TARIFFS_MANAGE)
+  @ApiOperation({ summary: 'Изменить или архивировать категорию тренера' })
+  async update(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateCoachCategoryDto,
+    @CurrentUser() user: RequestUser,
+    @Client() client: ClientInfo,
+  ) {
+    return this.tariffs.updateCoachCategory(
+      await this.access.getContext(req),
+      user,
+      id,
+      dto,
+      client,
+    );
   }
 }

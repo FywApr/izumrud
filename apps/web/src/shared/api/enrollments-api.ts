@@ -1,10 +1,13 @@
 import type {
   ChangeConditionsInput,
   ChildServicesView,
+  CoachCategoryView,
   CoachView,
   CreateEnrollmentInput,
   DirectionView,
   EnrollmentOptions,
+  ExpelResult,
+  ExpulsionView,
   GroupView,
   HallView,
   PriceScope,
@@ -32,6 +35,7 @@ export interface PriceVersionInput {
   scope: PriceScope;
   city?: string;
   branchIds?: string[];
+  coachCategoryId?: string;
   comment?: string;
 }
 
@@ -50,6 +54,7 @@ export interface TariffFieldsInput {
 export interface CreateTariffInput extends TariffFieldsInput {
   name: string;
   category: TariffCategory;
+  priceByCoachCategory?: boolean;
   price: PriceVersionInput;
 }
 
@@ -64,17 +69,12 @@ export interface CreateGroupInput {
   name: string;
   directionId: string;
   level: TrainingLevel;
+  additionalLevels?: TrainingLevel[];
   coachId: string;
   hallId: string;
   capacity?: number;
   isCompetitive?: boolean;
   slots: SlotInput[];
-}
-
-export interface ExpelResult extends ChildServicesView {
-  closedServiceIds: string[];
-  documents: { status: 'NOT_AVAILABLE'; reason: string };
-  finance: { status: 'NOT_CONNECTED'; module: 'finance' };
 }
 
 export interface ServiceHistoryEntry {
@@ -107,6 +107,22 @@ export const tariffsApi = {
   async addPriceVersion(id: string, body: PriceVersionInput) {
     return (await http.post<TariffDetail>(`/tariffs/${id}/price-versions`, body)).data;
   },
+  async coachCategories(includeArchived = false) {
+    return (
+      await http.get<CoachCategoryView[]>('/coach-categories', {
+        params: clean({ includeArchived }),
+      })
+    ).data;
+  },
+  async createCoachCategory(body: { name: string; sortOrder?: number }) {
+    return (await http.post<CoachCategoryView>('/coach-categories', body)).data;
+  },
+  async updateCoachCategory(
+    id: string,
+    body: { name?: string; sortOrder?: number; status?: 'ACTIVE' | 'ARCHIVED' },
+  ) {
+    return (await http.patch<CoachCategoryView>(`/coach-categories/${id}`, body)).data;
+  },
 };
 
 export const catalogApi = {
@@ -123,7 +139,12 @@ export const catalogApi = {
   async coaches(query: { branchId?: string; includeArchived?: boolean } = {}) {
     return (await http.get<CoachView[]>('/coaches', { params: clean(query) })).data;
   },
-  async createCoach(body: { fullName: string; phone?: string; branchIds: string[] }) {
+  async createCoach(body: {
+    fullName: string;
+    phone?: string;
+    branchIds: string[];
+    categoryId?: string | null;
+  }) {
     return (await http.post<CoachView>('/coaches', body)).data;
   },
   async updateCoach(
@@ -132,6 +153,7 @@ export const catalogApi = {
       fullName?: string;
       phone?: string;
       branchIds?: string[];
+      categoryId?: string | null;
       status?: 'ACTIVE' | 'ARCHIVED';
     },
   ) {
@@ -155,7 +177,10 @@ export const catalogApi = {
   async updateGroup(
     id: string,
     body: Partial<
-      Pick<CreateGroupInput, 'name' | 'level' | 'coachId' | 'hallId' | 'capacity' | 'isCompetitive'>
+      Pick<
+        CreateGroupInput,
+        'name' | 'level' | 'additionalLevels' | 'coachId' | 'hallId' | 'capacity' | 'isCompetitive'
+      >
     > & {
       status?: 'ACTIVE' | 'ARCHIVED';
     },
@@ -186,6 +211,11 @@ export const enrollmentsApi = {
   },
   async expel(childId: string, body: { endDate: string; reason: string }) {
     return (await http.post<ExpelResult>(`/children/${childId}/expel`, body)).data;
+  },
+  async retryExpulsionDocuments(childId: string, expulsionId: string) {
+    return (
+      await http.post<ExpulsionView>(`/children/${childId}/expulsions/${expulsionId}/documents`)
+    ).data;
   },
 };
 

@@ -9,6 +9,7 @@ import type {
   DocumentTemplateType,
   DocumentTemplateView,
   GenerateDocumentInput,
+  DocumentStageInput,
   GeneratedDocumentView,
   NotificationView,
   Paginated,
@@ -187,6 +188,15 @@ export const documentsApi = {
     return (await http.get<GeneratedDocumentView[]>(`/children/${childId}/generated-documents`))
       .data;
   },
+  /** Этап документа: «Готов к печати» / «Подписан» (отметка сотрудника, не ЭЦП). */
+  async setStage(childId: string, id: string, body: DocumentStageInput) {
+    return (
+      await http.post<GeneratedDocumentView>(
+        `/children/${childId}/generated-documents/${id}/stage`,
+        body,
+      )
+    ).data;
+  },
   async pdf(childId: string, id: string) {
     return (
       await http.get<Blob>(`/children/${childId}/generated-documents/${id}/content`, {
@@ -255,6 +265,19 @@ export const notificationsApi = {
 };
 
 /** Открыть PDF/файл во вкладке (просмотр и печать средствами браузера). */
+/** Скачать файл (PDF) с именем. */
+export function downloadBlob(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.rel = 'noopener';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 export function openBlob(blob: Blob) {
   const url = URL.createObjectURL(blob);
   window.open(url, '_blank', 'noopener');

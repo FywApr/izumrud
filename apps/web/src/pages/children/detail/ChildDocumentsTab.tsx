@@ -302,7 +302,7 @@ function DocumentHistoryDialog({
   );
 }
 
-type TypeFilter = 'ALL' | 'MEDICAL' | 'OTHER' | ChildDocumentType;
+type TypeFilter = 'ALL' | 'MEDICAL' | 'NON_MEDICAL' | ChildDocumentType;
 type StatusFilter = 'ALL' | 'ACTIVE' | 'EXPIRED' | 'PENDING' | 'ARCHIVED';
 
 /**
@@ -333,7 +333,7 @@ export function ChildDocumentsTab({ child }: { child: ChildDetail }) {
     const typeOk =
       typeFilter === 'ALL' ||
       (typeFilter === 'MEDICAL' && doc.isMedical) ||
-      (typeFilter === 'OTHER' && !doc.isMedical) ||
+      (typeFilter === 'NON_MEDICAL' && !doc.isMedical) ||
       doc.documentType === typeFilter;
     const statusOk =
       statusFilter === 'ALL' ||
@@ -505,7 +505,7 @@ export function ChildDocumentsTab({ child }: { child: ChildDetail }) {
               options={[
                 { value: 'ALL', label: m.care.common.all },
                 { value: 'MEDICAL', label: c.medicalOnly },
-                { value: 'OTHER', label: c.otherOnly },
+                { value: 'NON_MEDICAL', label: c.otherOnly },
                 ...CHILD_DOCUMENT_TYPES.map((t) => ({
                   value: t,
                   label: CHILD_DOCUMENT_TYPE_LABELS[t],

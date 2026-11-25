@@ -1,20 +1,26 @@
 import {
+  DISCOUNT_TYPE_LABELS,
+  DOCUMENT_TEMPLATE_TYPE_LABELS,
   PERMISSIONS,
   SERVICE_END_REASON_LABELS,
   type ChildDetail,
+  type ExpulsionView,
   type ServiceListItem,
 } from '@izumrud/shared';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRightLeft,
   Briefcase,
   CircleStop,
   Eye,
+  FileWarning,
   History,
   Pencil,
   Plus,
+  RefreshCw,
   UserMinus,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ErrorState } from '@/components/common/ErrorState';
@@ -36,7 +42,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { enrollmentsApi } from '@/shared/api/enrollments-api';
-import type { ApiError } from '@/shared/api/errors';
+import { toApiError, type ApiError } from '@/shared/api/errors';
 import { useAuth } from '@/shared/auth/auth-context';
 import { useMessages } from '@/shared/i18n';
 import { formatDate, formatMoney } from '@/shared/lib/format';
@@ -85,6 +91,16 @@ function ServiceCard({
                 ? ` ${m.services.until} ${formatDate(service.plannedEndDate, utc)}`
                 : ''}
           </p>
+          {service.current.discountType !== 'NONE' ? (
+            <p className="text-xs text-muted-foreground">
+              {m.quote.discount}: {DISCOUNT_TYPE_LABELS[service.current.discountType]}
+            </p>
+          ) : null}
+          {service.saleResponsibleAdmin ? (
+            <p className="text-xs text-muted-foreground">
+              {m.v2.saleResponsible}: {service.saleResponsibleAdmin.fullName}
+            </p>
+          ) : null}
           {ended && service.endReason ? (
             <p className="text-xs text-muted-foreground">
               {SERVICE_END_REASON_LABELS[service.endReason]}
@@ -146,6 +162,90 @@ function ServiceCard({
         </div>
       </div>
     </li>
+  );
+}
+
+/**
+ * Отчисления ребёнка (ТЗ 2.1.8): дата, основание, документы по утверждённым шаблонам и
+ * зависимость от модуля «Финансы». Повтор формирования не создаёт дублей.
+ */
+function ExpulsionsPanel({
+  childId,
+  expulsions,
+  canExpel,
+}: {
+  childId: string;
+  expulsions: ExpulsionView[];
+  canExpel: boolean;
+}) {
+  const m = useMessages().en;
+  const queryClient = useQueryClient();
+  const retry = useMutation({
+    mutationFn: (id: string) => enrollmentsApi.retryExpulsionDocuments(childId, id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['child-services', childId] });
+      void queryClient.invalidateQueries({ queryKey: ['children', childId, 'generated'] });
+      toast.success(m.v2.retried);
+    },
+    onError: (error) => toast.error(toApiError(error).message),
+  });
+  const utc = { timeZone: 'UTC' } as const;
+  return (
+    <PanelCard icon={FileWarning} title={m.v2.expulsionsTitle}>
+      <ul className="space-y-3">
+        {expulsions.map((e) => {
+          const missing = e.documents.some((d) => d.status !== 'GENERATED');
+          return (
+            <li
+              key={e.id}
+              className="rounded-2xl border border-border/70 p-4 text-sm"
+              data-testid="expulsion"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-semibold">{m.v2.expelledOn(formatDate(e.expelledOn, utc))}</p>
+                  <p className="break-words text-muted-foreground">{e.reason}</p>
+                </div>
+                {canExpel && missing ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={retry.isPending}
+                    onClick={() => retry.mutate(e.id)}
+                  >
+                    <RefreshCw aria-hidden />
+                    {m.v2.retryDocuments}
+                  </Button>
+                ) : null}
+              </div>
+              <ul className="mt-2 space-y-1">
+                {e.documents.map((d) => (
+                  <li key={d.type} className="flex flex-wrap items-center gap-2">
+                    <span>{DOCUMENT_TEMPLATE_TYPE_LABELS[d.type]}</span>
+                    <StatusBadge
+                      label={m.v2.docStatus[d.status] ?? d.status}
+                      tone={
+                        d.status === 'GENERATED'
+                          ? 'success'
+                          : d.status === 'FAILED'
+                            ? 'danger'
+                            : 'warning'
+                      }
+                    />
+                    {d.message ? (
+                      <span className="w-full text-xs text-muted-foreground">{d.message}</span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+              {e.financeStatus === 'PENDING_FINANCE_MODULE' ? (
+                <p className="mt-2 text-xs text-muted-foreground">{m.v2.financePending}</p>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </PanelCard>
   );
 }
 
@@ -219,6 +319,14 @@ export function ChildServicesTab({ child }: { child: ChildDetail }) {
         )}
       </PanelCard>
 
+      {data.expulsions.length > 0 ? (
+        <ExpulsionsPanel
+          childId={child.id}
+          expulsions={data.expulsions}
+          canExpel={data.abilities.expel}
+        />
+      ) : null}
+
       {dialog ? (
         <>
           <ChangeConditionsDialog
@@ -238,7 +346,12 @@ export function ChildServicesTab({ child }: { child: ChildDetail }) {
           />
         </>
       ) : null}
-      <ExpelDialog childId={child.id} open={expelOpen} onOpenChange={setExpelOpen} />
+      <ExpelDialog
+        childId={child.id}
+        activeServices={data.active}
+        open={expelOpen}
+        onOpenChange={setExpelOpen}
+      />
     </div>
   );
 }

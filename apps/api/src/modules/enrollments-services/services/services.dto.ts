@@ -125,4 +125,10 @@ export class TransferDto {
   @IsNotEmpty({ message: 'Укажите причину' })
   @MaxLength(1000)
   reason: string;
+  @ApiPropertyOptional({
+    description: 'Ключ запроса (UUID формы): повтор возвращает уже выполненный перевод',
+  })
+  @IsOptional()
+  @IsUUID()
+  requestKey?: string;
 }

@@ -4,7 +4,7 @@ import {
   PERMISSIONS,
   type ChangeConditionsInput,
   type ChangeRequestStatus,
-  type ChildServicesView,
+  type ExpelResult,
   type PermissionCode,
   type ServiceDetail,
 } from '@izumrud/shared';
@@ -19,7 +19,9 @@ import { dateOnly, parseDateOnly, todayIso } from '../../children-parents/shared
 import { isRealDate } from '../../children-parents/shared/validation.js';
 import { addDays, plannedEndDate } from '../domain/enrollment-rules.js';
 import { ConditionBuilder, conditionData } from './condition-builder.js';
+import { NotificationsService } from '../../notifications/notifications.service.js';
 import { EnrollmentsService } from './enrollments.service.js';
+import { ExpulsionsService } from './expulsions.service.js';
 import { ServiceSupport, proposedOf } from './service-support.js';
 import type {
   ChangeConditionsDto,
@@ -31,15 +33,6 @@ import type {
 
 type Tx = Prisma.TransactionClient;
 type Condition = Awaited<ReturnType<ServiceSupport['openCondition']>>;
-
-/** Результат отчисления: документы и финансы зависят от будущих модулей и шаблонов. */
-export interface ExpelResult extends ChildServicesView {
-  closedServiceIds: string[];
-  /** ТЗ 2.1.8: «Приказ на отчисление» и «Открепительный лист» — шаблоны не утверждены (Q-B9). */
-  documents: { status: 'NOT_AVAILABLE'; reason: string };
-  /** Задолженность и остаток на лицевом счёте — модуль «Финансы» (ТЗ 2.2.11, 2.2.12). */
-  finance: { status: 'NOT_CONNECTED'; module: 'finance' };
-}
 
 /**
  * Операции с действующими услугами: завершение (ТЗ 2.1.8), отчисление (ТЗ 2.1.8, 2.1.9),
@@ -55,6 +48,8 @@ export class ServiceOperationsService {
     private readonly builder: ConditionBuilder,
     private readonly support: ServiceSupport,
     private readonly enrollments: EnrollmentsService,
+    private readonly expulsions: ExpulsionsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   private assertDate(value: string, label: string) {
@@ -88,6 +83,7 @@ export class ServiceOperationsService {
     reason: 'COMPLETED' | 'EXPELLED',
     comment: string,
     userId: string,
+    expulsionId: string | null = null,
   ) {
     const current = await this.support.openCondition(tx, serviceId);
     if (endDate < dateOnly(current.validFrom))
@@ -106,6 +102,7 @@ export class ServiceOperationsService {
         endReason: reason,
         endComment: comment,
         endedById: userId,
+        expulsionId,
       },
     });
     if (updated.count !== 1)
@@ -168,15 +165,37 @@ export class ServiceOperationsService {
     if (!this.policy.canAccessChild(ctx, PERMISSIONS.SERVICES_EXPEL, child))
       throw AppException.forbidden();
     this.assertDate(dto.endDate, 'дата отчисления');
-    const closed = await this.prisma.$transaction(async (tx: Tx) => {
+    const { closed, expulsionId } = await this.prisma.$transaction(async (tx: Tx) => {
+      // Блокировка ребёнка: повторное/параллельное отчисление не создаст второй записи и документов.
       await this.support.lockChild(tx, childId);
       const active = await tx.childService.findMany({
         where: { childId, status: 'ACTIVE' },
+        orderBy: { startDate: 'asc' },
         select: { id: true, branchId: true },
       });
       if (active.length === 0) throw AppException.conflict('У ребёнка нет действующих услуг');
+      // ТЗ 2.1.8: запись об отчислении — основание для документов и событие для модуля
+      // «Финансы» (долг и остаток лицевого счёта сохраняются, деньги не двигаются).
+      const expulsion = await tx.childExpulsion.create({
+        data: {
+          organizationId: child.organizationId,
+          childId,
+          branchId: active[0]!.branchId,
+          expelledOn: parseDateOnly(dto.endDate),
+          reason: dto.reason,
+          createdById: user.id,
+        },
+      });
       for (const s of active)
-        await this.closeService(tx, s.id, dto.endDate, 'EXPELLED', dto.reason, user.id);
+        await this.closeService(
+          tx,
+          s.id,
+          dto.endDate,
+          'EXPELLED',
+          dto.reason,
+          user.id,
+          expulsion.id,
+        );
       await this.support.setChildStatus(tx, {
         child,
         to: 'EXPELLED',
@@ -194,6 +213,7 @@ export class ServiceOperationsService {
           organizationId: child.organizationId,
           branchId: active[0]!.branchId,
           data: {
+            expulsionId: expulsion.id,
             endDate: dto.endDate,
             reason: dto.reason,
             closedServiceIds: active.map((s) => s.id),
@@ -216,15 +236,14 @@ export class ServiceOperationsService {
           },
           tx,
         );
-      return active.map((s) => s.id);
+      return { closed: active.map((s) => s.id), expulsionId: expulsion.id };
     });
+    // Документы — после фиксации отчисления (PDF в хранилище вне транзакции БД).
+    await this.expulsions.generateDocuments(ctx, user, expulsionId, client);
     return {
       ...(await this.enrollments.listForChild(ctx, childId)),
+      expulsion: await this.expulsions.view(expulsionId),
       closedServiceIds: closed,
-      documents: {
-        status: 'NOT_AVAILABLE',
-        reason: 'Шаблоны «Приказ на отчисление» и «Открепительный лист» не утверждены (Q-B9)',
-      },
       finance: { status: 'NOT_CONNECTED', module: 'finance' },
     };
   }
@@ -252,6 +271,14 @@ export class ServiceOperationsService {
 
     await this.prisma.$transaction(async (tx: Tx) => {
       await this.support.lockChild(tx, scope.childId);
+      // ТЗ 2.1.13: повтор того же запроса (двойное нажатие, повтор сети) не создаёт второй перевод
+      // и второй версии условий — возвращается результат уже выполненного перевода.
+      if (dto.requestKey) {
+        const done = await tx.serviceTransfer.findUnique({
+          where: { serviceId_requestKey: { serviceId: id, requestKey: dto.requestKey } },
+        });
+        if (done) return;
+      }
       const service = await tx.childService.findUniqueOrThrow({ where: { id } });
       const current = await this.support.openCondition(tx, id);
       if (dto.transferDate < dateOnly(current.validFrom))
@@ -321,6 +348,7 @@ export class ServiceOperationsService {
           fromCoachId: current.coachId,
           toCoachId: built.coachId,
           reason: dto.reason,
+          requestKey: dto.requestKey ?? null,
           createdById: user.id,
         },
       });
@@ -669,6 +697,26 @@ export class ServiceOperationsService {
       await this.transition(tx, request, 'EXECUTED', 'EXECUTED', dto.comment ?? null, user.id, {
         resultConditionId: next.id,
       });
+      // Последний этап ТЗ 2.1.12 — уведомление родителя. Канал не подключён: событие
+      // сохраняется со статусом «ожидает канал» и не выдаётся за доставленное (Q-M3).
+      const parents = await tx.childParentRelation.findMany({
+        where: { childId: scope.childId },
+        select: { parentId: true },
+      });
+      await this.notifications.notifyParents(
+        parents.map((p) => p.parentId),
+        {
+          organizationId: scope.organizationId,
+          kind: 'service.conditions_changed',
+          title: 'Изменены условия услуги',
+          body: `Новые условия действуют с ${effectiveFrom.split('-').reverse().join('.')}.`,
+          entityType: 'ServiceChangeRequest',
+          entityId: requestId,
+          childId: scope.childId,
+          dedupeKey: `service-change:${requestId}:executed`,
+        },
+        tx,
+      );
       await this.auditRequest(
         tx,
         user,

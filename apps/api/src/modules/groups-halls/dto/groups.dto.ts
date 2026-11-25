@@ -16,6 +16,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { OptionalText, trim } from '../../children-parents/shared/validation.js';
@@ -63,6 +64,12 @@ export class CreateCoachDto {
   @ArrayMaxSize(50)
   @IsUUID('all', { each: true })
   branchIds: string[];
+  @ApiPropertyOptional({ nullable: true, description: 'Категория тренера (ТЗ 2.2.3)' })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => (value === '' ? null : value))
+  @ValidateIf((_, v) => v !== null)
+  @IsUUID()
+  categoryId?: string | null;
 }
 
 export class UpdateCoachDto {
@@ -80,6 +87,12 @@ export class UpdateCoachDto {
   @ArrayUnique()
   @IsUUID('all', { each: true })
   branchIds?: string[];
+  @ApiPropertyOptional({ nullable: true, description: 'Категория тренера (ТЗ 2.2.3)' })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => (value === '' ? null : value))
+  @ValidateIf((_, v) => v !== null)
+  @IsUUID()
+  categoryId?: string | null;
   @ApiPropertyOptional({ enum: STATUSES })
   @IsOptional()
   @IsIn(STATUSES)
@@ -113,6 +126,16 @@ export class CreateGroupDto {
   name: string;
   @ApiProperty() @IsUUID() directionId: string;
   @ApiProperty({ enum: TRAINING_LEVELS }) @IsIn(TRAINING_LEVELS) level: TrainingLevel;
+  @ApiPropertyOptional({
+    enum: TRAINING_LEVELS,
+    isArray: true,
+    description: 'Дополнительные допустимые уровни (смешанная группа, ТЗ 2.1.19)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(TRAINING_LEVELS, { each: true })
+  additionalLevels?: TrainingLevel[];
   @ApiProperty() @IsUUID() coachId: string;
   @ApiProperty() @IsUUID() hallId: string;
   @ApiPropertyOptional({ default: 23 })
@@ -143,6 +166,16 @@ export class UpdateGroupDto {
   @IsOptional()
   @IsIn(TRAINING_LEVELS)
   level?: TrainingLevel;
+  @ApiPropertyOptional({
+    enum: TRAINING_LEVELS,
+    isArray: true,
+    description: 'Дополнительные допустимые уровни (смешанная группа, ТЗ 2.1.19)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(TRAINING_LEVELS, { each: true })
+  additionalLevels?: TrainingLevel[];
   @ApiPropertyOptional() @IsOptional() @IsUUID() coachId?: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() hallId?: string;
   @ApiPropertyOptional()

@@ -217,6 +217,20 @@ function ChangeRequestCard({
           </li>
         ))}
       </ol>
+      {request.status === 'EXECUTED' ? (
+        <p
+          className={
+            request.parentEvent?.delivery === 'DELIVERED'
+              ? 'text-xs text-emerald-700'
+              : 'text-xs text-amber-700'
+          }
+          data-testid="parent-event"
+        >
+          {request.parentEvent?.delivery === 'DELIVERED'
+            ? m.v2.parentEventDelivered
+            : m.v2.parentEventPending}
+        </p>
+      ) : null}
       <RequestActions service={service} request={request} />
     </li>
   );
@@ -346,6 +360,12 @@ export function ServiceDetailPage() {
                 <Item label={m.detail.attributionLabel}>
                   {m.detail.attribution[s.sale.attribution] ?? s.sale.attribution}
                 </Item>
+                {s.sale.saleType !== 'FIRST_SALE' ? (
+                  <Item label={m.v2.responsible}>
+                    {s.sale.responsibleAdmin?.fullName ?? m.v2.responsibleMissing}
+                  </Item>
+                ) : null}
+                {s.sale.branch ? <Item label={m.form.branch}>{s.sale.branch.name}</Item> : null}
                 <Item label={m.detail.soldBy}>
                   {s.sale.soldBy?.fullName ?? '—'} · {formatDateTime(s.sale.soldAt)}
                 </Item>
@@ -472,6 +492,28 @@ export function ServiceDetailPage() {
                 {t.to.group ? ` · ${t.to.group}` : ''} ({t.to.coach ?? '—'})
                 <span className="block text-xs text-muted-foreground">
                   {t.reason} · {t.createdBy?.fullName ?? '—'}
+                </span>
+                <dl className="mt-2 grid gap-2 rounded-lg bg-muted/40 p-2 text-xs sm:grid-cols-2">
+                  {t.split.before ? (
+                    <Item label={`${m.v2.splitBefore} (${t.split.before.tariff})`}>
+                      {formatDate(t.split.before.from, UTC)} – {formatDate(t.split.before.to, UTC)}{' '}
+                      · {formatMoney(t.split.before.monthlyPrice)} {m.v2.monthly}
+                    </Item>
+                  ) : null}
+                  <Item label={`${m.v2.splitAfter} (${t.split.after.tariff})`}>
+                    {formatDate(t.split.after.from, UTC)} – {formatDate(t.split.after.to, UTC)} ·{' '}
+                    {formatMoney(t.split.after.monthlyPrice)} {m.v2.monthly}
+                  </Item>
+                </dl>
+                <span
+                  className={
+                    t.financeDecisionRequired
+                      ? 'mt-2 block rounded-lg bg-amber-50 p-2 text-xs text-amber-800'
+                      : 'mt-1 block text-xs text-muted-foreground'
+                  }
+                  data-testid="transfer-finance"
+                >
+                  {t.financeDecisionRequired ? m.v2.financeDecision : m.v2.noFinanceDecision}
                 </span>
               </li>
             ))}

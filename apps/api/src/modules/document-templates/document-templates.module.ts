@@ -32,6 +32,7 @@ import type { UploadedFileLike } from '../children-parents/shared/file-validatio
 import { TasksModule } from '../tasks/tasks.module.js';
 import {
   CreateTemplateDto,
+  DocumentStageDto,
   GenerateDocumentDto,
   NewVersionDto,
   UpdateTemplateDto,
@@ -150,6 +151,24 @@ export class DocumentTemplatesController {
     return this.templates.listForChild(await this.ctx(req), id);
   }
 
+  @Post('children/:id/generated-documents/:documentId/stage')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(PERMISSIONS.DOCUMENTS_GENERATE)
+  @ApiOperation({
+    summary:
+      'Этап документа: «Готов к печати» (утверждённая форма) или «Подписан» (подтверждение сотрудника, не ЭЦП)',
+  })
+  async setStage(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('documentId', ParseUUIDPipe) documentId: string,
+    @Body() dto: DocumentStageDto,
+    @CurrentUser() user: RequestUser,
+    @Client() client: ClientInfo,
+  ) {
+    return this.templates.setStage(await this.ctx(req), user, id, documentId, dto, client);
+  }
+
   @Get('children/:id/generated-documents/:documentId/content')
   @RequirePermissions(PERMISSIONS.CHILDREN_READ)
   @ApiOperation({ summary: 'Скачать/открыть PDF (inline — для печати средствами браузера)' })
@@ -178,5 +197,6 @@ export class DocumentTemplatesController {
   imports: [ChildrenParentsModule, TasksModule],
   controllers: [DocumentTemplatesController],
   providers: [DocumentTemplatesService],
+  exports: [DocumentTemplatesService],
 })
 export class DocumentTemplatesModule {}

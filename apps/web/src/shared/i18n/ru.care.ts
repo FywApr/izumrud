@@ -159,6 +159,18 @@ export const ruCare = {
       attachment: 'Вложение',
     } as Record<string, string>,
   },
+  stage: {
+    markReady: 'Готов к печати',
+    markSigned: 'Отметить подпись',
+    readyOk: 'Документ готов к печати',
+    signedOk: 'Подпись отмечена',
+    signTitle: 'Отметка о подписи',
+    signHint:
+      'Подтвердите, что документ подписан на бумаге. Это не электронная подпись: юридически значимая ЭЦП не подключена.',
+    signNote: 'Кем подписан, где хранится оригинал',
+    signedBy: (who: string, when: string) => `Подпись отмечена: ${who}, ${when}`,
+    byExpulsion: 'сформирован при отчислении',
+  },
   work: {
     title: 'Работа с семьёй',
     responsible: 'Ответственный администратор',

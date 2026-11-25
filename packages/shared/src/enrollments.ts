@@ -3,7 +3,7 @@
  * минимальные справочники групп (ТЗ 2.1.18–2.1.20): константы и контракты API.
  * Денежные суммы передаются строками NUMERIC(14,2); расчёт выполняет только сервер.
  */
-import type { ChildStatus } from './children.js';
+import type { ChildStatus, MedicalStatus } from './children.js';
 
 // ---------------------------------------------------------------------------
 // Группы, залы, расписание
@@ -37,11 +37,20 @@ export interface DirectionView {
   status: 'ACTIVE' | 'ARCHIVED';
 }
 
+/** Категория (уровень) тренера — справочник сети (ТЗ 2.2.3). */
+export interface CoachCategoryView {
+  id: string;
+  name: string;
+  sortOrder: number;
+  status: 'ACTIVE' | 'ARCHIVED';
+}
+
 export interface CoachView {
   id: string;
   organizationId: string;
   fullName: string;
   phone: string | null;
+  category: { id: string; name: string } | null;
   status: 'ACTIVE' | 'ARCHIVED';
   branches: { id: string; name: string }[];
 }
@@ -69,6 +78,8 @@ export interface GroupView {
   name: string;
   direction: { id: string; name: string };
   level: TrainingLevel;
+  /** Дополнительные допустимые уровни (смешанная группа, ТЗ 2.1.19; Q-G1). */
+  additionalLevels: TrainingLevel[];
   coach: { id: string; fullName: string };
   hall: { id: string; name: string };
   capacity: number;
@@ -150,6 +161,8 @@ export interface PriceVersionView {
   scope: PriceScope;
   city: string | null;
   branches: { id: string; name: string }[];
+  /** Категория тренера, к которой относится цена (ТЗ 2.2.3); null — без категории. */
+  coachCategory: { id: string; name: string } | null;
   comment: string | null;
   createdBy: { id: string; fullName: string } | null;
   createdAt: string;
@@ -168,6 +181,8 @@ export interface TariffListItem {
   territory: PriceScope;
   territoryCity: string | null;
   territoryBranches: { id: string; name: string }[];
+  /** Цена зависит от категории тренера (ТЗ 2.2.3). */
+  priceByCoachCategory: boolean;
   status: 'ACTIVE' | 'ARCHIVED';
   /** Цена сетевого уровня, действующая сегодня (для справочника); null — не задана. */
   currentNetworkPrice: string | null;
@@ -221,6 +236,12 @@ export interface DiscountRule {
   /** Требуется разрешение services.discount.special. */
   special: boolean;
 }
+
+/** Категории, для которых цена может задаваться по категории тренера (ТЗ 2.2.3). */
+export const COACH_CATEGORY_PRICED_CATEGORIES: readonly TariffCategory[] = [
+  'INDIVIDUAL',
+  'ADDITIONAL',
+];
 
 /** Правила скидок ТЗ 2.1.11. Ставки «Многодетная», «Семейная», «Другое» в ТЗ не заданы (Q-E3). */
 export const DISCOUNT_RULES: Record<DiscountType, DiscountRule> = {
@@ -353,6 +374,15 @@ export interface QuoteResult {
   plannedEndDate: string;
   /** Предупреждения, не блокирующие оформление. */
   notes: string[];
+  /** Медицинский допуск ребёнка — только предупреждение, оформление не блокирует (ТЗ 2.1.28). */
+  medical: { status: MedicalStatus; validUntil: string | null };
+  /**
+   * Ответственный администратор филиала, которому будет атрибутирована продажа (ТЗ 2.1.10);
+   * null — не назначен (продажа сохранится без атрибуции администратору).
+   */
+  responsibleAdmin: { id: string; fullName: string } | null;
+  /** Категория тренера, по которой определена цена (ТЗ 2.2.3). */
+  coachCategory: { id: string; name: string } | null;
 }
 
 export interface ConditionSlotView {
@@ -382,6 +412,8 @@ export interface ServiceConditionView {
     validityDays: number | null;
     priceEffectiveFrom: string;
     priceScope: PriceScope;
+    /** Категория тренера на дату оформления (ТЗ 2.2.3); нет у условий до ред. 1.1. */
+    coachCategory?: { id: string; name: string } | null;
   };
   durationMonths: number;
   slots: ConditionSlotView[];
@@ -416,6 +448,8 @@ export interface ServiceListItem {
   endedOn: string | null;
   endReason: ServiceEndReason | null;
   saleType: SaleType | null;
+  /** Ответственный администратор, которому атрибутирована продажа (снимок на дату продажи). */
+  saleResponsibleAdmin: { id: string; fullName: string } | null;
   /** Текущие условия (дни, стоимость). */
   current: Pick<
     ServiceConditionView,
@@ -424,11 +458,27 @@ export interface ServiceListItem {
   openChangeRequestId: string | null;
 }
 
+/** Часть расчётного месяца при переводе (ТЗ 2.1.13). Суммы не рассчитываются — правило Q-E10. */
+export interface TransferPeriodPart {
+  from: string;
+  to: string;
+  /** Месячная стоимость условий этой части (снимок). */
+  monthlyPrice: string;
+  tariff: string;
+}
+
 export interface ServiceTransferView {
   id: string;
   transferDate: string;
   from: { branch: string; group: string | null; coach: string | null };
   to: { branch: string; group: string | null; coach: string | null };
+  /** Две части расчётного месяца: до даты перевода и с даты перевода. */
+  split: { month: string; before: TransferPeriodPart | null; after: TransferPeriodPart };
+  /**
+   * Требуется решение по финансовому пересчёту: стоимость условий изменилась внутри месяца,
+   * а правило ограничения стоимости не утверждено (Q-E10). Начисления не выполняются.
+   */
+  financeDecisionRequired: boolean;
   reason: string;
   createdBy: { id: string; fullName: string } | null;
   createdAt: string;
@@ -454,7 +504,13 @@ export interface ChangeRequestView {
   /** Предварительный расчёт новых условий на дату вступления (пересчитывается при выполнении). */
   preview: QuoteResult | null;
   previewError: string | null;
+  /** Отметка сотрудника «родитель уведомлён» (вне системы). */
   parentNotifiedAt: string | null;
+  /**
+   * Событие родителю, сохранённое системой при выполнении. PENDING_CHANNEL — канал не подключён,
+   * уведомление НЕ доставлено (ТЗ 2.1.12, Q-M3).
+   */
+  parentEvent: { delivery: 'PENDING_CHANNEL' | 'DELIVERED'; createdAt: string } | null;
   createdBy: { id: string; fullName: string } | null;
   createdAt: string;
   events: ChangeRequestEventView[];
@@ -468,9 +524,19 @@ export interface ChangeRequestView {
   };
 }
 
+/** Атрибуция продажи (ТЗ 2.1.10): отдел продаж / ответственный администратор / возврат. */
+export const SALE_ATTRIBUTION_LABELS: Record<string, string> = {
+  SALES: 'Отдел продаж',
+  RENEWAL: 'Ответственный администратор филиала',
+  SALES_OR_RENEWAL: 'Отдел продаж или ответственный администратор (возврат клиента)',
+};
+
 export interface ServiceSaleView {
   saleType: SaleType;
   attribution: string;
+  branch: { id: string; name: string } | null;
+  /** Снимок ответственного администратора на дату продажи; null — не был назначен или продажа до ред. 1.1. */
+  responsibleAdmin: { id: string; fullName: string } | null;
   soldBy: { id: string; fullName: string } | null;
   soldAt: string;
   gapReferenceDate: string | null;
@@ -499,10 +565,47 @@ export interface ServiceDetail extends ServiceListItem {
   abilities: ServiceAbilities;
 }
 
+export const EXPULSION_DOCUMENT_TYPES = ['EXPULSION_ORDER', 'DETACHMENT_SHEET'] as const;
+export type ExpulsionDocumentType = (typeof EXPULSION_DOCUMENT_TYPES)[number];
+
+/**
+ * Документ отчисления: GENERATED — сформирован по утверждённому шаблону; TEMPLATE_REQUIRED —
+ * утверждённого шаблона нет (технический образец автоматически не применяется); FAILED — ошибка
+ * формирования, можно повторить.
+ */
+export interface ExpulsionDocumentState {
+  type: ExpulsionDocumentType;
+  status: 'GENERATED' | 'TEMPLATE_REQUIRED' | 'FAILED';
+  generatedDocumentId: string | null;
+  message: string | null;
+}
+
+export interface ExpulsionView {
+  id: string;
+  expelledOn: string;
+  reason: string;
+  branch: { id: string; name: string };
+  closedServiceIds: string[];
+  /** Остаток/долг обрабатывает модуль «Финансы»; до подключения — PENDING_FINANCE_MODULE. */
+  financeStatus: 'PENDING_FINANCE_MODULE' | 'PROCESSED';
+  documents: ExpulsionDocumentState[];
+  createdBy: { id: string; fullName: string } | null;
+  createdAt: string;
+}
+
 export interface ChildServicesView {
   active: ServiceListItem[];
   ended: ServiceListItem[];
+  /** Отчисления ребёнка (последнее — первым). */
+  expulsions: ExpulsionView[];
   abilities: { enroll: boolean; expel: boolean };
+}
+
+export interface ExpelResult extends ChildServicesView {
+  expulsion: ExpulsionView;
+  closedServiceIds: string[];
+  /** Задолженность и остаток на лицевом счёте — модуль «Финансы» (ТЗ 2.2.11, 2.2.12). */
+  finance: { status: 'NOT_CONNECTED'; module: 'finance' };
 }
 
 export interface CreateEnrollmentInput extends Omit<QuoteRequest, 'serviceId'> {
@@ -528,6 +631,8 @@ export interface TransferInput {
   slotIds: string[];
   transferDate: string;
   reason: string;
+  /** Ключ запроса (UUID формы): повтор того же запроса возвращает уже выполненный перевод. */
+  requestKey?: string;
 }
 
 export interface EnrollmentOptions {

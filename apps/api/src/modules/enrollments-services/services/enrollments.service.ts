@@ -24,10 +24,13 @@ import {
 } from '../../children-parents/shared/normalize.js';
 import { GROUP_INCLUDE, toGroupView } from '../../groups-halls/groups-catalog.service.js';
 import {
+  RuleViolation,
   groupIncompatibility,
   requiresGroup,
   selectPriceVersion,
   tariffAvailableInBranch,
+  transferSplit,
+  versionsForCoachCategory,
 } from '../domain/enrollment-rules.js';
 import { TARIFF_INCLUDE, toPriceCandidates, toTariffListItem } from '../tariffs/tariffs.service.js';
 import {
@@ -46,6 +49,7 @@ import {
   toConditionView,
   toServiceListItem,
 } from './service-support.js';
+import { ExpulsionsService } from './expulsions.service.js';
 import type { CreateEnrollmentDto, OptionsQueryDto, QuoteDto } from './services.dto.js';
 
 type Tx = Prisma.TransactionClient;
@@ -62,6 +66,7 @@ export class EnrollmentsService {
     private readonly policy: ChildrenAccessPolicy,
     private readonly builder: ConditionBuilder,
     private readonly support: ServiceSupport,
+    private readonly expulsions: ExpulsionsService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -104,6 +109,31 @@ export class EnrollmentsService {
       include: TARIFF_INCLUDE,
     });
     const today = todayIso();
+    // ТЗ 2.2.3: для тарифа с ценой по категории тренера цена проверяется по категории тренера.
+    const knownCoachId = selectedGroup?.coachId ?? query.coachId ?? null;
+    const knownCoach = knownCoachId
+      ? await this.prisma.coach.findUnique({
+          where: { id: knownCoachId },
+          select: { categoryId: true },
+        })
+      : null;
+    const priceReason = (t: (typeof tariffs)[number]): string | null => {
+      if (t.priceByCoachCategory && !knownCoach) return null; // проверится после выбора тренера
+      try {
+        const versions = versionsForCoachCategory(
+          toPriceCandidates(t),
+          t.priceByCoachCategory,
+          knownCoach?.categoryId ?? null,
+        );
+        return selectPriceVersion(versions, branch, today)
+          ? null
+          : t.priceByCoachCategory
+            ? 'Нет цены для категории выбранного тренера'
+            : 'Нет цены на сегодня для этого филиала';
+      } catch (error) {
+        return error instanceof RuleViolation ? error.message : 'Цена недоступна';
+      }
+    };
     return {
       coaches,
       groups: groups.map(toGroupView),
@@ -119,10 +149,10 @@ export class EnrollmentsService {
           ),
         )
         .map((t) => {
-          let reason: string | null = null;
-          if (!selectPriceVersion(toPriceCandidates(t), branch, today))
-            reason = 'Нет цены на сегодня для этого филиала';
-          else if (selectedGroup) reason = groupIncompatibility(t, selectedGroup);
+          let reason: string | null = priceReason(t);
+          if (reason) {
+            // цена недоступна — причина уже определена
+          } else if (selectedGroup) reason = groupIncompatibility(t, selectedGroup);
           else if (requiresGroup(t.category)) reason = 'Выберите группу';
           return {
             ...toTariffListItem(t, today),
@@ -249,6 +279,16 @@ export class EnrollmentsService {
               : null,
             attribution: built.sale.attribution ?? 'SALES',
             finalPrice: built.price.finalPrice,
+            // ТЗ 2.1.10 / 2.3.14: продление и возврат — снимок ответственного администратора
+            // филиала на дату продажи; последующая смена администратора продажу не меняет.
+            branchId: built.branch.id,
+            ...(built.responsible &&
+            (built.sale.saleType === 'RENEWAL' || built.sale.saleType === 'RETURNING_CLIENT')
+              ? {
+                  responsibleAdminId: built.responsible.userId,
+                  responsibleAssignmentId: built.responsible.assignmentId,
+                }
+              : {}),
           },
         });
       }
@@ -276,6 +316,10 @@ export class EnrollmentsService {
             coachId: built.coachId,
             startDate: dto.startDate,
             saleType: built.sale.saleType,
+            responsibleAdminId:
+              built.sale.saleType === 'RENEWAL' || built.sale.saleType === 'RETURNING_CLIENT'
+                ? (built.responsible?.userId ?? null)
+                : null,
             finalPrice: built.price.finalPrice.toFixed(2),
             discountType: built.discount.type,
           },
@@ -302,7 +346,7 @@ export class EnrollmentsService {
         { organizationId: { in: scope.organizationIds } },
         { branchId: { in: scope.branchIds } },
       ];
-    const [active, ended] = await Promise.all([
+    const [active, ended, expulsions] = await Promise.all([
       this.prisma.childService.findMany({
         where: { ...where, status: 'ACTIVE' },
         orderBy: { startDate: 'desc' },
@@ -313,10 +357,12 @@ export class EnrollmentsService {
         orderBy: { endedOn: 'desc' },
         include: SERVICE_LIST_INCLUDE_ANY,
       }),
+      this.expulsions.listForChild(ctx, childId),
     ]);
     return {
       active: active.map(toServiceListItem),
       ended: ended.map(toServiceListItem),
+      expulsions,
       abilities: {
         enroll: ctx.has(PERMISSIONS.SERVICES_ENROLL),
         expel: this.policy.canAccessChild(ctx, PERMISSIONS.SERVICES_EXPEL, child),
@@ -378,7 +424,13 @@ export class EnrollmentsService {
           select: { id: true, lastName: true, firstName: true, middleName: true, status: true },
         },
         createdBy: { select: { id: true, fullName: true } },
-        sale: { include: { soldBy: { select: { id: true, fullName: true } } } },
+        sale: {
+          include: {
+            soldBy: { select: { id: true, fullName: true } },
+            responsibleAdmin: { select: { id: true, fullName: true } },
+            branch: { select: { id: true, name: true } },
+          },
+        },
         transfers: {
           orderBy: { createdAt: 'desc' },
           include: {
@@ -414,8 +466,18 @@ export class EnrollmentsService {
       ),
     });
 
+    const parentEvents = await this.prisma.notification.findMany({
+      where: {
+        entityType: 'ServiceChangeRequest',
+        entityId: { in: row.changeRequests.map((r) => r.id) },
+        recipientParentId: { not: null },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { entityId: true, delivery: true, createdAt: true },
+    });
     const changeRequests: ChangeRequestView[] = [];
     for (const r of row.changeRequests) {
+      const parentEvent = parentEvents.find((e) => e.entityId === r.id);
       const proposed = proposedOf(r.proposed);
       const open = ['CREATED', 'CHECKED', 'APPROVED'].includes(r.status);
       let preview: QuoteResult | null = null;
@@ -445,6 +507,12 @@ export class EnrollmentsService {
         preview,
         previewError,
         parentNotifiedAt: r.parentNotifiedAt?.toISOString() ?? null,
+        parentEvent: parentEvent
+          ? {
+              delivery: parentEvent.delivery === 'DELIVERED' ? 'DELIVERED' : 'PENDING_CHANNEL',
+              createdAt: parentEvent.createdAt.toISOString(),
+            }
+          : null,
         createdBy: r.createdBy,
         createdAt: r.createdAt.toISOString(),
         events: r.events.map((e) => ({
@@ -493,6 +561,7 @@ export class EnrollmentsService {
           group: t.toCondition.group?.name ?? null,
           coach: t.toCondition.coach?.fullName ?? null,
         },
+        ...this.transferSplitView(t),
         reason: t.reason,
         createdBy: t.createdBy,
         createdAt: t.createdAt.toISOString(),
@@ -502,6 +571,8 @@ export class EnrollmentsService {
         ? {
             saleType: row.sale.saleType,
             attribution: row.sale.attribution,
+            branch: row.sale.branch,
+            responsibleAdmin: row.sale.responsibleAdmin,
             soldBy: row.sale.soldBy,
             soldAt: row.sale.soldAt.toISOString(),
             gapReferenceDate: row.sale.gapReferenceDate
@@ -516,6 +587,57 @@ export class EnrollmentsService {
         end: active && can(PERMISSIONS.SERVICES_END),
         transfer: active && can(PERMISSIONS.SERVICES_TRANSFER),
       },
+    };
+  }
+
+  /**
+   * ТЗ 2.1.13: две части расчётного месяца по дате перевода и признак «нужно финансовое
+   * решение» (правило ограничения стоимости не утверждено — Q-E10). Суммы частей не считаются.
+   */
+  private transferSplitView(t: {
+    transferDate: Date;
+    fromCondition: {
+      validFrom: Date;
+      finalPrice: Prisma.Decimal;
+      tariffSnapshot: Prisma.JsonValue;
+    };
+    toCondition: { finalPrice: Prisma.Decimal; tariffSnapshot: Prisma.JsonValue };
+  }) {
+    const snap = (v: Prisma.JsonValue) =>
+      v as { name: string; lessonsPerWeek: number | null; lessonsPerMonth: number | null };
+    const from = snap(t.fromCondition.tariffSnapshot);
+    const to = snap(t.toCondition.tariffSnapshot);
+    const transferDate = dateOnly(t.transferDate);
+    const split = transferSplit(
+      transferDate,
+      {
+        validFrom: dateOnly(t.fromCondition.validFrom),
+        monthlyPrice: t.fromCondition.finalPrice,
+        tariffName: from.name,
+        lessonsPerWeek: from.lessonsPerWeek,
+        lessonsPerMonth: from.lessonsPerMonth,
+      },
+      {
+        validFrom: transferDate,
+        monthlyPrice: t.toCondition.finalPrice,
+        tariffName: to.name,
+        lessonsPerWeek: to.lessonsPerWeek,
+        lessonsPerMonth: to.lessonsPerMonth,
+      },
+    );
+    const part = (p: NonNullable<typeof split.before>) => ({
+      from: p.from,
+      to: p.to,
+      monthlyPrice: p.monthlyPrice.toFixed(2),
+      tariff: p.tariff,
+    });
+    return {
+      split: {
+        month: split.month,
+        before: split.before ? part(split.before) : null,
+        after: part(split.after),
+      },
+      financeDecisionRequired: split.financeDecisionRequired,
     };
   }
 

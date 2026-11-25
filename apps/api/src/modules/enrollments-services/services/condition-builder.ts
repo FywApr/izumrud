@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import {
   ENROLLABLE_CATEGORIES,
   MAX_DURATION_MONTHS,
+  MEDICAL_STATUS_LABELS,
+  type MedicalStatus,
   VOUCHER_CATEGORIES,
   type DiscountInput,
   type QuoteResult,
@@ -10,7 +12,8 @@ import {
 import { AppException } from '../../../common/errors/app.exception.js';
 import { PrismaService } from '../../../database/prisma.service.js';
 import { Prisma } from '../../../generated/prisma/client.js';
-import { dateOnly, parseDateOnly } from '../../children-parents/shared/normalize.js';
+import { computeMedicalStatus } from '../../children-parents/shared/medical.js';
+import { dateOnly, parseDateOnly, todayIso } from '../../children-parents/shared/normalize.js';
 import { isRealDate } from '../../children-parents/shared/validation.js';
 import {
   RuleViolation,
@@ -23,6 +26,7 @@ import {
   selectPriceVersion,
   tariffAvailableInBranch,
   validateSelectedSlots,
+  versionsForCoachCategory,
   type PriceBreakdown,
   type ResolvedDiscount,
   type SaleClassification,
@@ -74,6 +78,12 @@ export interface BuiltCondition {
   sale: SaleClassification;
   plannedEndDate: string;
   notes: string[];
+  /** Категория тренера на дату расчёта (ТЗ 2.2.3). */
+  coachCategory: { id: string; name: string } | null;
+  /** Меддопуск — только предупреждение (ТЗ 2.1.28: не блокирует оформление). */
+  medical: { status: MedicalStatus; validUntil: string | null };
+  /** Текущий ответственный администратор ребёнка в филиале (атрибуция продажи, ТЗ 2.1.10). */
+  responsible: { assignmentId: string; userId: string; fullName: string } | null;
 }
 
 const money = (d: Prisma.Decimal) => d.toFixed(2);
@@ -94,6 +104,11 @@ export function toQuote(built: BuiltCondition): QuoteResult {
     parentAmount: money(built.price.parentAmount),
     plannedEndDate: built.plannedEndDate,
     notes: built.notes,
+    medical: built.medical,
+    responsibleAdmin: built.responsible
+      ? { id: built.responsible.userId, fullName: built.responsible.fullName }
+      : null,
+    coachCategory: built.coachCategory,
   };
 }
 
@@ -119,6 +134,7 @@ export function conditionData(
       validityDays: t.validityDays,
       priceEffectiveFrom: built.priceVersionEffectiveFrom,
       priceScope: built.priceScope,
+      coachCategory: built.coachCategory,
     },
     durationMonths: input.durationMonths,
     basePrice: built.price.basePrice,
@@ -250,6 +266,15 @@ export class ConditionBuilder {
       slots = validateSelectedSlots(tariff, [], input.slotIds);
     }
 
+    // ТЗ 2.2.3: категория тренера определяет цену индивидуального/дополнительного занятия.
+    const coachRow = coachId
+      ? await db.coach.findUnique({
+          where: { id: coachId },
+          select: { category: { select: { id: true, name: true } } },
+        })
+      : null;
+    const coachCategory = coachRow?.category ?? null;
+
     // Цена (ТЗ 2.2.1): зафиксированная или действующая на дату оформления для филиала.
     let priceVersionId: string;
     let basePrice: Prisma.Decimal;
@@ -265,9 +290,21 @@ export class ConditionBuilder {
       effectiveFrom = dateOnly(kept.effectiveFrom);
       scope = kept.scope;
     } else {
-      const version = selectPriceVersion(toPriceCandidates(tariff), branch, input.priceDate);
+      const version = selectPriceVersion(
+        versionsForCoachCategory(
+          toPriceCandidates(tariff),
+          tariff.priceByCoachCategory,
+          coachCategory?.id ?? null,
+        ),
+        branch,
+        input.priceDate,
+      );
       if (!version)
-        throw new RuleViolation('Для тарифа не задана цена на дату оформления в этом филиале');
+        throw new RuleViolation(
+          tariff.priceByCoachCategory
+            ? `Для категории тренера «${coachCategory?.name ?? '—'}» не задана цена на дату оформления`
+            : 'Для тарифа не задана цена на дату оформления в этом филиале',
+        );
       const row = tariff.priceVersions.find((v) => v.id === version.id)!;
       priceVersionId = version.id;
       basePrice = version.amount;
@@ -327,6 +364,46 @@ export class ConditionBuilder {
     if (VOUCHER_CATEGORIES.includes(tariff.category))
       notes.push('Ваучерное финансирование и доплата родителя учитываются раздельно');
 
+    // ТЗ 2.1.28 (пометка заказчика): меддопуск — предупреждение, сохранение не запрещается.
+    const [docs, suspensions] = await Promise.all([
+      db.childDocument.findMany({
+        where: { childId: input.child.id, documentType: 'MEDICAL_CERTIFICATE', status: 'ACTIVE' },
+        select: { validFrom: true, expiresAt: true, verificationStatus: true },
+      }),
+      db.childMedicalSuspension.findMany({
+        where: { childId: input.child.id },
+        select: { startsOn: true, endsOn: true, liftedAt: true },
+      }),
+    ]);
+    const medicalSummary = computeMedicalStatus(docs, suspensions, todayIso());
+    const medical = { status: medicalSummary.status, validUntil: medicalSummary.validUntil };
+    if (medical.status !== 'CLEARED')
+      notes.push(
+        `Медицинский допуск: «${MEDICAL_STATUS_LABELS[medical.status]}». Оформление не блокируется — напомните родителю о справке.`,
+      );
+
+    // ТЗ 2.1.10 (ред. 1.1): продление и возврат атрибутируются ответственному администратору
+    // филиала. Снимок берётся на дату оформления; если не назначен — продажа без атрибуции.
+    const assignment = await db.childResponsibleAdmin.findFirst({
+      where: { childId: input.child.id, branchId: branch.id, validTo: null },
+      select: { id: true, userId: true, user: { select: { fullName: true } } },
+    });
+    const responsible = assignment
+      ? {
+          assignmentId: assignment.id,
+          userId: assignment.userId,
+          fullName: assignment.user.fullName,
+        }
+      : null;
+    if (
+      !responsible &&
+      input.saleType === undefined &&
+      (sale.saleType === 'RENEWAL' || sale.saleType === 'RETURNING_CLIENT')
+    )
+      notes.push(
+        'Ответственный администратор филиала не назначен: продажа будет сохранена без атрибуции администратору.',
+      );
+
     return {
       branch: { id: branch.id, name: branch.name, organizationId: branch.organizationId },
       group,
@@ -341,6 +418,9 @@ export class ConditionBuilder {
       sale,
       plannedEndDate: plannedEndDate(input.validFrom, input.durationMonths),
       notes,
+      coachCategory,
+      medical,
+      responsible,
     };
   }
 }

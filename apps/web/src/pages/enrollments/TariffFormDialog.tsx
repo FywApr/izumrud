@@ -1,4 +1,5 @@
 import {
+  COACH_CATEGORY_PRICED_CATEGORIES,
   PERMISSIONS,
   PRICE_SCOPE_LABELS,
   PRICE_SCOPES,
@@ -181,6 +182,16 @@ export function TariffFormDialog({
   const [amount, setAmount] = useState('');
   const [surcharge, setSurcharge] = useState('');
   const [effectiveFrom, setEffectiveFrom] = useState(todayAlmaty());
+  // ТЗ 2.2.3: цена индивидуального/дополнительного занятия — по категории тренера.
+  const [byCategory, setByCategory] = useState(false);
+  const [categoryId, setCategoryId] = useState('');
+  const categoryAllowed = COACH_CATEGORY_PRICED_CATEGORIES.includes(category);
+  const priceByCategory = !tariff && categoryAllowed && byCategory;
+  const categories = useQuery({
+    queryKey: ['coach-categories'],
+    queryFn: () => tariffsApi.coachCategories(),
+    enabled: priceByCategory,
+  });
 
   const fields = {
     directionId: directionId === NONE ? null : directionId,
@@ -201,11 +212,13 @@ export function TariffFormDialog({
             name: name.trim(),
             category,
             ...fields,
+            ...(priceByCategory ? { priceByCoachCategory: true } : {}),
             price: {
               amount,
               ...(category === 'VOUCHER_WITH_SURCHARGE' ? { surchargeAmount: surcharge } : {}),
               effectiveFrom,
               scope: 'NETWORK',
+              ...(priceByCategory ? { coachCategoryId: categoryId } : {}),
             },
           }),
     onSuccess: (saved) => {
@@ -219,7 +232,7 @@ export function TariffFormDialog({
   const priceValid =
     tariff !== undefined ||
     (MONEY.test(amount) && (category !== 'VOUCHER_WITH_SURCHARGE' || MONEY.test(surcharge)));
-  const valid = name.trim() && priceValid;
+  const valid = name.trim() && priceValid && (!priceByCategory || categoryId);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -354,6 +367,25 @@ export function TariffFormDialog({
                   />
                 </Field>
               ) : null}
+              {categoryAllowed ? (
+                <div className="space-y-2 sm:col-span-2">
+                  <label className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={byCategory}
+                      onCheckedChange={(c) => setByCategory(c === true)}
+                    />
+                    {m.v2.priceByCategory}
+                  </label>
+                  <p className="text-xs text-muted-foreground">{m.v2.priceByCategoryHint}</p>
+                  {byCategory ? (
+                    <CategorySelect
+                      value={categoryId}
+                      onChange={setCategoryId}
+                      items={categories.data ?? []}
+                    />
+                  ) : null}
+                </div>
+              ) : null}
             </>
           ) : null}
         </div>
@@ -367,6 +399,35 @@ export function TariffFormDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function CategorySelect({
+  value,
+  onChange,
+  items,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  items: { id: string; name: string }[];
+}) {
+  const m = useMessages().en;
+  return (
+    <div className="space-y-1.5">
+      <Label>{m.v2.coachCategory}</Label>
+      <Select value={value} onValueChange={onChange}>
+        <SelectTrigger className="w-full" aria-label={m.v2.coachCategory}>
+          <SelectValue placeholder="—" />
+        </SelectTrigger>
+        <SelectContent>
+          {items.map((c) => (
+            <SelectItem key={c.id} value={c.id}>
+              {c.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
   );
 }
 
@@ -392,8 +453,15 @@ export function PriceVersionDialog({
     branchIds: [],
   });
   const [comment, setComment] = useState('');
+  const [categoryId, setCategoryId] = useState('');
+  const categories = useQuery({
+    queryKey: ['coach-categories'],
+    queryFn: () => tariffsApi.coachCategories(),
+    enabled: tariff.priceByCoachCategory,
+  });
   const voucher = tariff.category === 'VOUCHER_WITH_SURCHARGE';
   const body: PriceVersionInput = {
+    ...(tariff.priceByCoachCategory ? { coachCategoryId: categoryId } : {}),
     amount,
     ...(voucher ? { surchargeAmount: surcharge } : {}),
     effectiveFrom,
@@ -412,7 +480,11 @@ export function PriceVersionDialog({
     },
     onError: (error) => toast.error(toApiError(error).message),
   });
-  const valid = MONEY.test(amount) && (!voucher || MONEY.test(surcharge)) && effectiveFrom;
+  const valid =
+    MONEY.test(amount) &&
+    (!voucher || MONEY.test(surcharge)) &&
+    effectiveFrom &&
+    (!tariff.priceByCoachCategory || categoryId);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -449,6 +521,15 @@ export function PriceVersionDialog({
                 onChange={(e) => setSurcharge(e.target.value.replace(',', '.'))}
               />
             </Field>
+          ) : null}
+          {tariff.priceByCoachCategory ? (
+            <div className="sm:col-span-2">
+              <CategorySelect
+                value={categoryId}
+                onChange={setCategoryId}
+                items={categories.data ?? []}
+              />
+            </div>
           ) : null}
           <div className="sm:col-span-2">
             <ScopeFields

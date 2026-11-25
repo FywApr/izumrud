@@ -22,6 +22,7 @@ import {
 import { AccessControlService } from '../../access-control/access-control.service.js';
 import { RequirePermissions } from '../../access-control/require-permissions.decorator.js';
 import { EnrollmentsService } from './enrollments.service.js';
+import { ExpulsionsService } from './expulsions.service.js';
 import { ServiceOperationsService } from './service-operations.service.js';
 import {
   ChangeConditionsDto,
@@ -45,6 +46,7 @@ export class ServicesController {
   constructor(
     private readonly enrollments: EnrollmentsService,
     private readonly operations: ServiceOperationsService,
+    private readonly expulsions: ExpulsionsService,
     private readonly access: AccessControlService,
   ) {}
 
@@ -101,6 +103,23 @@ export class ServicesController {
     @Client() client: ClientInfo,
   ) {
     return this.operations.expel(await this.ctx(req), user, childId, dto, client);
+  }
+
+  @Post('children/:childId/expulsions/:expulsionId/documents')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(PERMISSIONS.SERVICES_EXPEL)
+  @ApiOperation({
+    summary:
+      'Повторить формирование документов отчисления по утверждённым шаблонам (дубли не создаются)',
+  })
+  async expulsionDocuments(
+    @Req() req: Request,
+    @Param('childId', ParseUUIDPipe) childId: string,
+    @Param('expulsionId', ParseUUIDPipe) expulsionId: string,
+    @CurrentUser() user: RequestUser,
+    @Client() client: ClientInfo,
+  ) {
+    return this.expulsions.retryDocuments(await this.ctx(req), user, childId, expulsionId, client);
   }
 
   @Get('services/:id')

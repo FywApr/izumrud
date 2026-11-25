@@ -430,7 +430,7 @@ describe('Модуль «Зачисление и услуги» (integration)', 
     );
     const result = await ok<{
       closedServiceIds: string[];
-      documents: { status: string };
+      expulsion: { documents: { status: string }[] };
       finance: { status: string };
       ended: unknown[];
     }>(
@@ -439,7 +439,11 @@ describe('Модуль «Зачисление и услуги» (integration)', 
         .send({ endDate: today, reason: 'Переезд' }),
     );
     expect(result.closedServiceIds.sort()).toEqual([s1.id, s2.id].sort());
-    expect(result.documents.status).toBe('NOT_AVAILABLE');
+    // Утверждённых шаблонов нет — технический образец автоматически не применяется (ред. 1.1).
+    expect(result.expulsion.documents.map((d) => d.status)).toEqual([
+      'TEMPLATE_REQUIRED',
+      'TEMPLATE_REQUIRED',
+    ]);
     expect(result.finance.status).toBe('NOT_CONNECTED');
     expect(result.ended).toHaveLength(2);
     expect((await t.prisma.child.findUniqueOrThrow({ where: { id: child.id } })).status).toBe(

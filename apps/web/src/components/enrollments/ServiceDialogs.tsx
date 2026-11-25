@@ -3,6 +3,7 @@ import {
   PERMISSIONS,
   type DiscountInput,
   type ServiceDetail,
+  type ServiceListItem,
 } from '@izumrud/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Info } from 'lucide-react';
@@ -158,7 +159,16 @@ export function EndServiceDialog({
 // ---------------------------------------------------------------------------
 // Полное отчисление (ТЗ 2.1.8, 2.1.9)
 // ---------------------------------------------------------------------------
-export function ExpelDialog({ childId, open, onOpenChange }: DialogProps & { childId: string }) {
+export function ExpelDialog({
+  childId,
+  activeServices = [],
+  open,
+  onOpenChange,
+}: DialogProps & {
+  childId: string;
+  /** Действующие услуги — будут закрыты (ТЗ 2.1.8). */
+  activeServices?: ServiceListItem[];
+}) {
   const m = useMessages().en;
   const refresh = useRefresh();
   const [endDate, setEndDate] = useState(todayAlmaty());
@@ -166,15 +176,20 @@ export function ExpelDialog({ childId, open, onOpenChange }: DialogProps & { chi
   const navigate = useNavigate();
   const mutation = useMutation({
     mutationFn: () => enrollmentsApi.expel(childId, { endDate, reason: reason.trim() }),
-    onSuccess: () => {
-      refresh();
-      // ТЗ 2.1.8 / 2.1.30: приказ и открепительный лист формируются по шаблонам «при необходимости».
+    onSuccess: (result) => {
+      refresh(); // в т.ч. ['children', childId, 'generated'] — журнал документов
+      // ТЗ 2.1.8: приказ и открепительный лист — автоматически по утверждённым шаблонам.
+      const generated = result.expulsion.documents.filter((d) => d.status === 'GENERATED').length;
       toast.success(m.expelDialog.success, {
-        description: m.expelDialog.documents,
+        description: m.v2.expelledDocs(generated),
         action: {
-          label: m.expelDialog.generate,
+          label: generated > 0 ? m.v2.openDocuments : m.expelDialog.generate,
           onClick: () =>
-            void navigate(`/children/${childId}?tab=documents&generate=EXPULSION_ORDER`),
+            void navigate(
+              generated > 0
+                ? `/children/${childId}?tab=documents`
+                : `/children/${childId}?tab=documents&generate=EXPULSION_ORDER`,
+            ),
         },
       });
       onOpenChange(false);
@@ -184,12 +199,25 @@ export function ExpelDialog({ childId, open, onOpenChange }: DialogProps & { chi
   });
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[92dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{m.expelDialog.title}</DialogTitle>
           <DialogDescription>{m.expelDialog.description}</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
+          {activeServices.length > 0 ? (
+            <div className="rounded-xl border border-border/70 p-3" data-testid="expel-services">
+              <p className="mb-1.5 text-sm font-medium">{m.v2.servicesToClose}</p>
+              <ul className="space-y-1 text-sm text-muted-foreground">
+                {activeServices.map((s) => (
+                  <li key={s.id} className="min-w-0 break-words">
+                    {s.tariff.name}
+                    {s.group ? ` · ${s.group.name}` : ''} · {s.branch.name}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           <Field label={m.expelDialog.endDate} htmlFor="expel-date">
             <Input
               id="expel-date"
@@ -219,6 +247,7 @@ export function ExpelDialog({ childId, open, onOpenChange }: DialogProps & { chi
             variant="destructive"
             disabled={!endDate || !reason.trim() || mutation.isPending}
             onClick={() => mutation.mutate()}
+            data-testid="expel-submit"
           >
             {m.expelDialog.submit}
           </Button>
@@ -455,6 +484,9 @@ function TransferForm({ service, onDone }: { service: ServiceDetail; onDone: () 
   const [slotIds, setSlotIds] = useState<string[]>([]);
   const [transferDate, setTransferDate] = useState(todayAlmaty());
   const [reason, setReason] = useState('');
+  // ТЗ 2.1.13: ключ запроса формы — повторная отправка (двойное нажатие, повтор сети) не создаёт
+  // второй перевод; сервер вернёт уже выполненный.
+  const [requestKey] = useState(() => crypto.randomUUID());
   const withGroup = service.group !== null;
 
   const branches = useQuery({
@@ -486,6 +518,7 @@ function TransferForm({ service, onDone }: { service: ServiceDetail; onDone: () 
         slotIds: withGroup ? slotIds : [],
         transferDate,
         reason: reason.trim(),
+        requestKey,
       }),
     onSuccess: (updated) => {
       refresh(updated);

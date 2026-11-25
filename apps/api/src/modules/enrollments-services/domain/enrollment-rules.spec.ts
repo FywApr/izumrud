@@ -10,7 +10,9 @@ import {
   resolveDiscount,
   selectPriceVersion,
   tariffAvailableInBranch,
+  transferSplit,
   validateSelectedSlots,
+  versionsForCoachCategory,
   type PriceVersionCandidate,
   type TariffShape,
 } from './enrollment-rules.js';
@@ -214,5 +216,127 @@ describe('стоимость (ТЗ 2.1.11, 2.1.13)', () => {
     expect(p.parentAmount.toFixed(2)).toBe('800.00');
     expect(p.finalPrice.toFixed(2)).toBe('5800.00');
     expect(() => computePrice('VOUCHER_WITH_SURCHARGE', D('5000'), null, D(0))).toThrow();
+  });
+});
+
+describe('ред. 1.1: смешанные уровни группы (ТЗ 2.1.19)', () => {
+  const slots = [1, 3].map((d) => ({
+    id: `s${d}`,
+    dayOfWeek: d,
+    startMinute: 1020,
+    endMinute: 1080,
+  }));
+  const sport: TariffShape = {
+    category: 'GROUP',
+    directionId: 'dir',
+    level: 'SPORT',
+    lessonsPerWeek: 2,
+    lessonDurationMinutes: 60,
+  };
+  it('без согласованного исключения тариф другого уровня несовместим', () => {
+    expect(groupIncompatibility(sport, { directionId: 'dir', level: 'BEGINNER', slots })).toMatch(
+      /Уровень/,
+    );
+  });
+  it('дополнительный уровень группы допускает тариф без второй физической группы', () => {
+    expect(
+      groupIncompatibility(sport, {
+        directionId: 'dir',
+        level: 'BEGINNER',
+        additionalLevels: ['SPORT'],
+        slots,
+      }),
+    ).toBeNull();
+  });
+  it('исключение по уровню не снимает проверки направления, длительности и частоты', () => {
+    const group = {
+      directionId: 'dir',
+      level: 'BEGINNER' as const,
+      additionalLevels: ['SPORT' as const],
+      slots,
+    };
+    expect(groupIncompatibility({ ...sport, directionId: 'other' }, group)).toMatch(/Направление/);
+    expect(groupIncompatibility({ ...sport, lessonDurationMinutes: 90 }, group)).toMatch(
+      /длительностью/,
+    );
+    expect(groupIncompatibility({ ...sport, lessonsPerWeek: 3 }, group)).toMatch(/3 занят/);
+  });
+});
+
+describe('ред. 1.1: цена по категории тренера (ТЗ 2.2.3)', () => {
+  const v = (
+    id: string,
+    coachCategoryId: string | null,
+    amount: number,
+  ): PriceVersionCandidate => ({
+    id,
+    amount: D(amount),
+    surchargeAmount: null,
+    effectiveFrom: '2026-01-01',
+    scope: 'NETWORK',
+    city: null,
+    branchIds: [],
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    coachCategoryId,
+  });
+  const versions = [v('base', null, 2000), v('high', 'cat-high', 5000), v('first', 'cat-1', 3500)];
+  const branch = { id: 'b1', city: null };
+  it('применяется версия категории тренера внутри одного тарифа', () => {
+    const pick = (cat: string) =>
+      selectPriceVersion(versionsForCoachCategory(versions, true, cat), branch, '2026-11-25')?.id;
+    expect(pick('cat-high')).toBe('high');
+    expect(pick('cat-1')).toBe('first');
+  });
+  it('без категории у тренера цена не подставляется', () => {
+    expect(() => versionsForCoachCategory(versions, true, null)).toThrow(RuleViolation);
+    expect(
+      selectPriceVersion(
+        versionsForCoachCategory(versions, true, 'cat-unknown'),
+        branch,
+        '2026-11-25',
+      ),
+    ).toBeNull();
+  });
+  it('обычный тариф игнорирует версии категорий', () => {
+    expect(
+      selectPriceVersion(
+        versionsForCoachCategory(versions, false, 'cat-high'),
+        branch,
+        '2026-11-25',
+      )?.id,
+    ).toBe('base');
+  });
+});
+
+describe('ред. 1.1: две части месяца при переводе (ТЗ 2.1.13)', () => {
+  const side = (price: number, perWeek = 2, validFrom = '2026-10-01') => ({
+    validFrom,
+    monthlyPrice: D(price),
+    tariffName: `t${perWeek}`,
+    lessonsPerWeek: perWeek,
+    lessonsPerMonth: perWeek * 4,
+  });
+  it('середина месяца: до даты перевода — прежние условия, с даты — новые', () => {
+    const split = transferSplit('2026-12-15', side(20000), side(27000, 3, '2026-12-15'));
+    expect(split.month).toBe('2026-12');
+    expect(split.before).toMatchObject({ from: '2026-12-01', to: '2026-12-14', tariff: 't2' });
+    expect(split.after).toMatchObject({ from: '2026-12-15', to: '2026-12-31', tariff: 't3' });
+    expect(split.before!.monthlyPrice.toFixed(2)).toBe('20000.00');
+    // Стоимость различается, правило лимита не утверждено — нужно финансовое решение.
+    expect(split.financeDecisionRequired).toBe(true);
+  });
+  it('та же стоимость и частота — решение не требуется', () => {
+    expect(transferSplit('2026-12-15', side(20000), side(20000)).financeDecisionRequired).toBe(
+      false,
+    );
+  });
+  it('перевод с первого числа — месяц не делится', () => {
+    const split = transferSplit('2027-01-01', side(20000), side(27000, 3));
+    expect(split.before).toBeNull();
+    expect(split.financeDecisionRequired).toBe(false);
+  });
+  it('условия начались в том же месяце — первая часть с даты начала', () => {
+    const split = transferSplit('2026-12-20', side(20000, 2, '2026-12-10'), side(27000, 3));
+    expect(split.before).toMatchObject({ from: '2026-12-10', to: '2026-12-19' });
   });
 });

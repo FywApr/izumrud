@@ -1,5 +1,5 @@
-import { DISCOUNT_TYPE_LABELS, type QuoteResult } from '@izumrud/shared';
-import { AlertTriangle, Loader2, ReceiptText } from 'lucide-react';
+import { DISCOUNT_TYPE_LABELS, MEDICAL_STATUS_LABELS, type QuoteResult } from '@izumrud/shared';
+import { AlertTriangle, HeartPulse, Loader2, ReceiptText, UserCog } from 'lucide-react';
 import { useMessages } from '@/shared/i18n';
 import { formatDate, formatMoney } from '@/shared/lib/format';
 import { SaleTypeBadge } from './badges';
@@ -14,6 +14,7 @@ interface PriceBreakdownProps {
 /** Было/стало: цена по тарифу, скидка, доплата и итог (расчёт сервера, ТЗ 2.1.11). */
 export function PriceBreakdown({ quote, loading, error, placeholder }: PriceBreakdownProps) {
   const m = useMessages().en;
+  const v2 = m.v2;
   const row = (label: string, value: string, strong = false) => (
     <div className="flex items-baseline justify-between gap-3 py-1.5">
       <dt className={strong ? 'font-semibold' : 'text-muted-foreground'}>{label}</dt>
@@ -53,6 +54,41 @@ export function PriceBreakdown({ quote, loading, error, placeholder }: PriceBrea
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/50 px-3 py-2">
             <span className="text-sm text-muted-foreground">{m.form.saleType}</span>
             <SaleTypeBadge saleType={quote.saleType} />
+          </div>
+          <div className="mb-3 space-y-1.5 text-sm" data-testid="quote-context">
+            {/* ТЗ 2.1.28: меддопуск — только предупреждение, оформление не блокирует. */}
+            <p
+              className={
+                quote.medical.status === 'CLEARED'
+                  ? 'flex items-start gap-2 text-muted-foreground'
+                  : 'flex items-start gap-2 text-amber-700'
+              }
+            >
+              <HeartPulse className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>
+                {v2.medicalTitle}: {MEDICAL_STATUS_LABELS[quote.medical.status]}
+              </span>
+            </p>
+            {quote.saleType === 'RENEWAL' || quote.saleType === 'RETURNING_CLIENT' ? (
+              <p className="flex items-start gap-2 text-muted-foreground">
+                <UserCog className="mt-0.5 size-4 shrink-0" aria-hidden />
+                <span>
+                  {v2.responsible}:{' '}
+                  {quote.responsibleAdmin ? (
+                    <span className="font-medium text-foreground">
+                      {quote.responsibleAdmin.fullName}
+                    </span>
+                  ) : (
+                    <span className="text-amber-700">{v2.responsibleMissing}</span>
+                  )}
+                </span>
+              </p>
+            ) : null}
+            {quote.coachCategory ? (
+              <p className="text-muted-foreground">
+                {v2.coachCategory}: {quote.coachCategory.name}
+              </p>
+            ) : null}
           </div>
           <dl className="divide-y divide-border/60 text-sm">
             {row(m.quote.base, formatMoney(quote.basePrice))}

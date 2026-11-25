@@ -63,6 +63,10 @@ export class PriceVersionInputDto {
   @IsUUID('all', { each: true })
   branchIds?: string[];
 
+  @ApiPropertyOptional({ description: 'Категория тренера (тарифы с ценой по категории, ТЗ 2.2.3)' })
+  @IsOptional()
+  @IsUUID()
+  coachCategoryId?: string;
   @ApiPropertyOptional() @OptionalText(500) comment?: string;
 }
 
@@ -133,6 +137,13 @@ export class CreateTariffDto extends TariffFieldsDto {
   @MaxLength(200)
   name: string;
   @ApiProperty({ enum: TARIFF_CATEGORIES }) @IsIn(TARIFF_CATEGORIES) category: TariffCategory;
+  @ApiPropertyOptional({
+    description:
+      'Цена по категории тренера (ТЗ 2.2.3; индивидуальные и дополнительные). Задаётся при создании.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  priceByCoachCategory?: boolean;
   @ApiProperty({ type: PriceVersionInputDto, description: 'Первая версия цены' })
   @ValidateNested()
   @Type(() => PriceVersionInputDto)
@@ -166,4 +177,41 @@ export class TariffsQueryDto {
   )
   @IsBoolean()
   includeArchived?: boolean;
+}
+
+export class CoachCategoryDto {
+  @ApiProperty({ example: 'Высшая категория' })
+  @trim
+  @IsString()
+  @IsNotEmpty({ message: 'Обязательное поле' })
+  @MaxLength(120)
+  name: string;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(999)
+  sortOrder?: number;
+}
+
+export class UpdateCoachCategoryDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @trim
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  name?: string;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(999)
+  sortOrder?: number;
+  @ApiPropertyOptional({ enum: STATUSES })
+  @IsOptional()
+  @IsIn(STATUSES)
+  status?: (typeof STATUSES)[number];
 }

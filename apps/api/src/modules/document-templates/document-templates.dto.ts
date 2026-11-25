@@ -89,3 +89,12 @@ export class GenerateDocumentDto {
   @Type(() => MemoDto)
   memo?: MemoDto;
 }
+
+export class DocumentStageDto {
+  @ApiProperty({ enum: ['READY_TO_PRINT', 'SIGNED'] })
+  @IsIn(['READY_TO_PRINT', 'SIGNED'])
+  stage: 'READY_TO_PRINT' | 'SIGNED';
+  @ApiPropertyOptional({ description: 'Для «Подписан»: кем подписан, где хранится оригинал' })
+  @OptionalText(1000)
+  note?: string;
+}

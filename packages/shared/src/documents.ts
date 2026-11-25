@@ -82,6 +82,33 @@ export interface GeneratedDocumentView {
   status: 'ACTIVE' | 'ARCHIVED';
   generatedBy: { id: string; fullName: string } | null;
   generatedAt: string;
+  /** Отчисление, по которому документ сформирован автоматически (ТЗ 2.1.8). */
+  expulsionId: string | null;
+  /** «Сформирован» → «Готов к печати» → «Подписан» (отметка сотрудника, не ЭЦП — Q-D2). */
+  stage: GeneratedDocumentStage;
+  readyAt: string | null;
+  readyBy: { id: string; fullName: string } | null;
+  signedAt: string | null;
+  signedBy: { id: string; fullName: string } | null;
+  signatureNote: string | null;
+}
+
+export const GENERATED_DOCUMENT_STAGES = ['GENERATED', 'READY_TO_PRINT', 'SIGNED'] as const;
+export type GeneratedDocumentStage = (typeof GENERATED_DOCUMENT_STAGES)[number];
+export const GENERATED_DOCUMENT_STAGE_LABELS: Record<GeneratedDocumentStage, string> = {
+  GENERATED: 'Сформирован',
+  READY_TO_PRINT: 'Готов к печати',
+  SIGNED: 'Подписан',
+};
+
+/**
+ * Отметка этапа документа. «Подписан» — подтверждение сотрудником факта подписи на бумаге
+ * (комментарий обязателен), а не электронная подпись. «Готов к печати» — только для формы,
+ * утверждённой заказчиком.
+ */
+export interface DocumentStageInput {
+  stage: Exclude<GeneratedDocumentStage, 'GENERATED'>;
+  note?: string;
 }
 
 export interface GenerateDocumentInput {

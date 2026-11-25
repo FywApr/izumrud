@@ -1,12 +1,14 @@
 import {
   DOCUMENT_TEMPLATE_TYPE_LABELS,
+  GENERATED_DOCUMENT_STAGE_LABELS,
   TEMPLATE_PLACEHOLDERS,
   type ChildDetail,
   type DocumentTemplateType,
+  type GeneratedDocumentView,
   type TemplatePlaceholder,
 } from '@izumrud/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, FilePlus2, FileText, Printer } from 'lucide-react';
+import { CheckCheck, Download, Eye, FilePlus2, FileText, PenLine, Printer } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
@@ -29,7 +31,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { documentsApi, openBlob, tasksApi } from '@/shared/api/care-api';
+import { documentsApi, downloadBlob, openBlob, tasksApi } from '@/shared/api/care-api';
 import { enrollmentsApi } from '@/shared/api/enrollments-api';
 import { toApiError } from '@/shared/api/errors';
 import { useMessages } from '@/shared/i18n';
@@ -254,6 +256,62 @@ export function GenerateDocumentDialog({
   );
 }
 
+/**
+ * Отметка подписи (ТЗ 2.1.8: «скачать, подписать, печать — ДА»): подтверждение сотрудником факта
+ * подписи на бумаге. Это не электронная подпись (Q-D2) и не ставится автоматически.
+ */
+function SignDialog({
+  childId,
+  doc,
+  onOpenChange,
+}: {
+  childId: string;
+  doc: GeneratedDocumentView;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const m = useMessages().care;
+  const queryClient = useQueryClient();
+  const [note, setNote] = useState('');
+  const mutation = useMutation({
+    mutationFn: () =>
+      documentsApi.setStage(childId, doc.id, { stage: 'SIGNED', note: note.trim() }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['children', childId, 'generated'] });
+      toast.success(m.stage.signedOk);
+      onOpenChange(false);
+    },
+    onError: (error) => toast.error(toApiError(error).message),
+  });
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{m.stage.signTitle}</DialogTitle>
+          <DialogDescription>{m.stage.signHint}</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-1.5">
+          <Label htmlFor="sign-note">{m.stage.signNote}</Label>
+          <Textarea
+            id="sign-note"
+            rows={3}
+            maxLength={1000}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            {m.common.cancel}
+          </Button>
+          <Button disabled={!note.trim() || mutation.isPending} onClick={() => mutation.mutate()}>
+            {m.stage.markSigned}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** Журнал сформированных документов ребёнка: просмотр/печать PDF, связь с задачей. */
 export function GeneratedDocumentsSection({
   child,
@@ -272,6 +330,16 @@ export function GeneratedDocumentsSection({
     retry: false,
   });
   const canGenerate = child.abilities.generateDocuments;
+  const queryClient = useQueryClient();
+  const [signing, setSigning] = useState<GeneratedDocumentView | null>(null);
+  const ready = useMutation({
+    mutationFn: (id: string) => documentsApi.setStage(child.id, id, { stage: 'READY_TO_PRINT' }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['children', child.id, 'generated'] });
+      toast.success(m.stage.readyOk);
+    },
+    onError: (error) => toast.error(toApiError(error).message),
+  });
   return (
     <PanelCard
       icon={FileText}
@@ -302,12 +370,30 @@ export function GeneratedDocumentsSection({
             >
               <span className="min-w-0 text-sm">
                 <span className="font-medium">{DOCUMENT_TEMPLATE_TYPE_LABELS[d.type]}</span> ·{' '}
-                {d.templateName}
+                {d.templateName}{' '}
+                <StatusBadge
+                  label={GENERATED_DOCUMENT_STAGE_LABELS[d.stage]}
+                  tone={
+                    d.stage === 'SIGNED'
+                      ? 'success'
+                      : d.stage === 'READY_TO_PRINT'
+                        ? 'info'
+                        : 'neutral'
+                  }
+                  className="ml-1 align-middle"
+                />
                 <span className="block text-xs text-muted-foreground">
                   {formatDateTime(d.generatedAt)} · {d.generatedBy?.fullName ?? '—'} ·{' '}
                   {m.generated.version(d.templateVersion)}
                   {d.isOfficialTemplate ? '' : ` · ${m.generated.unofficial}`}
+                  {d.expulsionId ? ` · ${m.stage.byExpulsion}` : ''}
                 </span>
+                {d.stage === 'SIGNED' && d.signatureNote ? (
+                  <span className="block text-xs text-muted-foreground">
+                    {m.stage.signedBy(d.signedBy?.fullName ?? '—', formatDateTime(d.signedAt))}:{' '}
+                    {d.signatureNote}
+                  </span>
+                ) : null}
               </span>
               <span className="flex items-center gap-1">
                 {d.relatedTaskId ? (
@@ -329,11 +415,48 @@ export function GeneratedDocumentsSection({
                   <Printer aria-hidden />
                   {m.common.print}
                 </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`${m.common.download}: ${DOCUMENT_TEMPLATE_TYPE_LABELS[d.type]}`}
+                  onClick={async () => {
+                    try {
+                      downloadBlob(
+                        await documentsApi.pdf(child.id, d.id),
+                        `${DOCUMENT_TEMPLATE_TYPE_LABELS[d.type]}.pdf`,
+                      );
+                    } catch (error) {
+                      toast.error(toApiError(error).message);
+                    }
+                  }}
+                >
+                  <Download aria-hidden />
+                </Button>
+                {canGenerate && d.stage === 'GENERATED' && d.isOfficialTemplate ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={ready.isPending}
+                    onClick={() => ready.mutate(d.id)}
+                  >
+                    <CheckCheck aria-hidden />
+                    {m.stage.markReady}
+                  </Button>
+                ) : null}
+                {canGenerate && d.stage === 'READY_TO_PRINT' ? (
+                  <Button size="sm" variant="outline" onClick={() => setSigning(d)}>
+                    <PenLine aria-hidden />
+                    {m.stage.markSigned}
+                  </Button>
+                ) : null}
               </span>
             </li>
           ))}
         </ul>
       )}
+      {signing ? (
+        <SignDialog childId={child.id} doc={signing} onOpenChange={(o) => !o && setSigning(null)} />
+      ) : null}
       {dialog ? (
         <GenerateDocumentDialog
           child={child}

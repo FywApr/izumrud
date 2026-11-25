@@ -42,6 +42,7 @@ export const SERVICE_LIST_INCLUDE = {
     select: { id: true },
     take: 1,
   },
+  sale: { select: { responsibleAdmin: { select: { id: true, fullName: true } } } },
 } satisfies Prisma.ChildServiceInclude;
 
 export type ConditionRow = Prisma.ChildServiceConditionGetPayload<{
@@ -103,6 +104,7 @@ export function toServiceListItem(row: ServiceListRow): ServiceListItem {
     endedOn: row.endedOn ? dateOnly(row.endedOn) : null,
     endReason: row.endReason,
     saleType: row.saleType,
+    saleResponsibleAdmin: row.sale?.responsibleAdmin ?? null,
     current: {
       slots: view.slots,
       finalPrice: view.finalPrice,

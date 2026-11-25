@@ -38,7 +38,7 @@ import {
 } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { accessBranchesApi } from '@/shared/api/children-api';
-import { catalogApi, type SlotInput } from '@/shared/api/enrollments-api';
+import { catalogApi, tariffsApi, type SlotInput } from '@/shared/api/enrollments-api';
 import { toApiError } from '@/shared/api/errors';
 import { useAuth } from '@/shared/auth/auth-context';
 import { useMessages } from '@/shared/i18n';
@@ -124,6 +124,7 @@ function GroupDialog({
   const [name, setName] = useState('');
   const [directionId, setDirectionId] = useState('');
   const [level, setLevel] = useState<TrainingLevel>('BEGINNER');
+  const [additionalLevels, setAdditionalLevels] = useState<TrainingLevel[]>([]);
   const [coachId, setCoachId] = useState('');
   const [hallId, setHallId] = useState('');
   const [capacity, setCapacity] = useState(String(DEFAULT_GROUP_CAPACITY));
@@ -149,6 +150,7 @@ function GroupDialog({
         name: name.trim(),
         directionId,
         level,
+        additionalLevels: additionalLevels.filter((l) => l !== level),
         coachId,
         hallId,
         capacity: Number(capacity) || DEFAULT_GROUP_CAPACITY,
@@ -236,6 +238,21 @@ function GroupDialog({
             <Checkbox checked={competitive} onCheckedChange={(v) => setCompetitive(v === true)} />
             {g.competitive}
           </label>
+          <fieldset className="space-y-1.5 sm:col-span-2">
+            <legend className="text-sm font-medium">{m.v2.additionalLevels}</legend>
+            {TRAINING_LEVELS.filter((l) => l !== level).map((l) => (
+              <label key={l} className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={additionalLevels.includes(l)}
+                  onCheckedChange={(c) =>
+                    setAdditionalLevels((list) => (c ? [...list, l] : list.filter((x) => x !== l)))
+                  }
+                />
+                {TRAINING_LEVEL_LABELS[l]}
+              </label>
+            ))}
+            <p className="text-xs text-muted-foreground">{m.v2.additionalLevelsHint}</p>
+          </fieldset>
         </div>
         <fieldset className="space-y-2">
           <legend className="mb-1 text-sm font-medium">{g.schedule}</legend>
@@ -325,6 +342,13 @@ function GroupCard({ group, canManage }: { group: GroupView; canManage: boolean 
     onSuccess: invalidate,
     onError,
   });
+  // ТЗ 2.1.19: смешанная группа — согласованные дополнительные уровни без второй группы.
+  const levels = useMutation({
+    mutationFn: (additionalLevels: TrainingLevel[]) =>
+      catalogApi.updateGroup(group.id, { additionalLevels }),
+    onSuccess: invalidate,
+    onError,
+  });
   return (
     <li className="surface space-y-3 p-4" data-testid="group-card">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -332,8 +356,31 @@ function GroupCard({ group, canManage }: { group: GroupView; canManage: boolean 
           <p className="font-semibold">{group.name}</p>
           <p className="text-sm text-muted-foreground">
             {group.branch.name} · {group.direction.name} · {TRAINING_LEVEL_LABELS[group.level]}
+            {group.additionalLevels.length
+              ? ` + ${group.additionalLevels.map((l) => TRAINING_LEVEL_LABELS[l]).join(', ')}`
+              : ''}
             {group.isCompetitive ? ` · ${g.competitive.toLowerCase()}` : ''}
           </p>
+          {canManage && group.status === 'ACTIVE' ? (
+            <div className="mt-1 flex flex-wrap gap-3" aria-label={m.v2.additionalLevels}>
+              {TRAINING_LEVELS.filter((l) => l !== group.level).map((l) => (
+                <label key={l} className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Checkbox
+                    checked={group.additionalLevels.includes(l)}
+                    disabled={levels.isPending}
+                    onCheckedChange={(c) =>
+                      levels.mutate(
+                        c
+                          ? [...group.additionalLevels, l]
+                          : group.additionalLevels.filter((x) => x !== l),
+                      )
+                    }
+                  />
+                  + {TRAINING_LEVEL_LABELS[l]}
+                </label>
+              ))}
+            </div>
+          ) : null}
           <p className="text-sm">
             {group.coach.fullName} · {group.hall.name}
           </p>
@@ -420,6 +467,42 @@ function GroupCard({ group, canManage }: { group: GroupView; canManage: boolean 
 // ---------------------------------------------------------------------------
 // Тренеры, залы, направления
 // ---------------------------------------------------------------------------
+const NO_CATEGORY = '__none__';
+
+function useCoachCategories() {
+  return useQuery({
+    queryKey: ['coach-categories'],
+    queryFn: () => tariffsApi.coachCategories(),
+  });
+}
+
+/** Категория тренера (ТЗ 2.2.3): смена не меняет цену уже оформленных услуг. */
+function CoachCategorySelect({ coachId, value }: { coachId: string; value: string | null }) {
+  const m = useMessages().en;
+  const invalidate = useInvalidate();
+  const categories = useCoachCategories();
+  const mutation = useMutation({
+    mutationFn: (categoryId: string | null) => catalogApi.updateCoach(coachId, { categoryId }),
+    onSuccess: () => {
+      invalidate();
+      toast.success(m.v2.categorySaved);
+    },
+    onError: (error) => toast.error(toApiError(error).message),
+  });
+  return (
+    <div className="w-48">
+      <SimpleSelect
+        label={m.v2.coachCategory}
+        value={value ?? NO_CATEGORY}
+        onChange={(v) => mutation.mutate(v === NO_CATEGORY ? null : v)}
+        items={[
+          { value: NO_CATEGORY, label: m.v2.noCategory },
+          ...(categories.data ?? []).map((c) => ({ value: c.id, label: c.name })),
+        ]}
+      />
+    </div>
+  );
+}
 function CoachDialog({
   open,
   onOpenChange,
@@ -433,12 +516,15 @@ function CoachDialog({
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [branchIds, setBranchIds] = useState<string[]>([]);
+  const [categoryId, setCategoryId] = useState(NO_CATEGORY);
+  const categories = useCoachCategories();
   const mutation = useMutation({
     mutationFn: () =>
       catalogApi.createCoach({
         fullName: fullName.trim(),
         ...(phone.trim() ? { phone: phone.trim() } : {}),
         branchIds,
+        categoryId: categoryId === NO_CATEGORY ? null : categoryId,
       }),
     onSuccess: () => {
       invalidate();
@@ -468,6 +554,17 @@ function CoachDialog({
               inputMode="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
+            />
+          </Field>
+          <Field label={m.v2.coachCategory}>
+            <SimpleSelect
+              label={m.v2.coachCategory}
+              value={categoryId}
+              onChange={setCategoryId}
+              items={[
+                { value: NO_CATEGORY, label: m.v2.noCategory },
+                ...(categories.data ?? []).map((c) => ({ value: c.id, label: c.name })),
+              ]}
             />
           </Field>
           <fieldset className="space-y-2">
@@ -628,6 +725,7 @@ export function GroupsPage() {
     sub: ReactNode,
     status: string,
     onToggle?: () => void,
+    extra?: ReactNode,
   ) => (
     <li
       key={key}
@@ -637,7 +735,8 @@ export function GroupsPage() {
         <span className="block font-medium">{title}</span>
         <span className="block text-sm text-muted-foreground">{sub}</span>
       </span>
-      <span className="flex items-center gap-2">
+      <span className="flex flex-wrap items-center gap-2">
+        {extra}
         {status === 'ARCHIVED' ? <StatusBadge label={m.common.archived} /> : null}
         {canManage && onToggle ? (
           <Button variant="ghost" size="sm" onClick={onToggle}>
@@ -696,9 +795,14 @@ export function GroupsPage() {
               row(
                 c.id,
                 c.fullName,
-                [c.phone, c.branches.map((b) => b.name).join(', ')].filter(Boolean).join(' · '),
+                [c.phone, c.branches.map((b) => b.name).join(', '), c.category?.name]
+                  .filter(Boolean)
+                  .join(' · '),
                 c.status,
                 () => toggleCoach.mutate(c),
+                canManage && c.status === 'ACTIVE' ? (
+                  <CoachCategorySelect coachId={c.id} value={c.category?.id ?? null} />
+                ) : null,
               ),
             )}
             {coaches.data?.length === 0 ? (

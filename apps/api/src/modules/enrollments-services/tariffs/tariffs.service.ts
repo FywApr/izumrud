@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import {
+  COACH_CATEGORY_PRICED_CATEGORIES,
   PERMISSIONS,
+  type CoachCategoryView,
   type PriceVersionView,
   type TariffDetail,
   type TariffListItem,
@@ -15,7 +17,9 @@ import { dateOnly, parseDateOnly, todayIso } from '../../children-parents/shared
 import { isRealDate } from '../../children-parents/shared/validation.js';
 import { selectPriceVersion } from '../domain/enrollment-rules.js';
 import type {
+  CoachCategoryDto,
   CreateTariffDto,
+  UpdateCoachCategoryDto,
   PriceVersionInputDto,
   TariffsQueryDto,
   UpdateTariffDto,
@@ -31,6 +35,7 @@ export const TARIFF_INCLUDE = {
     include: {
       branches: { select: { branch: { select: { id: true, name: true } } } },
       createdBy: { select: { id: true, fullName: true } },
+      coachCategory: { select: { id: true, name: true } },
     },
   },
 } satisfies Prisma.TariffInclude;
@@ -47,6 +52,7 @@ export function toPriceCandidates(row: TariffRow) {
     city: v.city,
     branchIds: v.branches.map((b) => b.branch.id),
     createdAt: v.createdAt,
+    coachCategoryId: v.coachCategoryId,
   }));
 }
 
@@ -60,6 +66,7 @@ function toVersionView(v: TariffRow['priceVersions'][number]): PriceVersionView 
     scope: v.scope,
     city: v.city,
     branches: v.branches.map((b) => b.branch),
+    coachCategory: v.coachCategory,
     comment: v.comment,
     createdBy: v.createdBy,
     createdAt: v.createdAt.toISOString(),
@@ -67,7 +74,9 @@ function toVersionView(v: TariffRow['priceVersions'][number]): PriceVersionView 
 }
 
 export function toTariffListItem(row: TariffRow, today: string): TariffListItem {
-  const networkOnly = toPriceCandidates(row).filter((v) => v.scope === 'NETWORK');
+  const networkOnly = toPriceCandidates(row).filter(
+    (v) => v.scope === 'NETWORK' && !v.coachCategoryId,
+  );
   const current = selectPriceVersion(networkOnly, { id: '', city: null }, today);
   return {
     id: row.id,
@@ -82,6 +91,7 @@ export function toTariffListItem(row: TariffRow, today: string): TariffListItem 
     territory: row.territory,
     territoryCity: row.territoryCity,
     territoryBranches: row.branches.map((b) => b.branch),
+    priceByCoachCategory: row.priceByCoachCategory,
     status: row.status,
     currentNetworkPrice: current ? current.amount.toFixed(2) : null,
     versionsCount: row.priceVersions.length,
@@ -163,8 +173,23 @@ export class TariffsService {
       throw AppException.badRequest('Пробное занятие — одно занятие');
   }
 
-  private async validateVersion(category: string, dto: PriceVersionInputDto, isInitial: boolean) {
+  private async validateVersion(
+    category: string,
+    dto: PriceVersionInputDto,
+    isInitial: boolean,
+    priceByCoachCategory: boolean,
+  ) {
     if (!isRealDate(dto.effectiveFrom)) throw AppException.badRequest('Некорректная дата начала');
+    // ТЗ 2.2.3: цена по категории тренера — версия цены относится к категории.
+    if (priceByCoachCategory) {
+      if (!dto.coachCategoryId)
+        throw AppException.badRequest('Укажите категорию тренера для этой цены');
+      const cat = await this.prisma.coachCategory.findFirst({
+        where: { id: dto.coachCategoryId, status: 'ACTIVE' },
+      });
+      if (!cat) throw AppException.badRequest('Категория тренера не найдена или в архиве');
+    } else if (dto.coachCategoryId)
+      throw AppException.badRequest('Цена по категории тренера не включена для этого тарифа');
     // ТЗ 2.2.1: новая цена не меняет прошлое — версию нельзя начать задним числом.
     if (!isInitial && dto.effectiveFrom < todayIso())
       throw AppException.badRequest('Дата начала новой цены не может быть в прошлом');
@@ -186,6 +211,7 @@ export class TariffsService {
       scope: dto.scope,
       city: dto.scope === 'CITY' ? (dto.city ?? null) : null,
       comment: dto.comment ?? null,
+      coachCategoryId: dto.coachCategoryId ?? null,
       createdById: userId,
       branches:
         dto.scope === 'BRANCHES'
@@ -197,7 +223,12 @@ export class TariffsService {
   async create(ctx: AccessContext, user: RequestUser, dto: CreateTariffDto, client: ClientInfo) {
     this.assertManage(ctx);
     await this.validateFields(dto, dto.category);
-    await this.validateVersion(dto.category, dto.price, true);
+    const byCategory = dto.priceByCoachCategory ?? false;
+    if (byCategory && !COACH_CATEGORY_PRICED_CATEGORIES.includes(dto.category))
+      throw AppException.badRequest(
+        'Цена по категории тренера — только для индивидуальных и дополнительных занятий',
+      );
+    await this.validateVersion(dto.category, dto.price, true, byCategory);
     const territory = dto.territory ?? 'NETWORK';
     const id = await this.prisma.$transaction(async (tx: Tx) => {
       const tariff = await tx.tariff.create({
@@ -210,6 +241,7 @@ export class TariffsService {
           lessonsPerMonth: dto.lessonsPerMonth ?? null,
           lessonDurationMinutes: dto.lessonDurationMinutes ?? null,
           validityDays: dto.validityDays ?? null,
+          priceByCoachCategory: byCategory,
           territory,
           territoryCity: territory === 'CITY' ? (dto.territoryCity ?? null) : null,
           branches:
@@ -303,7 +335,7 @@ export class TariffsService {
     const tariff = await this.prisma.tariff.findUnique({ where: { id } });
     if (!tariff) throw AppException.notFound('Тариф не найден');
     if (tariff.status !== 'ACTIVE') throw AppException.badRequest('Тариф в архиве');
-    await this.validateVersion(tariff.category, dto, false);
+    await this.validateVersion(tariff.category, dto, false, tariff.priceByCoachCategory);
     await this.prisma.$transaction(async (tx: Tx) => {
       const version = await tx.tariffPriceVersion.create({
         data: { tariffId: id, ...this.versionData(dto, user.id) },
@@ -322,5 +354,80 @@ export class TariffsService {
       );
     });
     return this.get(id);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Категории тренеров (ТЗ 2.2.3) — справочник сети, ведётся вместе с ценами
+  // ---------------------------------------------------------------------------
+  async listCoachCategories(includeArchived = false): Promise<CoachCategoryView[]> {
+    return this.prisma.coachCategory.findMany({
+      where: includeArchived ? {} : { status: 'ACTIVE' },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      select: { id: true, name: true, sortOrder: true, status: true },
+    });
+  }
+
+  async createCoachCategory(
+    ctx: AccessContext,
+    user: RequestUser,
+    dto: CoachCategoryDto,
+    client: ClientInfo,
+  ): Promise<CoachCategoryView> {
+    this.assertManage(ctx);
+    if (await this.prisma.coachCategory.findUnique({ where: { name: dto.name } }))
+      throw AppException.conflict('Категория с таким названием уже есть');
+    return this.prisma.$transaction(async (tx: Tx) => {
+      const row = await tx.coachCategory.create({
+        data: { name: dto.name, sortOrder: dto.sortOrder ?? 0 },
+        select: { id: true, name: true, sortOrder: true, status: true },
+      });
+      await this.audit.record(
+        {
+          actorUserId: user.id,
+          action: 'coach_category.created',
+          entityType: 'CoachCategory',
+          entityId: row.id,
+          data: { ...dto },
+          client,
+        },
+        tx,
+      );
+      return row;
+    });
+  }
+
+  async updateCoachCategory(
+    ctx: AccessContext,
+    user: RequestUser,
+    id: string,
+    dto: UpdateCoachCategoryDto,
+    client: ClientInfo,
+  ): Promise<CoachCategoryView> {
+    this.assertManage(ctx);
+    const current = await this.prisma.coachCategory.findUnique({ where: { id } });
+    if (!current) throw AppException.notFound('Категория не найдена');
+    if (dto.name && dto.name !== current.name) {
+      if (await this.prisma.coachCategory.findUnique({ where: { name: dto.name } }))
+        throw AppException.conflict('Категория с таким названием уже есть');
+    }
+    return this.prisma.$transaction(async (tx: Tx) => {
+      const row = await tx.coachCategory.update({
+        where: { id },
+        data: dto,
+        select: { id: true, name: true, sortOrder: true, status: true },
+      });
+      await this.audit.record(
+        {
+          actorUserId: user.id,
+          action: 'coach_category.updated',
+          entityType: 'CoachCategory',
+          entityId: id,
+          data: { ...dto },
+          client,
+        },
+        tx,
+      );
+      return row;
+    });
   }
 }

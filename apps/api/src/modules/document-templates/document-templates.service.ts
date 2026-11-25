@@ -3,6 +3,9 @@ import { Injectable } from '@nestjs/common';
 import {
   DOCUMENT_TEMPLATE_TYPE_LABELS,
   PERMISSIONS,
+  type DocumentStageInput,
+  type DocumentTemplateType,
+  type PermissionCode,
   type DocumentPreview,
   type DocumentTemplateDetail,
   type DocumentTemplateView,
@@ -31,6 +34,46 @@ import { renderPdf } from './pdf-renderer.js';
 import { renderTemplate, toBlocks, unknownPlaceholders } from './template-renderer.js';
 
 const person = { select: { id: true, fullName: true } } as const;
+const GENERATED_INCLUDE = {
+  template: { select: { name: true, isOfficial: true } },
+  generatedBy: person,
+  readyBy: person,
+  signedBy: person,
+  attachments: { select: { taskId: true } },
+} satisfies Prisma.GeneratedDocumentInclude;
+type GeneratedRow = Prisma.GeneratedDocumentGetPayload<{ include: typeof GENERATED_INCLUDE }>;
+
+function toGeneratedView(d: GeneratedRow, memoTaskId?: string): GeneratedDocumentView {
+  return {
+    id: d.id,
+    type: d.type,
+    templateName: d.template.name,
+    templateVersion: d.templateVersion,
+    isOfficialTemplate: d.template.isOfficial,
+    childId: d.childId,
+    relatedTaskId: memoTaskId ?? d.relatedTaskId ?? d.attachments[0]?.taskId ?? null,
+    relatedServiceId: d.relatedServiceId,
+    basis: d.basis,
+    status: d.status,
+    generatedBy: d.generatedBy,
+    generatedAt: d.generatedAt.toISOString(),
+    expulsionId: d.expulsionId,
+    stage: d.stage,
+    readyAt: d.readyAt?.toISOString() ?? null,
+    readyBy: d.readyBy,
+    signedAt: d.signedAt?.toISOString() ?? null,
+    signedBy: d.signedBy,
+    signatureNote: d.signatureNote,
+  };
+}
+
+/** Параметры системного формирования (например, при отчислении — ТЗ 2.1.8). */
+export interface GenerateOptions {
+  /** Разрешение, которым авторизована операция (по умолчанию documents.generate). */
+  permission?: PermissionCode;
+  /** Отчисление: документ типа формируется один раз (уникальность в БД). */
+  expulsionId?: string;
+}
 const VERSION_INCLUDE = { createdBy: person } satisfies Prisma.DocumentTemplateVersionInclude;
 type VersionRow = Prisma.DocumentTemplateVersionGetPayload<{ include: typeof VERSION_INCLUDE }>;
 
@@ -329,8 +372,13 @@ export class DocumentTemplatesService {
   // ---------------------------------------------------------------------------
   // Формирование
   // ---------------------------------------------------------------------------
-  private async values(ctx: AccessContext, user: RequestUser, dto: GenerateDocumentDto) {
-    const scope = await this.policy.assertChild(ctx, dto.childId, PERMISSIONS.DOCUMENTS_GENERATE);
+  private async values(
+    ctx: AccessContext,
+    user: RequestUser,
+    dto: GenerateDocumentDto,
+    permission: PermissionCode = PERMISSIONS.DOCUMENTS_GENERATE,
+  ) {
+    const scope = await this.policy.assertChild(ctx, dto.childId, permission);
     const child = await this.prisma.child.findUniqueOrThrow({
       where: { id: dto.childId },
       select: {
@@ -429,18 +477,41 @@ export class DocumentTemplatesService {
     return { content: text, missing };
   }
 
+  /**
+   * Действующий утверждённый заказчиком шаблон типа для организации (сначала шаблон организации,
+   * затем сетевой). Технические образцы автоматически не применяются (Q-D1).
+   */
+  async officialTemplate(organizationId: string, type: DocumentTemplateType) {
+    return this.prisma.documentTemplate.findFirst({
+      where: {
+        type,
+        status: 'ACTIVE',
+        isOfficial: true,
+        OR: [{ organizationId }, { organizationId: null }],
+      },
+      orderBy: [{ organizationId: { sort: 'asc', nulls: 'last' } }, { updatedAt: 'desc' }],
+      select: { id: true, name: true },
+    });
+  }
+
   async generate(
     ctx: AccessContext,
     user: RequestUser,
     dto: GenerateDocumentDto,
     client: ClientInfo,
+    options: GenerateOptions = {},
   ): Promise<GeneratedDocumentView> {
     const { t, version } = await this.loadTemplate(dto.templateId);
     if (t.type === 'MEMO' && !dto.memo)
       throw AppException.badRequest('Заполните докладную: адресат и описание события');
     if (t.type !== 'MEMO' && dto.memo)
       throw AppException.badRequest('Поля докладной — только для шаблона докладной');
-    const { scope, branchId, values, operation } = await this.values(ctx, user, dto);
+    const { scope, branchId, values, operation } = await this.values(
+      ctx,
+      user,
+      dto,
+      options.permission,
+    );
     const { text } = renderTemplate(version.content, values);
     let stamp: { buffer: Buffer; mime: string } | null = null;
     if (version.stampFileId) {
@@ -497,6 +568,7 @@ export class DocumentTemplatesService {
             data: values as Prisma.InputJsonValue,
             fileId: stored.id,
             generatedById: user.id,
+            expulsionId: options.expulsionId ?? null,
           },
         });
         await this.audit.record(
@@ -512,6 +584,7 @@ export class DocumentTemplatesService {
               type: t.type,
               templateId: t.id,
               templateVersion: version.version,
+              ...(options.expulsionId ? { expulsionId: options.expulsionId, automatic: true } : {}),
             },
             client,
           },
@@ -556,22 +629,9 @@ export class DocumentTemplatesService {
   private async generatedView(id: string, memoTaskId?: string): Promise<GeneratedDocumentView> {
     const d = await this.prisma.generatedDocument.findUniqueOrThrow({
       where: { id },
-      include: { template: { select: { name: true, isOfficial: true } }, generatedBy: person },
+      include: GENERATED_INCLUDE,
     });
-    return {
-      id: d.id,
-      type: d.type,
-      templateName: d.template.name,
-      templateVersion: d.templateVersion,
-      isOfficialTemplate: d.template.isOfficial,
-      childId: d.childId,
-      relatedTaskId: memoTaskId ?? d.relatedTaskId,
-      relatedServiceId: d.relatedServiceId,
-      basis: d.basis,
-      status: d.status,
-      generatedBy: d.generatedBy,
-      generatedAt: d.generatedAt.toISOString(),
-    };
+    return toGeneratedView(d, memoTaskId);
   }
 
   private assertReadGenerated(
@@ -590,26 +650,69 @@ export class DocumentTemplatesService {
     const rows = await this.prisma.generatedDocument.findMany({
       where: { childId },
       orderBy: { generatedAt: 'desc' },
-      include: {
-        template: { select: { name: true, isOfficial: true } },
-        generatedBy: person,
-        attachments: { select: { taskId: true } },
-      },
+      include: GENERATED_INCLUDE,
     });
-    return rows.map((d) => ({
-      id: d.id,
-      type: d.type,
-      templateName: d.template.name,
-      templateVersion: d.templateVersion,
-      isOfficialTemplate: d.template.isOfficial,
-      childId: d.childId,
-      relatedTaskId: d.relatedTaskId ?? d.attachments[0]?.taskId ?? null,
-      relatedServiceId: d.relatedServiceId,
-      basis: d.basis,
-      status: d.status,
-      generatedBy: d.generatedBy,
-      generatedAt: d.generatedAt.toISOString(),
-    }));
+    return rows.map((d) => toGeneratedView(d));
+  }
+
+  /**
+   * Этап документа (ТЗ 2.1.8, пометка «скачать, подписать, печать — ДА»): «Готов к печати» —
+   * только для формы, утверждённой заказчиком; «Подписан» — подтверждение сотрудником факта
+   * подписи на бумаге с комментарием. Автоматически «Подписан» не ставится, ЭЦП нет (Q-D2).
+   */
+  async setStage(
+    ctx: AccessContext,
+    user: RequestUser,
+    childId: string,
+    id: string,
+    dto: DocumentStageInput,
+    client: ClientInfo,
+  ): Promise<GeneratedDocumentView> {
+    const scope = await this.policy.assertChild(ctx, childId, PERMISSIONS.DOCUMENTS_GENERATE);
+    const doc = await this.prisma.generatedDocument.findFirst({
+      where: { id, childId },
+      include: { template: { select: { isOfficial: true } } },
+    });
+    if (!doc) throw AppException.notFound('Документ не найден');
+    if (doc.status !== 'ACTIVE') throw AppException.conflict('Документ в архиве');
+    const note = dto.note?.trim() || null;
+    const now = new Date();
+    let data: Prisma.GeneratedDocumentUncheckedUpdateManyInput;
+    if (dto.stage === 'READY_TO_PRINT') {
+      if (doc.stage !== 'GENERATED') throw AppException.conflict('Документ уже отмечен');
+      if (!doc.template.isOfficial)
+        throw AppException.conflict(
+          'Документ сформирован по неутверждённой форме: к печати как официальный не готовится',
+        );
+      data = { stage: 'READY_TO_PRINT', readyAt: now, readyById: user.id };
+    } else {
+      if (doc.stage !== 'READY_TO_PRINT')
+        throw AppException.conflict('Подпись отмечается после статуса «Готов к печати»');
+      if (!note)
+        throw AppException.badRequest('Укажите, кем и как подписан документ (оригинал на бумаге)');
+      data = { stage: 'SIGNED', signedAt: now, signedById: user.id, signatureNote: note };
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.generatedDocument.updateMany({
+        where: { id, stage: doc.stage },
+        data,
+      });
+      if (updated.count !== 1) throw AppException.conflict('Документ изменился. Обновите список.');
+      await this.audit.record(
+        {
+          actorUserId: user.id,
+          action: 'child.generated_document_stage',
+          entityType: 'Child',
+          entityId: childId,
+          organizationId: scope.organizationId,
+          branchId: doc.branchId,
+          data: { generatedDocumentId: id, stage: { from: doc.stage, to: dto.stage }, note },
+          client,
+        },
+        tx,
+      );
+    });
+    return this.generatedView(id);
   }
 
   async download(

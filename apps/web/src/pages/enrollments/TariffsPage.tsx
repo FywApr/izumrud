@@ -24,6 +24,7 @@ import { tariffsApi } from '@/shared/api/enrollments-api';
 import { useAuth } from '@/shared/auth/auth-context';
 import { useMessages } from '@/shared/i18n';
 import { formatMoney } from '@/shared/lib/format';
+import { CoachCategoriesSection } from './CoachCategoriesSection';
 import { TariffFormDialog } from './TariffFormDialog';
 
 function lessons(t: TariffListItem, m: ReturnType<typeof useMessages>['en']) {
@@ -189,6 +190,8 @@ export function TariffsPage() {
           <p className="text-sm text-muted-foreground">{m.tariffs.historyText}</p>
         </div>
       </section>
+
+      <CoachCategoriesSection canManage={canManage} />
 
       {createOpen ? <TariffFormDialog open={createOpen} onOpenChange={setCreateOpen} /> : null}
     </div>

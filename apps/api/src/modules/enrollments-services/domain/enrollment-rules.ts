@@ -65,6 +65,26 @@ export interface PriceVersionCandidate {
   city: string | null;
   branchIds: string[];
   createdAt: Date;
+  /** Категория тренера версии цены (ТЗ 2.2.3); null — цена без категории. */
+  coachCategoryId?: string | null;
+}
+
+/**
+ * ТЗ 2.2.3: стоимость индивидуального/дополнительного занятия задаётся по категории тренера
+ * внутри одного тарифа. Для такого тарифа применяются только версии категории тренера
+ * (без подстановки «общей» цены — правило не утверждено); для остальных — версии без категории.
+ */
+export function versionsForCoachCategory<T extends PriceVersionCandidate>(
+  versions: readonly T[],
+  priceByCoachCategory: boolean,
+  coachCategoryId: string | null,
+): T[] {
+  if (!priceByCoachCategory) return versions.filter((v) => !v.coachCategoryId);
+  if (!coachCategoryId)
+    throw new RuleViolation(
+      'Цена тарифа зависит от категории тренера: у тренера не задана категория',
+    );
+  return versions.filter((v) => v.coachCategoryId === coachCategoryId);
 }
 
 const SCOPE_SPECIFICITY: Record<PriceScope, number> = { BRANCHES: 3, CITY: 2, NETWORK: 1 };
@@ -130,7 +150,16 @@ export interface SlotShape {
 export interface GroupShape {
   directionId: string;
   level: TrainingLevel;
+  /** Согласованные дополнительные уровни смешанной группы (ТЗ 2.1.19; Q-G1). */
+  additionalLevels?: readonly TrainingLevel[];
   slots: readonly SlotShape[];
+}
+
+/** Уровни подготовки, которые принимает группа: основной + согласованные дополнительные. */
+export function groupLevels(
+  group: Pick<GroupShape, 'level' | 'additionalLevels'>,
+): TrainingLevel[] {
+  return [...new Set([group.level, ...(group.additionalLevels ?? [])])];
 }
 
 export function requiresGroup(category: TariffCategory): boolean {
@@ -146,8 +175,10 @@ export function groupIncompatibility(tariff: TariffShape, group: GroupShape): st
   if (!requiresGroup(tariff.category)) return 'Тариф этой категории оформляется без группы';
   if (tariff.directionId && tariff.directionId !== group.directionId)
     return 'Направление тарифа не совпадает с направлением группы';
-  if (tariff.level && tariff.level !== group.level)
-    return 'Уровень подготовки тарифа не совпадает с уровнем группы';
+  // ТЗ 2.1.19 + пометка заказчика: дети начальной подготовки и спортивной группы иногда
+  // занимаются вместе — допускаются только уровни, явно разрешённые группе.
+  if (tariff.level && !groupLevels(group).includes(tariff.level))
+    return 'Уровень подготовки тарифа не допускается в группе';
   const fitting = group.slots.filter(
     (s) =>
       tariff.lessonDurationMinutes === null ||
@@ -367,5 +398,66 @@ export function computePrice(
     finalPrice: net.add(surchargeAmount),
     voucherFundingAmount: voucher ? net : new Decimal(0),
     parentAmount: voucher ? surchargeAmount : net,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Перевод: две части расчётного месяца (ТЗ 2.1.13)
+// ---------------------------------------------------------------------------
+export interface TransferSide {
+  validFrom: string;
+  monthlyPrice: Decimal;
+  tariffName: string;
+  lessonsPerWeek: number | null;
+  lessonsPerMonth: number | null;
+}
+
+export interface TransferSplit {
+  month: string;
+  before: { from: string; to: string; monthlyPrice: Decimal; tariff: string } | null;
+  after: { from: string; to: string; monthlyPrice: Decimal; tariff: string };
+  /**
+   * Нужна финансовая развязка: месяц делится, а стоимость или количество занятий различаются.
+   * Правило ограничения итоговой суммы не утверждено (Q-E10: варианты A/B/C) — суммы частей не
+   * рассчитываются и начисления не создаются.
+   */
+  financeDecisionRequired: boolean;
+}
+
+/** Последний день месяца даты. */
+export function monthEnd(date: string): string {
+  return addDays(addMonths(`${date.slice(0, 7)}-01`, 1), -1);
+}
+
+export function transferSplit(
+  transferDate: string,
+  before: TransferSide,
+  after: TransferSide,
+): TransferSplit {
+  const monthStart = `${transferDate.slice(0, 7)}-01`;
+  const end = monthEnd(transferDate);
+  const hasBefore = transferDate > monthStart && before.validFrom < transferDate;
+  const beforePart = hasBefore
+    ? {
+        from: before.validFrom > monthStart ? before.validFrom : monthStart,
+        to: addDays(transferDate, -1),
+        monthlyPrice: before.monthlyPrice,
+        tariff: before.tariffName,
+      }
+    : null;
+  const differs =
+    !before.monthlyPrice.eq(after.monthlyPrice) ||
+    before.lessonsPerWeek !== after.lessonsPerWeek ||
+    before.lessonsPerMonth !== after.lessonsPerMonth;
+  return {
+    month: transferDate.slice(0, 7),
+    before: beforePart,
+    after: {
+      from: transferDate,
+      to: end,
+      monthlyPrice: after.monthlyPrice,
+      tariff: after.tariffName,
+    },
+    financeDecisionRequired: beforePart !== null && differs,
   };
 }

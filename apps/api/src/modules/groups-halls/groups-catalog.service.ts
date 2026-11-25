@@ -59,6 +59,7 @@ export function toGroupView(row: GroupRow): GroupView {
     name: row.name,
     direction: row.direction,
     level: row.level,
+    additionalLevels: (row.additionalLevels ?? []).filter((l) => l !== row.level),
     coach: row.coach,
     hall: row.hall,
     capacity: row.capacity,
@@ -165,7 +166,17 @@ export class GroupsCatalogService {
   // ---------------------------------------------------------------------------
   private coachInclude = {
     branches: { select: { branch: { select: { id: true, name: true } } } },
+    category: { select: { id: true, name: true } },
   } satisfies Prisma.CoachInclude;
+
+  /** Категория тренера — из справочника сети, только действующая (ТЗ 2.2.3). */
+  private async assertCategory(categoryId: string | null | undefined) {
+    if (!categoryId) return;
+    const cat = await this.prisma.coachCategory.findFirst({
+      where: { id: categoryId, status: 'ACTIVE' },
+    });
+    if (!cat) throw AppException.badRequest('Категория тренера не найдена или в архиве');
+  }
 
   private toCoachView(
     row: Prisma.CoachGetPayload<{ include: GroupsCatalogService['coachInclude'] }>,
@@ -175,6 +186,7 @@ export class GroupsCatalogService {
       organizationId: row.organizationId,
       fullName: row.fullName,
       phone: row.phone,
+      category: row.category,
       status: row.status,
       branches: row.branches.map((b) => b.branch),
     };
@@ -214,9 +226,15 @@ export class GroupsCatalogService {
   ) {
     const branches = await this.resolveCoachBranches(ctx, dto.branchIds);
     const organizationId = branches[0]!.organizationId;
+    await this.assertCategory(dto.categoryId);
     return this.prisma.$transaction(async (tx: Tx) => {
       const created = await tx.coach.create({
-        data: { organizationId, fullName: dto.fullName, phone: dto.phone ?? null },
+        data: {
+          organizationId,
+          fullName: dto.fullName,
+          phone: dto.phone ?? null,
+          categoryId: dto.categoryId ?? null,
+        },
       });
       await tx.coachBranch.createMany({
         data: branches.map((b) => ({ coachId: created.id, branchId: b.id, organizationId })),
@@ -233,7 +251,11 @@ export class GroupsCatalogService {
           entityId: coach.id,
           organizationId,
           branchId: branches[0]!.id,
-          data: { fullName: dto.fullName, branchIds: dto.branchIds },
+          data: {
+            fullName: dto.fullName,
+            branchIds: dto.branchIds,
+            categoryId: dto.categoryId ?? null,
+          },
           client,
         },
         tx,
@@ -276,6 +298,7 @@ export class GroupsCatalogService {
           throw AppException.conflict('У тренера есть действующие группы в открепляемом филиале');
       }
     }
+    await this.assertCategory(dto.categoryId);
     if (dto.status === 'ARCHIVED') {
       const activeGroups = await this.prisma.group.count({
         where: { coachId: id, status: 'ACTIVE' },
@@ -301,6 +324,8 @@ export class GroupsCatalogService {
         data: {
           ...(dto.fullName !== undefined ? { fullName: dto.fullName } : {}),
           ...(dto.phone !== undefined ? { phone: dto.phone || null } : {}),
+          // Смена категории не меняет цену оформленных услуг: у них снимок цены и категории.
+          ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId } : {}),
           ...(dto.status ? { status: dto.status } : {}),
         },
         include: this.coachInclude,
@@ -312,7 +337,12 @@ export class GroupsCatalogService {
           entityType: 'Coach',
           entityId: id,
           organizationId: coach.organizationId,
-          data: { ...dto },
+          data: {
+            ...dto,
+            ...(dto.categoryId !== undefined
+              ? { category: { from: coach.categoryId, to: dto.categoryId } }
+              : {}),
+          },
           client,
         },
         tx,
@@ -512,6 +542,7 @@ export class GroupsCatalogService {
             name: dto.name,
             directionId: dto.directionId,
             level: dto.level,
+            additionalLevels: (dto.additionalLevels ?? []).filter((l) => l !== dto.level),
             coachId: dto.coachId,
             hallId: dto.hallId,
             capacity: dto.capacity ?? undefined,
@@ -540,6 +571,7 @@ export class GroupsCatalogService {
               coachId: dto.coachId,
               hallId: dto.hallId,
               level: dto.level,
+              additionalLevels: dto.additionalLevels ?? [],
               slots,
             },
             client,
@@ -600,7 +632,22 @@ export class GroupsCatalogService {
     }
     try {
       return await this.prisma.$transaction(async (tx: Tx) => {
-        await tx.group.update({ where: { id }, data: dto });
+        // Смешанная группа (ТЗ 2.1.19): согласованные дополнительные уровни без второй группы.
+        // Оформленные услуги не пересматриваются — у них снимок условий.
+        const level = dto.level ?? group.level;
+        await tx.group.update({
+          where: { id },
+          data: {
+            ...dto,
+            ...(dto.additionalLevels !== undefined || dto.level !== undefined
+              ? {
+                  additionalLevels: (dto.additionalLevels ?? group.additionalLevels).filter(
+                    (l) => l !== level,
+                  ),
+                }
+              : {}),
+          },
+        });
         if (dto.coachId || dto.hallId) {
           // Регулярные слоты следуют за тренером и залом группы (проверка пересечений — EXCLUDE).
           await tx.scheduleSlot.updateMany({
