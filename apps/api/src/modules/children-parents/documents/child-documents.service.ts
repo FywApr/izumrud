@@ -6,12 +6,15 @@ import {
   type ChildDocumentType,
   type ChildDocumentView,
   type ChildDocumentsResponse,
+  type HistoryEntry,
 } from '@izumrud/shared';
 import { AppException } from '../../../common/errors/app.exception.js';
 import type { ClientInfo, RequestUser } from '../../../common/http/request-context.js';
 import { PrismaService } from '../../../database/prisma.service.js';
+import type { Prisma } from '../../../generated/prisma/client.js';
 import type { AccessContext } from '../../access-control/access-context.js';
 import { AuditService } from '../../audit/audit.service.js';
+import { ImageProcessingService } from '../../storage/image-processing.service.js';
 import { StorageService } from '../../storage/storage.service.js';
 import { ChildrenAccessPolicy, type ChildScopeInfo } from '../shared/access.policy.js';
 import {
@@ -21,7 +24,11 @@ import {
 } from '../shared/file-validation.js';
 import { dateOnly, parseDateOnly, todayIso } from '../shared/normalize.js';
 import { isRealDate } from '../shared/validation.js';
-import type { UpdateDocumentDto, UploadDocumentDto } from './dto/document.dto.js';
+import type {
+  UpdateDocumentDto,
+  UploadDocumentDto,
+  VerifyDocumentDto,
+} from './dto/document.dto.js';
 
 const DOCUMENT_SELECT = {
   id: true,
@@ -29,17 +36,32 @@ const DOCUMENT_SELECT = {
   title: true,
   issuedAt: true,
   expiresAt: true,
+  validFrom: true,
+  exemptionFrom: true,
+  exemptionTo: true,
+  verificationStatus: true,
+  verifiedAt: true,
+  verificationComment: true,
+  comment: true,
   status: true,
   createdAt: true,
   file: { select: { originalName: true, contentType: true, sizeBytes: true, storageKey: true } },
   uploadedBy: { select: { id: true, fullName: true } },
-} as const;
+  verifiedBy: { select: { id: true, fullName: true } },
+} as const satisfies Prisma.ChildDocumentSelect;
+
+type DocumentRow = Prisma.ChildDocumentGetPayload<{ select: typeof DOCUMENT_SELECT }>;
 
 export const isMedicalType = (type: ChildDocumentType) => MEDICAL_DOCUMENT_TYPES.includes(type);
+/** Период освобождения указывается в справке о болезни и ином медицинском документе. */
+const EXEMPTION_TYPES: readonly ChildDocumentType[] = ['SICK_NOTE', 'MEDICAL_OTHER'];
+const d = (value: Date | null) => (value ? dateOnly(value) : null);
 
 /**
- * Документы ребёнка (ТЗ 2.1.2). Файлы — в приватном объектном хранилище, отдаются только через
- * API после проверки прав. Медицинские документы требуют documents.medical.read (ТЗ 2.1.11).
+ * Документы ребёнка (ТЗ 2.1.2, 2.1.28). Файлы — в приватном хранилище, отдаются только через API
+ * после проверки прав. Медицинские документы (допуск, справка о болезни, иные) — по
+ * documents.medical.read; проверку документа выполняет сотрудник с medical.manage.
+ * Содержимое, комментарии и названия медицинских документов в аудит не пишутся.
  */
 @Injectable()
 export class ChildDocumentsService {
@@ -47,10 +69,11 @@ export class ChildDocumentsService {
     private readonly prisma: PrismaService,
     private readonly policy: ChildrenAccessPolicy,
     private readonly storage: StorageService,
+    private readonly images: ImageProcessingService,
     private readonly audit: AuditService,
   ) {}
 
-  private canReadType(ctx: AccessContext, scope: ChildScopeInfo, type: ChildDocumentType): boolean {
+  canReadType(ctx: AccessContext, scope: ChildScopeInfo, type: ChildDocumentType): boolean {
     return this.policy.canAccessChild(
       ctx,
       isMedicalType(type) ? PERMISSIONS.DOCUMENTS_MEDICAL_READ : PERMISSIONS.DOCUMENTS_READ,
@@ -82,21 +105,8 @@ export class ChildDocumentsService {
     };
   }
 
-  private toView(
-    row: {
-      id: string;
-      documentType: ChildDocumentType;
-      title: string | null;
-      issuedAt: Date | null;
-      expiresAt: Date | null;
-      status: 'ACTIVE' | 'ARCHIVED';
-      createdAt: Date;
-      file: { originalName: string; contentType: string; sizeBytes: number };
-      uploadedBy: { id: string; fullName: string } | null;
-    },
-    today: string,
-  ): ChildDocumentView {
-    const expiresAt = row.expiresAt ? dateOnly(row.expiresAt) : null;
+  private toView(row: DocumentRow, today: string): ChildDocumentView {
+    const expiresAt = d(row.expiresAt);
     return {
       id: row.id,
       documentType: row.documentType,
@@ -105,8 +115,16 @@ export class ChildDocumentsService {
       fileName: row.file.originalName,
       contentType: row.file.contentType,
       sizeBytes: row.file.sizeBytes,
-      issuedAt: row.issuedAt ? dateOnly(row.issuedAt) : null,
+      issuedAt: d(row.issuedAt),
       expiresAt,
+      validFrom: d(row.validFrom),
+      exemptionFrom: d(row.exemptionFrom),
+      exemptionTo: d(row.exemptionTo),
+      verificationStatus: row.verificationStatus,
+      verifiedAt: row.verifiedAt?.toISOString() ?? null,
+      verifiedBy: row.verifiedBy,
+      verificationComment: row.verificationComment,
+      comment: row.comment,
       status: row.status,
       isExpired: expiresAt !== null && expiresAt < today,
       uploadedBy: row.uploadedBy,
@@ -114,24 +132,48 @@ export class ChildDocumentsService {
     };
   }
 
-  private validateDates(issuedAt?: string | null, expiresAt?: string | null) {
-    for (const [field, value] of [
-      ['issuedAt', issuedAt],
-      ['expiresAt', expiresAt],
-    ] as const) {
+  private validateDates(
+    type: ChildDocumentType,
+    dates: {
+      issuedAt?: string | null;
+      expiresAt?: string | null;
+      validFrom?: string | null;
+      exemptionFrom?: string | null;
+      exemptionTo?: string | null;
+    },
+  ) {
+    for (const [field, value] of Object.entries(dates)) {
       if (value && !isRealDate(value))
         throw AppException.validation([{ field, messages: ['Некорректная дата'] }]);
     }
-    if (issuedAt && issuedAt > todayIso()) {
+    const { issuedAt, expiresAt, validFrom, exemptionFrom, exemptionTo } = dates;
+    if (issuedAt && issuedAt > todayIso())
       throw AppException.validation([
         { field: 'issuedAt', messages: ['Дата выдачи не может быть в будущем'] },
       ]);
-    }
-    if (issuedAt && expiresAt && expiresAt < issuedAt) {
+    if (issuedAt && expiresAt && expiresAt < issuedAt)
       throw AppException.validation([
         { field: 'expiresAt', messages: ['Срок действия раньше даты выдачи'] },
       ]);
-    }
+    if (validFrom && expiresAt && expiresAt < validFrom)
+      throw AppException.validation([
+        { field: 'expiresAt', messages: ['Срок действия раньше даты начала'] },
+      ]);
+    if ((exemptionFrom || exemptionTo) && !EXEMPTION_TYPES.includes(type))
+      throw AppException.validation([
+        {
+          field: 'exemptionFrom',
+          messages: ['Период освобождения указывается в медицинской справке'],
+        },
+      ]);
+    if ((exemptionFrom && !exemptionTo) || (!exemptionFrom && exemptionTo))
+      throw AppException.validation([
+        { field: 'exemptionTo', messages: ['Укажите начало и окончание периода освобождения'] },
+      ]);
+    if (exemptionFrom && exemptionTo && exemptionTo < exemptionFrom)
+      throw AppException.validation([
+        { field: 'exemptionTo', messages: ['Окончание освобождения раньше начала'] },
+      ]);
   }
 
   async upload(
@@ -143,30 +185,41 @@ export class ChildDocumentsService {
     client: ClientInfo,
   ): Promise<ChildDocumentView> {
     const scope = await this.policy.assertChild(ctx, childId, PERMISSIONS.DOCUMENTS_UPLOAD);
-    if (isMedicalType(dto.documentType) && !this.canReadType(ctx, scope, dto.documentType)) {
+    const medical = isMedicalType(dto.documentType);
+    if (medical && !this.canReadType(ctx, scope, dto.documentType)) {
       throw AppException.forbidden(
         'Загрузка медицинских документов требует права documents.medical.read',
       );
     }
-    this.validateDates(dto.issuedAt, dto.expiresAt);
-    const mime = assertUpload(file);
-    const upload = file as UploadedFileLike;
+    this.validateDates(dto.documentType, {
+      issuedAt: dto.issuedAt,
+      expiresAt: dto.expiresAt,
+      validFrom: dto.validFrom,
+      exemptionFrom: dto.exemptionFrom,
+      exemptionTo: dto.exemptionTo,
+    });
+    const detected = assertUpload(file);
+    const original = file as UploadedFileLike;
+    // ТЗ, раздел 3: фото и сканы обрабатываются на сервере; PDF сохраняется без перекодирования.
+    const processed = await this.images.process(original.buffer, detected, 'document');
+    const mime = processed.mime;
+    const buffer = processed.buffer;
 
     const key = this.storage.buildObjectKey({
       organizationId: scope.organizationId,
       category: 'child-documents',
     });
-    await this.storage.putObject(key, upload.buffer, mime);
+    await this.storage.putObject(key, buffer, mime);
     try {
       const documentId = await this.prisma.$transaction(async (tx) => {
         const stored = await tx.storedFile.create({
           data: {
             organizationId: scope.organizationId,
             storageKey: key,
-            originalName: sanitizeFileName(upload.originalname, `document-${randomUUID()}`),
+            originalName: sanitizeFileName(original.originalname, `document-${randomUUID()}`),
             contentType: mime,
-            sizeBytes: upload.size,
-            checksumSha256: createHash('sha256').update(upload.buffer).digest('hex'),
+            sizeBytes: buffer.length,
+            checksumSha256: createHash('sha256').update(buffer).digest('hex'),
             category: 'child-document',
             uploadedById: user.id,
           },
@@ -179,10 +232,15 @@ export class ChildDocumentsService {
             title: dto.title?.trim() || null,
             issuedAt: dto.issuedAt ? parseDateOnly(dto.issuedAt) : null,
             expiresAt: dto.expiresAt ? parseDateOnly(dto.expiresAt) : null,
+            validFrom: dto.validFrom ? parseDateOnly(dto.validFrom) : null,
+            exemptionFrom: dto.exemptionFrom ? parseDateOnly(dto.exemptionFrom) : null,
+            exemptionTo: dto.exemptionTo ? parseDateOnly(dto.exemptionTo) : null,
+            comment: dto.comment?.trim() || null,
+            // Медицинский документ ожидает проверки уполномоченным сотрудником (ТЗ 2.1.28).
+            verificationStatus: medical ? 'PENDING' : null,
             uploadedById: user.id,
           },
         });
-        // Название файла и содержимое в аудит не пишутся (могут содержать ПДн/диагноз).
         await this.audit.record(
           {
             actorUserId: user.id,
@@ -196,7 +254,11 @@ export class ChildDocumentsService {
               documentType: dto.documentType,
               issuedAt: dto.issuedAt ?? null,
               expiresAt: dto.expiresAt ?? null,
-              sizeBytes: upload.size,
+              validFrom: dto.validFrom ?? null,
+              exemption: dto.exemptionFrom ? `${dto.exemptionFrom}…${dto.exemptionTo}` : null,
+              sizeBytes: buffer.length,
+              originalBytes: processed.originalBytes,
+              imageProcessed: processed.processed,
             },
             client,
           },
@@ -204,18 +266,22 @@ export class ChildDocumentsService {
         );
         return document.id;
       });
-      const row = await this.prisma.childDocument.findUniqueOrThrow({
-        where: { id: documentId },
-        select: DOCUMENT_SELECT,
-      });
-      return this.toView(row, todayIso());
+      return this.toView(await this.load(documentId), todayIso());
     } catch (error) {
       await this.storage.deleteObject(key).catch(() => undefined);
       throw error;
     }
   }
 
-  private async findDocument(
+  private load(documentId: string) {
+    return this.prisma.childDocument.findUniqueOrThrow({
+      where: { id: documentId },
+      select: DOCUMENT_SELECT,
+    });
+  }
+
+  /** Документ ребёнка с проверкой права на его вид (медицинский / общий). */
+  async findDocument(
     ctx: AccessContext,
     childId: string,
     documentId: string,
@@ -246,32 +312,46 @@ export class ChildDocumentsService {
   ): Promise<ChildDocumentView> {
     const scope = await this.policy.assertChild(ctx, childId, PERMISSIONS.DOCUMENTS_UPLOAD);
     const current = await this.findDocument(ctx, childId, documentId, scope);
-    const issuedAt =
-      dto.issuedAt === undefined
-        ? current.issuedAt
-          ? dateOnly(current.issuedAt)
-          : null
-        : dto.issuedAt;
-    const expiresAt =
-      dto.expiresAt === undefined
-        ? current.expiresAt
-          ? dateOnly(current.expiresAt)
-          : null
-        : dto.expiresAt;
-    this.validateDates(issuedAt, expiresAt);
+    const pick = (key: 'issuedAt' | 'expiresAt' | 'validFrom' | 'exemptionFrom' | 'exemptionTo') =>
+      dto[key] === undefined ? d(current[key]) : dto[key];
+    const next = {
+      issuedAt: pick('issuedAt'),
+      expiresAt: pick('expiresAt'),
+      validFrom: pick('validFrom'),
+      exemptionFrom: pick('exemptionFrom'),
+      exemptionTo: pick('exemptionTo'),
+    };
+    this.validateDates(current.documentType, next);
+    const before = {
+      issuedAt: d(current.issuedAt),
+      expiresAt: d(current.expiresAt),
+      validFrom: d(current.validFrom),
+      exemptionFrom: d(current.exemptionFrom),
+      exemptionTo: d(current.exemptionTo),
+      status: current.status,
+    };
+    const after = { ...next, status: dto.status ?? current.status };
+    const datesChanged =
+      before.expiresAt !== after.expiresAt ||
+      before.validFrom !== after.validFrom ||
+      before.issuedAt !== after.issuedAt;
 
     await this.prisma.$transaction(async (tx) => {
       await tx.childDocument.update({
         where: { id: documentId },
         data: {
           ...(dto.title !== undefined ? { title: dto.title?.trim() || null } : {}),
-          ...(dto.issuedAt !== undefined
-            ? { issuedAt: dto.issuedAt ? parseDateOnly(dto.issuedAt) : null }
-            : {}),
-          ...(dto.expiresAt !== undefined
-            ? { expiresAt: dto.expiresAt ? parseDateOnly(dto.expiresAt) : null }
-            : {}),
+          ...(dto.comment !== undefined ? { comment: dto.comment?.trim() || null } : {}),
+          issuedAt: next.issuedAt ? parseDateOnly(next.issuedAt) : null,
+          expiresAt: next.expiresAt ? parseDateOnly(next.expiresAt) : null,
+          validFrom: next.validFrom ? parseDateOnly(next.validFrom) : null,
+          exemptionFrom: next.exemptionFrom ? parseDateOnly(next.exemptionFrom) : null,
+          exemptionTo: next.exemptionTo ? parseDateOnly(next.exemptionTo) : null,
           ...(dto.status ? { status: dto.status } : {}),
+          // Изменение сроков медицинского документа требует повторной проверки.
+          ...(datesChanged && isMedicalType(current.documentType)
+            ? { verificationStatus: 'PENDING', verifiedAt: null, verifiedById: null }
+            : {}),
         },
       });
       await this.audit.record(
@@ -282,23 +362,96 @@ export class ChildDocumentsService {
           entityId: childId,
           organizationId: scope.organizationId,
           branchId: scope.branchIds[0] ?? null,
-          before: {
+          data: {
             documentId,
-            issuedAt: current.issuedAt ? dateOnly(current.issuedAt) : null,
-            expiresAt: current.expiresAt ? dateOnly(current.expiresAt) : null,
-            status: current.status,
+            documentType: current.documentType,
+            before,
+            after,
+            reverification: datesChanged && isMedicalType(current.documentType),
           },
-          after: { documentId, issuedAt, expiresAt, status: dto.status ?? current.status },
           client,
         },
         tx,
       );
     });
-    const row = await this.prisma.childDocument.findUniqueOrThrow({
-      where: { id: documentId },
-      select: DOCUMENT_SELECT,
+    return this.toView(await this.load(documentId), todayIso());
+  }
+
+  /** Отметка проверки медицинского документа уполномоченным сотрудником (ТЗ 2.1.28). */
+  async verify(
+    ctx: AccessContext,
+    user: RequestUser,
+    childId: string,
+    documentId: string,
+    dto: VerifyDocumentDto,
+    client: ClientInfo,
+  ): Promise<ChildDocumentView> {
+    const scope = await this.policy.assertChild(ctx, childId, PERMISSIONS.MEDICAL_MANAGE);
+    const current = await this.findDocument(ctx, childId, documentId, scope);
+    if (!isMedicalType(current.documentType))
+      throw AppException.badRequest('Проверка выполняется для медицинских документов');
+    if (dto.status === 'REJECTED' && !dto.comment?.trim())
+      throw AppException.validation([
+        { field: 'comment', messages: ['Укажите причину отклонения'] },
+      ]);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.childDocument.update({
+        where: { id: documentId },
+        data: {
+          verificationStatus: dto.status,
+          verifiedAt: new Date(),
+          verifiedById: user.id,
+          verificationComment: dto.comment?.trim() || null,
+        },
+      });
+      await this.audit.record(
+        {
+          actorUserId: user.id,
+          action: 'child.document_verified',
+          entityType: 'Child',
+          entityId: childId,
+          organizationId: scope.organizationId,
+          branchId: scope.branchIds[0] ?? null,
+          data: {
+            documentId,
+            documentType: current.documentType,
+            verification: { from: current.verificationStatus, to: dto.status },
+          },
+          client,
+        },
+        tx,
+      );
     });
-    return this.toView(row, todayIso());
+    return this.toView(await this.load(documentId), todayIso());
+  }
+
+  /** История конкретного документа — события общего журнала аудита ребёнка. */
+  async history(ctx: AccessContext, childId: string, documentId: string): Promise<HistoryEntry[]> {
+    const scope = await this.policy.assertChild(ctx, childId);
+    await this.findDocument(ctx, childId, documentId, scope);
+    const rows = await this.prisma.auditLog.findMany({
+      where: {
+        entityType: 'Child',
+        entityId: childId,
+        action: { startsWith: 'child.document_' },
+        diff: { path: ['documentId'], equals: documentId },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        action: true,
+        diff: true,
+        createdAt: true,
+        actor: { select: { id: true, fullName: true } },
+      },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      action: r.action,
+      actor: r.actor,
+      changes: r.diff,
+      createdAt: r.createdAt.toISOString(),
+    }));
   }
 
   async download(

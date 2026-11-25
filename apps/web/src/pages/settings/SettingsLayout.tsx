@@ -15,6 +15,7 @@ const TABS: {
   { key: 'security', path: '/settings/security' },
   { key: 'roles', path: '/settings/roles', permission: PERMISSIONS.ACCESS_READ },
   { key: 'audit', path: '/settings/audit', permission: PERMISSIONS.AUDIT_READ },
+  { key: 'templates', path: '/settings/templates', permission: PERMISSIONS.TEMPLATES_MANAGE },
 ];
 
 export function SettingsLayout() {

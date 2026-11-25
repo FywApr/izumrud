@@ -15,6 +15,7 @@ import { ChildEditDialog, ChildGeneralTab } from './detail/ChildGeneralTab';
 import { ChildAttendanceTab, ChildExtraTab, ChildFinanceTab } from './detail/ChildIntegrationTabs';
 import { ChildParentsTab } from './detail/ChildParentsTab';
 import { ChildServicesTab } from './detail/ChildServicesTab';
+import { ChildTasksTab } from './detail/ChildTasksTab';
 import { ChildSidePanel } from './detail/ChildSidePanel';
 import { ChildActions, ChildSummary } from './detail/ChildSummary';
 
@@ -26,6 +27,7 @@ const TABS = [
   'attendance',
   'parents',
   'documents',
+  'tasks',
   'comments',
   'history',
   'extra',
@@ -125,6 +127,9 @@ export function ChildDetailPage() {
             </TabsContent>
             <TabsContent value="documents">
               <ChildDocumentsTab child={data} />
+            </TabsContent>
+            <TabsContent value="tasks">
+              <ChildTasksTab child={data} />
             </TabsContent>
             <TabsContent value="comments">
               <ChildCommentsTab child={data} />

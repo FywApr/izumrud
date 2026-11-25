@@ -3,11 +3,13 @@
  * и подключите его в shared/i18n/index.ts — компоненты читают тексты только через useMessages().
  */
 import { ruChildren } from './ru.children';
+import { ruCare } from './ru.care';
 import { ruEnrollments } from './ru.enrollments';
 
 export const ru = {
   cp: ruChildren,
   en: ruEnrollments,
+  care: ruCare,
   app: {
     name: 'IZUMRUD',
     tagline: 'Сеть школ гимнастики',
@@ -100,6 +102,7 @@ export const ru = {
     security: 'Безопасность',
     roles: 'Роли и разрешения',
     audit: 'Журнал аудита',
+    templates: 'Шаблоны документов',
     email: 'Email',
     status: 'Статус',
     permissions: 'Разрешения',

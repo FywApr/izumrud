@@ -66,6 +66,7 @@ export const PARENT_RELATION_LABELS: Record<ParentRelationType, string> = {
 // ---------------------------------------------------------------------------
 export const CHILD_DOCUMENT_TYPES = [
   'MEDICAL_CERTIFICATE',
+  'SICK_NOTE',
   'MEDICAL_OTHER',
   'BIRTH_CERTIFICATE',
   'IDENTITY_DOCUMENT',
@@ -76,7 +77,8 @@ export const CHILD_DOCUMENT_TYPES = [
 export type ChildDocumentType = (typeof CHILD_DOCUMENT_TYPES)[number];
 
 export const CHILD_DOCUMENT_TYPE_LABELS: Record<ChildDocumentType, string> = {
-  MEDICAL_CERTIFICATE: 'Медицинская справка (допуск)',
+  MEDICAL_CERTIFICATE: 'Медицинский допуск к занятиям',
+  SICK_NOTE: 'Справка о болезни (для перерасчёта)',
   MEDICAL_OTHER: 'Иной медицинский документ',
   BIRTH_CERTIFICATE: 'Свидетельство о рождении',
   IDENTITY_DOCUMENT: 'Удостоверение личности',
@@ -88,19 +90,49 @@ export const CHILD_DOCUMENT_TYPE_LABELS: Record<ChildDocumentType, string> = {
 /** Медицинские документы требуют разрешения documents.medical.read (ТЗ 2.1.11). */
 export const MEDICAL_DOCUMENT_TYPES: readonly ChildDocumentType[] = [
   'MEDICAL_CERTIFICATE',
+  'SICK_NOTE',
   'MEDICAL_OTHER',
 ];
+
+/**
+ * Назначение медицинского документа (ТЗ 2.1.28): допуск и справка о болезни для перерасчёта —
+ * разные документы.
+ */
+export const MEDICAL_PURPOSE_LABELS: Record<
+  'MEDICAL_CERTIFICATE' | 'SICK_NOTE' | 'MEDICAL_OTHER',
+  string
+> = {
+  MEDICAL_CERTIFICATE: 'Допуск к занятиям',
+  SICK_NOTE: 'Справка о болезни для перерасчёта',
+  MEDICAL_OTHER: 'Другой медицинский документ',
+};
+
+export const DOCUMENT_VERIFICATION_STATUSES = ['PENDING', 'VERIFIED', 'REJECTED'] as const;
+export type DocumentVerificationStatus = (typeof DOCUMENT_VERIFICATION_STATUSES)[number];
+export const DOCUMENT_VERIFICATION_LABELS: Record<DocumentVerificationStatus, string> = {
+  PENDING: 'Ожидает проверки',
+  VERIFIED: 'Проверен',
+  REJECTED: 'Отклонён',
+};
 
 export const DOCUMENT_STATUSES = ['ACTIVE', 'ARCHIVED'] as const;
 export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number];
 
+/**
+ * Форматы загрузки. ТЗ, раздел 3: JPEG, PNG, PDF; WEBP сохранён для совместимости с ранее
+ * принятыми фотографиями. Тип определяется по содержимому файла.
+ */
 export const ALLOWED_UPLOAD_MIME_TYPES = [
   'application/pdf',
   'image/jpeg',
   'image/png',
   'image/webp',
 ] as const;
-export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+/** ТЗ, раздел 3: лимит 20 МБ на файл. */
+export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+/** ТЗ, раздел 3: фото уменьшаются до 2000 px по длинной стороне, целевой размер — до 2 МБ. */
+export const IMAGE_MAX_SIDE_PX = 2000;
+export const IMAGE_TARGET_BYTES = 2 * 1024 * 1024;
 
 // ---------------------------------------------------------------------------
 // Согласия (ТЗ 2.1.6)
@@ -176,12 +208,31 @@ export interface BranchRef {
   name: string;
 }
 
-export type MedicalStatus = 'VALID' | 'EXPIRED' | 'MISSING';
+/**
+ * Статус медицинского допуска (ТЗ 2.1.28): «Допущен», «Истекает», «Нет действующего допуска»,
+ * «Временно отстранён». Это предупреждение: посещение и начисления не блокируются
+ * (пометка заказчика к ТЗ 2.1.28).
+ */
+export const MEDICAL_STATUSES = ['CLEARED', 'EXPIRING', 'NONE', 'SUSPENDED'] as const;
+export type MedicalStatus = (typeof MEDICAL_STATUSES)[number];
+export const MEDICAL_STATUS_LABELS: Record<MedicalStatus, string> = {
+  CLEARED: 'Допущен',
+  EXPIRING: 'Истекает',
+  NONE: 'Нет действующего допуска',
+  SUSPENDED: 'Временно отстранён',
+};
+/** «Истекает» — за сколько календарных дней до окончания (совпадает с первым уведомлением). */
+export const MEDICAL_EXPIRING_DAYS = 14;
+/** Уведомления за 14 и за 3 календарных дня до окончания (ТЗ 2.1.28). */
+export const MEDICAL_REMINDER_DAYS = [14, 3] as const;
 
 export interface ChildMedicalSummary {
-  /** Вычисляется из загруженных медицинских справок (без доступа к содержимому файлов). */
+  /** Вычисляется из документов допуска и отстранений (без доступа к содержимому файлов). */
   status: MedicalStatus;
+  /** Окончание действующего допуска; null — бессрочный или допуска нет. */
   validUntil: string | null;
+  /** Отстранение: до какой даты (null — до отмены). Причина видна только с правом medical.manage. */
+  suspendedUntil?: string | null;
 }
 
 export interface ParentContacts {
@@ -230,6 +281,13 @@ export interface ChildAbilities {
   readMedicalDocuments: boolean;
   uploadDocuments: boolean;
   readParentContacts: boolean;
+  /** Проверка медицинских документов и отстранение (medical.manage). */
+  manageMedical: boolean;
+  readTasks: boolean;
+  createTasks: boolean;
+  generateDocuments: boolean;
+  assignResponsible: boolean;
+  manageClientWork: boolean;
 }
 
 export interface ChildDetail extends Omit<ChildListItem, 'integrations' | 'primaryParent'> {
@@ -325,6 +383,15 @@ export interface ChildDocumentView {
   sizeBytes: number;
   issuedAt: string | null;
   expiresAt: string | null;
+  validFrom: string | null;
+  exemptionFrom: string | null;
+  exemptionTo: string | null;
+  /** Только для медицинских документов. */
+  verificationStatus: DocumentVerificationStatus | null;
+  verifiedAt: string | null;
+  verifiedBy: { id: string; fullName: string } | null;
+  verificationComment: string | null;
+  comment: string | null;
   status: DocumentStatus;
   isExpired: boolean;
   uploadedBy: { id: string; fullName: string } | null;

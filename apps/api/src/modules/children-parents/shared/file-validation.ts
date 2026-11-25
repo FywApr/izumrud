@@ -55,7 +55,7 @@ export function assertUpload(
   if (file.size > MAX_UPLOAD_BYTES) {
     throw new AppException(
       'PAYLOAD_TOO_LARGE',
-      'Файл превышает допустимый размер 10 МБ',
+      `Файл превышает допустимый размер ${MAX_UPLOAD_BYTES / 1024 / 1024} МБ`,
       HttpStatus.PAYLOAD_TOO_LARGE,
     );
   }

@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -34,7 +36,12 @@ import { RequirePermissions } from '../../access-control/require-permissions.dec
 import type { UploadedFileLike } from '../shared/file-validation.js';
 import { ChildDocumentDto, ChildDocumentsDto } from '../shared/swagger.dto.js';
 import { ChildDocumentsService } from './child-documents.service.js';
-import { UpdateDocumentDto, UploadDocumentDto, UploadDocumentFormDto } from './dto/document.dto.js';
+import {
+  UpdateDocumentDto,
+  UploadDocumentDto,
+  UploadDocumentFormDto,
+  VerifyDocumentDto,
+} from './dto/document.dto.js';
 
 @ApiTags('children')
 @ApiBearerAuth()
@@ -59,7 +66,8 @@ export class ChildDocumentsController {
   @ApiConsumes('multipart/form-data')
   @ApiBody({ type: UploadDocumentFormDto })
   @ApiOperation({
-    summary: 'Загрузить документ (PDF/JPEG/PNG/WEBP, до 10 МБ; тип определяется по содержимому)',
+    summary:
+      'Загрузить документ (PDF/JPEG/PNG, до 20 МБ; тип по содержимому; фото обрабатываются, PDF — нет)',
   })
   @ApiCreatedResponse({ type: ChildDocumentDto })
   async upload(
@@ -93,6 +101,40 @@ export class ChildDocumentsController {
       dto,
       client,
     );
+  }
+
+  @Post(':documentId/verification')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(PERMISSIONS.CHILDREN_READ, PERMISSIONS.MEDICAL_MANAGE)
+  @ApiOperation({ summary: 'Отметка проверки медицинского документа (ТЗ 2.1.28)' })
+  @ApiOkResponse({ type: ChildDocumentDto })
+  async verify(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('documentId', ParseUUIDPipe) documentId: string,
+    @Body() dto: VerifyDocumentDto,
+    @CurrentUser() user: RequestUser,
+    @Client() client: ClientInfo,
+  ) {
+    return this.documents.verify(
+      await this.access.getContext(req),
+      user,
+      id,
+      documentId,
+      dto,
+      client,
+    );
+  }
+
+  @Get(':documentId/history')
+  @RequirePermissions(PERMISSIONS.CHILDREN_READ)
+  @ApiOperation({ summary: 'История документа (события журнала аудита)' })
+  async history(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('documentId', ParseUUIDPipe) documentId: string,
+  ) {
+    return this.documents.history(await this.access.getContext(req), id, documentId);
   }
 
   @Get(':documentId/content')

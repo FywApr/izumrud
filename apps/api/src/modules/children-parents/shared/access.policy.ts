@@ -170,6 +170,12 @@ export class ChildrenAccessPolicy {
       readMedicalDocuments: can(PERMISSIONS.DOCUMENTS_MEDICAL_READ),
       uploadDocuments: can(PERMISSIONS.DOCUMENTS_UPLOAD),
       readParentContacts: can(PERMISSIONS.PARENTS_CONTACTS_READ),
+      manageMedical: can(PERMISSIONS.MEDICAL_MANAGE),
+      readTasks: can(PERMISSIONS.TASKS_READ),
+      createTasks: can(PERMISSIONS.TASKS_CREATE),
+      generateDocuments: can(PERMISSIONS.DOCUMENTS_GENERATE),
+      assignResponsible: can(PERMISSIONS.CHILDREN_RESPONSIBLE_ASSIGN),
+      manageClientWork: can(PERMISSIONS.CLIENT_WORK_MANAGE),
     };
   }
 }

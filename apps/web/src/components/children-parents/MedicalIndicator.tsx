@@ -4,12 +4,16 @@ import { useMessages } from '@/shared/i18n';
 import { formatDate } from '@/shared/lib/format';
 
 const DOT: Record<ChildMedicalSummary['status'], string> = {
-  VALID: 'bg-emerald-500',
-  EXPIRED: 'bg-rose-500',
-  MISSING: 'bg-slate-300',
+  CLEARED: 'bg-emerald-500',
+  EXPIRING: 'bg-amber-500',
+  NONE: 'bg-slate-300',
+  SUSPENDED: 'bg-rose-500',
 };
 
-/** Медстатус в стиле макета ТЗ: цветная точка + «Действительна до …» / «Просрочена с …» / «Нет справки». */
+/**
+ * Медицинский допуск (ТЗ 2.1.28): точка + «Допущен до …» / «Истекает …» / «Нет допуска» /
+ * «Отстранён». Только предупреждение — ничего не блокирует.
+ */
 export function MedicalIndicator({
   medical,
   className,
@@ -19,27 +23,31 @@ export function MedicalIndicator({
 }) {
   const m = useMessages().cp.medical;
   const date = medical.validUntil ? formatDate(medical.validUntil, { timeZone: 'UTC' }) : null;
-  const primary =
-    medical.status === 'VALID'
-      ? m.validShort
-      : medical.status === 'EXPIRED'
-        ? m.expiredShort
-        : m.MISSING;
+  const primary = m.short[medical.status];
+  const suspendedUntil = medical.suspendedUntil
+    ? formatDate(medical.suspendedUntil, { timeZone: 'UTC' })
+    : null;
   const secondary =
-    medical.status === 'VALID'
-      ? date
-        ? `${m.until} ${date}`
-        : m.indefinite
-      : medical.status === 'EXPIRED' && date
-        ? `${m.since} ${date}`
-        : null;
+    medical.status === 'SUSPENDED'
+      ? suspendedUntil
+        ? `${m.until} ${suspendedUntil}`
+        : null
+      : medical.status === 'NONE'
+        ? null
+        : date
+          ? `${m.until} ${date}`
+          : m.indefinite;
   return (
     <span className={cn('inline-flex items-center gap-2', className)}>
       <span aria-hidden className={cn('size-2.5 shrink-0 rounded-full', DOT[medical.status])} />
       <span
         className={cn(
           'text-xs leading-tight',
-          medical.status === 'EXPIRED' ? 'text-rose-600' : 'text-foreground/80',
+          medical.status === 'SUSPENDED'
+            ? 'text-rose-600'
+            : medical.status === 'EXPIRING'
+              ? 'text-amber-700'
+              : 'text-foreground/80',
         )}
       >
         {primary}

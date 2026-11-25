@@ -6,6 +6,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { useMessages } from '@/shared/i18n';
 import { initials } from '@/shared/lib/format';
+import { ClientWorkCard } from './ClientWorkCard';
 
 export function PanelCard({
   icon: Icon,
@@ -20,7 +21,7 @@ export function PanelCard({
 }) {
   return (
     <section className="surface p-4 sm:p-5" aria-label={title}>
-      <header className="mb-3 flex items-center justify-between gap-2">
+      <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-2.5 text-base font-semibold">
           <span className="flex size-9 items-center justify-center rounded-xl bg-accent text-primary">
             <Icon className="size-4.5" aria-hidden />
@@ -123,6 +124,7 @@ export function ChildSidePanel({
           )}
         </PanelCard>
       ) : null}
+      <ClientWorkCard child={child} />
       <PanelCard icon={ReceiptText} title={m.cp.detail.lastPayments}>
         <p className="text-sm text-muted-foreground">{m.cp.notConnected.paymentsText}</p>
       </PanelCard>

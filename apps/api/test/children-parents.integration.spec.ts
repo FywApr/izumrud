@@ -539,8 +539,11 @@ describe('Модуль «Дети и родители» (integration)', () => {
       .expect(200);
 
     // Медицинский статус в реестре вычисляется из справок (без доступа к содержимому)
+    // ТЗ 2.1.28: «Допущен»; прежнее значение фильтра VALID из сохранённых ссылок поддерживается.
     const list = await as('a1').get('/api/v1/children?medical=VALID').expect(200);
-    expect(list.body.items[0].medical).toEqual({ status: 'VALID', validUntil: '2099-01-01' });
+    expect(list.body.items[0].medical).toEqual({ status: 'CLEARED', validUntil: '2099-01-01' });
+    const cleared = await as('a1').get('/api/v1/children?medical=CLEARED').expect(200);
+    expect(cleared.body.meta.total).toBe(list.body.meta.total);
     const missing = await as('a1').get('/api/v1/children?medical=MISSING').expect(200);
     expect(missing.body.meta.total).toBe(0);
   });

@@ -72,20 +72,23 @@ model Branch {
   timeZone       String       @default("Asia/Almaty") @map("time_zone") @db.VarChar(64)
   /// Город филиала — область цен «город» (ТЗ 2.2.1). Заполняется модулем «Филиалы» (сейчас — seed).
   city           String?      @db.VarChar(120)
+  address        String?      @db.VarChar(500)
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization  Organization               @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  assignments   AccessAssignment[]
-  childBranches ChildBranch[]
-  homeParents   Parent[]
-  coaches       CoachBranch[]
-  halls         Hall[]
-  groups        Group[]
-  tariffs       TariffBranch[]
-  priceVersions TariffPriceVersionBranch[]
-  services      ChildService[]
-  conditions    ChildServiceCondition[]    @relation("ConditionBranch")
+  organization      Organization               @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  assignments       AccessAssignment[]
+  childBranches     ChildBranch[]
+  homeParents       Parent[]
+  coaches           CoachBranch[]
+  halls             Hall[]
+  groups            Group[]
+  tariffs           TariffBranch[]
+  priceVersions     TariffPriceVersionBranch[]
+  services          ChildService[]
+  conditions        ChildServiceCondition[]    @relation("ConditionBranch")
+  tasks             Task[]
+  responsibleAdmins ChildResponsibleAdmin[]
 
   // Нужен для составного FK из access_assignments: филиал обязан принадлежать указанной организации.
   @@unique([id, organizationId])
@@ -133,6 +136,21 @@ model User {
   transfersCreated      ServiceTransfer[]           @relation("TransferCreatedBy")
   changeRequestsCreated ServiceChangeRequest[]      @relation("ChangeRequestCreatedBy")
   changeRequestEvents   ServiceChangeRequestEvent[] @relation("ChangeRequestEventActor")
+  documentsVerified     ChildDocument[]             @relation("DocumentVerifiedBy")
+  suspensionsCreated    ChildMedicalSuspension[]    @relation("SuspensionCreatedBy")
+  suspensionsLifted     ChildMedicalSuspension[]    @relation("SuspensionLiftedBy")
+  notifications         Notification[]
+  tasksAuthored         Task[]                      @relation("TaskAuthor")
+  tasksAssigned         Task[]                      @relation("TaskAssignee")
+  taskEvents            TaskEvent[]
+  taskAttachments       TaskAttachment[]
+  templatesCreated      DocumentTemplate[]
+  templateVersions      DocumentTemplateVersion[]
+  documentsGenerated    GeneratedDocument[]
+  responsibleFor        ChildResponsibleAdmin[]     @relation("ResponsibleAdmin")
+  responsibleAssigned   ChildResponsibleAdmin[]     @relation("ResponsibleAssignedBy")
+  workStatusesSet       ChildWorkStatus[]
+  contactsMade          ChildContact[]              @relation("ContactAdmin")
 
   @@map("users")
 }
@@ -283,7 +301,10 @@ enum ParentRelationType {
 }
 
 enum ChildDocumentType {
+  /// Документ медицинского допуска к занятиям (ТЗ 2.1.28).
   MEDICAL_CERTIFICATE
+  /// Справка о болезни — основание для перерасчёта (ТЗ 2.1.28, 2.1.29).
+  SICK_NOTE
   MEDICAL_OTHER
   BIRTH_CERTIFICATE
   IDENTITY_DOCUMENT
@@ -299,6 +320,15 @@ enum DocumentStatus {
   ARCHIVED
 
   @@map("document_status")
+}
+
+/// Проверка медицинского документа уполномоченным сотрудником (ТЗ 2.1.28).
+enum DocumentVerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+
+  @@map("document_verification_status")
 }
 
 enum ConsentType {
@@ -347,11 +377,14 @@ model StoredFile {
   uploadedById   String?  @map("uploaded_by_id") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  uploadedBy      User?           @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
-  childPhotos     Child[]
-  childDocument   ChildDocument?
-  consentEvidence ParentConsent[]
+  organization      Organization              @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  uploadedBy        User?                     @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  childPhotos       Child[]
+  childDocument     ChildDocument?
+  consentEvidence   ParentConsent[]
+  taskAttachment    TaskAttachment?
+  templateStamps    DocumentTemplateVersion[] @relation("TemplateStamp")
+  generatedDocument GeneratedDocument?        @relation("GeneratedDocumentFile")
 
   @@index([organizationId])
   @@map("files")
@@ -384,17 +417,23 @@ model Child {
   updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
   archivedAt     DateTime?   @map("archived_at") @db.Timestamptz(3)
 
-  organization  Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  photo         StoredFile?             @relation(fields: [photoFileId], references: [id], onDelete: SetNull)
-  createdBy     User?                   @relation("ChildCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  updatedBy     User?                   @relation("ChildUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
-  branches      ChildBranch[]
-  parents       ChildParentRelation[]
-  statusHistory ChildStatusHistory[]
-  comments      ChildComment[]
-  documents     ChildDocument[]
-  services      ChildService[]
-  discountFor   ChildServiceCondition[] @relation("ConditionRelativeChild")
+  organization       Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  photo              StoredFile?              @relation(fields: [photoFileId], references: [id], onDelete: SetNull)
+  createdBy          User?                    @relation("ChildCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy          User?                    @relation("ChildUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  branches           ChildBranch[]
+  parents            ChildParentRelation[]
+  statusHistory      ChildStatusHistory[]
+  comments           ChildComment[]
+  documents          ChildDocument[]
+  services           ChildService[]
+  discountFor        ChildServiceCondition[]  @relation("ConditionRelativeChild")
+  suspensions        ChildMedicalSuspension[]
+  tasks              Task[]
+  generatedDocuments GeneratedDocument[]
+  responsibleAdmins  ChildResponsibleAdmin[]
+  workStatuses       ChildWorkStatus[]
+  contacts           ChildContact[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, iinHash])
@@ -518,23 +557,34 @@ model ChildComment {
 }
 
 model ChildDocument {
-  id           String            @id @default(uuid(7)) @db.Uuid
-  childId      String            @map("child_id") @db.Uuid
-  documentType ChildDocumentType @map("document_type")
-  fileId       String            @unique @map("file_id") @db.Uuid
-  title        String?           @db.VarChar(255)
-  issuedAt     DateTime?         @map("issued_at") @db.Date
-  expiresAt    DateTime?         @map("expires_at") @db.Date
-  status       DocumentStatus    @default(ACTIVE)
-  uploadedById String?           @map("uploaded_by_id") @db.Uuid
-  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt    DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                  String                      @id @default(uuid(7)) @db.Uuid
+  childId             String                      @map("child_id") @db.Uuid
+  documentType        ChildDocumentType           @map("document_type")
+  fileId              String                      @unique @map("file_id") @db.Uuid
+  title               String?                     @db.VarChar(255)
+  issuedAt            DateTime?                   @map("issued_at") @db.Date
+  expiresAt           DateTime?                   @map("expires_at") @db.Date
+  validFrom           DateTime?                   @map("valid_from") @db.Date
+  exemptionFrom       DateTime?                   @map("exemption_from") @db.Date
+  exemptionTo         DateTime?                   @map("exemption_to") @db.Date
+  verificationStatus  DocumentVerificationStatus? @map("verification_status")
+  verifiedAt          DateTime?                   @map("verified_at") @db.Timestamptz(3)
+  verifiedById        String?                     @map("verified_by_id") @db.Uuid
+  verificationComment String?                     @map("verification_comment")
+  comment             String?
+  status              DocumentStatus              @default(ACTIVE)
+  uploadedById        String?                     @map("uploaded_by_id") @db.Uuid
+  createdAt           DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  child      Child      @relation(fields: [childId], references: [id], onDelete: Restrict)
-  file       StoredFile @relation(fields: [fileId], references: [id], onDelete: Restrict)
-  uploadedBy User?      @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  child       Child            @relation(fields: [childId], references: [id], onDelete: Restrict)
+  file        StoredFile       @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  uploadedBy  User?            @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  verifiedBy  User?            @relation("DocumentVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+  attachments TaskAttachment[]
 
   @@index([childId, documentType])
+  @@index([documentType, status, expiresAt])
   @@map("child_documents")
 }
 
@@ -937,6 +987,7 @@ model ChildService {
   sale           ServiceSale?
   transfers      ServiceTransfer[]
   changeRequests ServiceChangeRequest[]
+  tasks          Task[]
 
   @@index([childId, status])
   @@index([branchId, status])
@@ -1103,4 +1154,434 @@ model ServiceChangeRequestEvent {
 
   @@index([requestId, createdAt])
   @@map("service_change_request_events")
+}
+
+// ===========================================================================
+// Доработка «Дети и родители»: медицинский допуск (ТЗ 2.1.28)
+// ===========================================================================
+
+/// Временное отстранение по медицинским основаниям (статус «Временно отстранён»).
+/// Не блокирует посещение и начисления (пометка заказчика к ТЗ 2.1.28) — только предупреждение.
+model ChildMedicalSuspension {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  childId     String    @map("child_id") @db.Uuid
+  startsOn    DateTime  @map("starts_on") @db.Date
+  endsOn      DateTime? @map("ends_on") @db.Date
+  reason      String
+  createdById String?   @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  liftedAt    DateTime? @map("lifted_at") @db.Timestamptz(3)
+  liftedById  String?   @map("lifted_by_id") @db.Uuid
+  liftReason  String?   @map("lift_reason")
+
+  child     Child @relation(fields: [childId], references: [id], onDelete: Restrict)
+  createdBy User? @relation("SuspensionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  liftedBy  User? @relation("SuspensionLiftedBy", fields: [liftedById], references: [id], onDelete: SetNull)
+
+  @@index([childId, startsOn])
+  @@map("child_medical_suspensions")
+}
+
+// ===========================================================================
+// Уведомления (общий механизм; каналы родителю — будущая интеграция)
+// ===========================================================================
+
+enum NotificationChannel {
+  /// Внутреннее уведомление сотруднику.
+  IN_APP
+  /// Сообщение родителю через внешний канал (портал / CRM). Пока канала нет — событие хранится.
+  PARENT_EXTERNAL
+
+  @@map("notification_channel")
+}
+
+enum NotificationDelivery {
+  DELIVERED
+  /// Канал не подключён: событие сохранено для будущей интеграции, отправка не имитируется.
+  PENDING_CHANNEL
+  SENT
+  FAILED
+
+  @@map("notification_delivery")
+}
+
+model Notification {
+  id                String               @id @default(uuid(7)) @db.Uuid
+  organizationId    String?              @map("organization_id") @db.Uuid
+  channel           NotificationChannel
+  delivery          NotificationDelivery
+  recipientUserId   String?              @map("recipient_user_id") @db.Uuid
+  recipientParentId String?              @map("recipient_parent_id") @db.Uuid
+  kind              String               @db.VarChar(64)
+  title             String               @db.VarChar(255)
+  body              String
+  entityType        String?              @map("entity_type") @db.VarChar(64)
+  entityId          String?              @map("entity_id") @db.Uuid
+  childId           String?              @map("child_id") @db.Uuid
+  link              String?              @db.VarChar(255)
+  /// Ключ идемпотентности: одинаковое уведомление одному получателю создаётся один раз.
+  dedupeKey         String               @unique @map("dedupe_key") @db.VarChar(255)
+  readAt            DateTime?            @map("read_at") @db.Timestamptz(3)
+  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  recipientUser User? @relation(fields: [recipientUserId], references: [id], onDelete: Restrict)
+
+  @@index([recipientUserId, readAt, createdAt])
+  @@index([childId, createdAt])
+  @@map("notifications")
+}
+
+// ===========================================================================
+// Задачи и запросы в отдел учёта (ТЗ 2.1.29)
+// ===========================================================================
+
+enum TaskKind {
+  GENERAL
+  ACCOUNTING_REQUEST
+  MEMO
+
+  @@map("task_kind")
+}
+
+enum AccountingRequestType {
+  SICK_RECALC
+  VACATION_RECALC
+  INDIVIDUAL_RECALC
+  PAYMENT_CHECK
+  REFUND
+  DEBT_WRITE_OFF
+  CHARGE_CORRECTION
+
+  @@map("accounting_request_type")
+}
+
+enum TaskStatus {
+  DRAFT
+  SUBMITTED
+  IN_PROGRESS
+  NEEDS_INFO
+  ON_APPROVAL
+  DONE
+  REJECTED
+  CANCELLED
+
+  @@map("task_status")
+}
+
+enum TaskAttachmentKind {
+  SUPPORTING_DOCUMENT
+  RECEIPT
+  APPLICATION
+  DECISION
+  OTHER
+
+  @@map("task_attachment_kind")
+}
+
+/// Задача между сотрудниками. Запрос в отдел учёта — задача вида ACCOUNTING_REQUEST с типом запроса.
+model Task {
+  id                    String                 @id @default(uuid(7)) @db.Uuid
+  number                String                 @unique @default(dbgenerated("('Z-'::text || lpad((nextval('task_number_seq'::regclass))::text, 6, '0'::text))")) @db.VarChar(20)
+  organizationId        String                 @map("organization_id") @db.Uuid
+  branchId              String                 @map("branch_id") @db.Uuid
+  kind                  TaskKind
+  requestType           AccountingRequestType? @map("request_type")
+  childId               String?                @map("child_id") @db.Uuid
+  serviceId             String?                @map("service_id") @db.Uuid
+  title                 String                 @db.VarChar(255)
+  basis                 String
+  description           String?
+  authorId              String?                @map("author_id") @db.Uuid
+  assigneeId            String?                @map("assignee_id") @db.Uuid
+  status                TaskStatus             @default(DRAFT)
+  dueAt                 DateTime?              @map("due_at") @db.Timestamptz(3)
+  submittedAt           DateTime?              @map("submitted_at") @db.Timestamptz(3)
+  /// Начало ожидания данных: срок приостановлен (ТЗ 2.1.29).
+  pausedAt              DateTime?              @map("paused_at") @db.Timestamptz(3)
+  closedAt              DateTime?              @map("closed_at") @db.Timestamptz(3)
+  periodFrom            DateTime?              @map("period_from") @db.Date
+  periodTo              DateTime?              @map("period_to") @db.Date
+  amount                Decimal?               @db.Decimal(14, 2)
+  /// Ссылки на объекты модуля «Финансы» (появятся вместе с модулем).
+  paymentRef            String?                @map("payment_ref") @db.VarChar(100)
+  debtRef               String?                @map("debt_ref") @db.VarChar(100)
+  /// Проведённая финансовая операция: одна задача — не более одной операции.
+  financialOperationRef String?                @unique @map("financial_operation_ref") @db.VarChar(100)
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  branch             Branch              @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  child              Child?              @relation(fields: [childId], references: [id], onDelete: Restrict)
+  service            ChildService?       @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  author             User?               @relation("TaskAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  assignee           User?               @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  events             TaskEvent[]
+  attachments        TaskAttachment[]
+  generatedDocuments GeneratedDocument[]
+  workStatuses       ChildWorkStatus[]
+
+  @@index([childId, status])
+  @@index([branchId, status])
+  @@index([assigneeId, status])
+  @@index([status, dueAt])
+  @@map("tasks")
+}
+
+/// История задачи (append-only): переходы статусов, комментарии, ответы.
+model TaskEvent {
+  id         String      @id @default(uuid(7)) @db.Uuid
+  taskId     String      @map("task_id") @db.Uuid
+  action     String      @db.VarChar(32)
+  fromStatus TaskStatus? @map("from_status")
+  toStatus   TaskStatus? @map("to_status")
+  comment    String?
+  actorId    String?     @map("actor_id") @db.Uuid
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  task  Task  @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([taskId, createdAt])
+  @@map("task_events")
+}
+
+/// Вложение задачи: новый файл, существующий документ ребёнка (без повторной загрузки) или сформированный документ.
+model TaskAttachment {
+  id                  String             @id @default(uuid(7)) @db.Uuid
+  taskId              String             @map("task_id") @db.Uuid
+  kind                TaskAttachmentKind
+  fileId              String?            @unique @map("file_id") @db.Uuid
+  childDocumentId     String?            @map("child_document_id") @db.Uuid
+  generatedDocumentId String?            @map("generated_document_id") @db.Uuid
+  addedById           String?            @map("added_by_id") @db.Uuid
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  task              Task               @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  file              StoredFile?        @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  childDocument     ChildDocument?     @relation(fields: [childDocumentId], references: [id], onDelete: Restrict)
+  generatedDocument GeneratedDocument? @relation(fields: [generatedDocumentId], references: [id], onDelete: Restrict)
+  addedBy           User?              @relation(fields: [addedById], references: [id], onDelete: SetNull)
+
+  @@index([taskId])
+  @@map("task_attachments")
+}
+
+/// Настраиваемая обязательность предусмотренных доп. полей по типу запроса (ТЗ 2.1.29).
+model AccountingRequestTypeConfig {
+  requestType    AccountingRequestType @id @map("request_type")
+  requiredFields String[]              @map("required_fields")
+  updatedById    String?               @map("updated_by_id") @db.Uuid
+  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("accounting_request_type_configs")
+}
+
+/// Настройки сроков и эскалации организации. Иерархии сотрудников пока нет (ТЗ 2.3.1) — контакты задаются явно.
+model OrganizationTaskSettings {
+  organizationId                String   @id @map("organization_id") @db.Uuid
+  dueBusinessDays               Int      @default(2) @map("due_business_days") @db.SmallInt
+  needsInfoReminderBusinessDays Int      @default(2) @map("needs_info_reminder_business_days") @db.SmallInt
+  headEscalationBusinessDays    Int      @default(1) @map("head_escalation_business_days") @db.SmallInt
+  /// «Руководитель ответственного» до появления оргструктуры (Q-T1).
+  supervisorUserId              String?  @map("supervisor_user_id") @db.Uuid
+  accountingHeadUserId          String?  @map("accounting_head_user_id") @db.Uuid
+  updatedAt                     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("organization_task_settings")
+}
+
+/// Исключения рабочего календаря организации (по умолчанию пн–пт рабочие).
+model WorkCalendarDay {
+  organizationId String   @map("organization_id") @db.Uuid
+  date           DateTime @db.Date
+  isWorkingDay   Boolean  @map("is_working_day")
+  note           String?  @db.VarChar(255)
+
+  @@id([organizationId, date])
+  @@map("work_calendar_days")
+}
+
+// ===========================================================================
+// Документы по шаблонам и докладные (ТЗ 2.1.30)
+// ===========================================================================
+
+enum DocumentTemplateType {
+  APPLICATION
+  EXPULSION_ORDER
+  DETACHMENT_SHEET
+  MEMO
+
+  @@map("document_template_type")
+}
+
+model DocumentTemplate {
+  id             String               @id @default(uuid(7)) @db.Uuid
+  organizationId String?              @map("organization_id") @db.Uuid
+  type           DocumentTemplateType
+  name           String               @db.VarChar(255)
+  currentVersion Int                  @default(1) @map("current_version")
+  status         RecordStatus         @default(ACTIVE)
+  /// Форма утверждена заказчиком. Пока образцов нет — false (ТЗ 2.1.30, Q-D1).
+  isOfficial     Boolean              @default(false) @map("is_official")
+  createdById    String?              @map("created_by_id") @db.Uuid
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  createdBy User?                     @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  versions  DocumentTemplateVersion[]
+  generated GeneratedDocument[]
+
+  @@index([type, status])
+  @@map("document_templates")
+}
+
+/// Версия шаблона (append-only): изменение шаблона = новая версия.
+model DocumentTemplateVersion {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  templateId     String   @map("template_id") @db.Uuid
+  version        Int
+  content        String
+  signatureLabel String?  @map("signature_label") @db.VarChar(255)
+  stampFileId    String?  @map("stamp_file_id") @db.Uuid
+  comment        String?
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  template  DocumentTemplate    @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  stampFile StoredFile?         @relation("TemplateStamp", fields: [stampFileId], references: [id], onDelete: Restrict)
+  createdBy User?               @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  generated GeneratedDocument[]
+
+  @@unique([templateId, version])
+  @@map("document_template_versions")
+}
+
+/// Сформированный документ: снимок данных и PDF неизменяемы (новая версия шаблона их не меняет).
+model GeneratedDocument {
+  id                  String               @id @default(uuid(7)) @db.Uuid
+  organizationId      String               @map("organization_id") @db.Uuid
+  templateId          String               @map("template_id") @db.Uuid
+  templateVersionId   String               @map("template_version_id") @db.Uuid
+  templateVersion     Int                  @map("template_version")
+  type                DocumentTemplateType
+  childId             String               @map("child_id") @db.Uuid
+  branchId            String?              @map("branch_id") @db.Uuid
+  relatedTaskId       String?              @map("related_task_id") @db.Uuid
+  relatedServiceId    String?              @map("related_service_id") @db.Uuid
+  relatedOperationRef String?              @map("related_operation_ref") @db.VarChar(100)
+  basis               String?
+  renderedContent     String               @map("rendered_content")
+  data                Json
+  fileId              String               @unique @map("file_id") @db.Uuid
+  status              RecordStatus         @default(ACTIVE)
+  generatedById       String?              @map("generated_by_id") @db.Uuid
+  generatedAt         DateTime             @default(now()) @map("generated_at") @db.Timestamptz(3)
+
+  template    DocumentTemplate        @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  version     DocumentTemplateVersion @relation(fields: [templateVersionId], references: [id], onDelete: Restrict)
+  child       Child                   @relation(fields: [childId], references: [id], onDelete: Restrict)
+  relatedTask Task?                   @relation(fields: [relatedTaskId], references: [id], onDelete: Restrict)
+  file        StoredFile              @relation("GeneratedDocumentFile", fields: [fileId], references: [id], onDelete: Restrict)
+  generatedBy User?                   @relation(fields: [generatedById], references: [id], onDelete: SetNull)
+  attachments TaskAttachment[]
+
+  @@index([childId, generatedAt])
+  @@map("generated_documents")
+}
+
+// ===========================================================================
+// Подготовка к «Моей базе» (ТЗ 2.4.2): ответственный, рабочие статусы, контакты, риск
+// ===========================================================================
+
+/// Ответственный администратор ребёнка в филиале. История — периоды, текущий — valid_to IS NULL.
+model ChildResponsibleAdmin {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  childId        String    @map("child_id") @db.Uuid
+  branchId       String    @map("branch_id") @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  validFrom      DateTime  @default(now()) @map("valid_from") @db.Timestamptz(3)
+  validTo        DateTime? @map("valid_to") @db.Timestamptz(3)
+  reason         String?
+  assignedById   String?   @map("assigned_by_id") @db.Uuid
+
+  child      Child  @relation(fields: [childId], references: [id], onDelete: Restrict)
+  branch     Branch @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  user       User   @relation("ResponsibleAdmin", fields: [userId], references: [id], onDelete: Restrict)
+  assignedBy User?  @relation("ResponsibleAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@index([childId, branchId])
+  @@index([userId, validTo])
+  @@map("child_responsible_admins")
+}
+
+enum WorkStatus {
+  NEED_CONTACT
+  IN_PROGRESS
+  WAITING_CLIENT
+  ACCOUNTING_REQUEST
+  RESOLVED
+
+  @@map("work_status")
+}
+
+/// Рабочий статус обработки ребёнка администратором (append-only). Не меняет статус обучения.
+model ChildWorkStatus {
+  id        String     @id @default(uuid(7)) @db.Uuid
+  childId   String     @map("child_id") @db.Uuid
+  branchId  String?    @map("branch_id") @db.Uuid
+  status    WorkStatus
+  taskId    String?    @map("task_id") @db.Uuid
+  comment   String?
+  setById   String?    @map("set_by_id") @db.Uuid
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  child Child @relation(fields: [childId], references: [id], onDelete: Restrict)
+  task  Task? @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  setBy User? @relation(fields: [setById], references: [id], onDelete: SetNull)
+
+  @@index([childId, createdAt])
+  @@map("child_work_statuses")
+}
+
+enum ContactType {
+  CALL
+  MESSAGE
+  MEETING
+  OTHER
+
+  @@map("contact_type")
+}
+
+/// История контактов с семьёй ребёнка (ТЗ 2.4.2, 2.4.5). Телефония/CRM — отдельный этап.
+model ChildContact {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  childId      String      @map("child_id") @db.Uuid
+  branchId     String?     @map("branch_id") @db.Uuid
+  adminUserId  String?     @map("admin_user_id") @db.Uuid
+  contactedAt  DateTime    @map("contacted_at") @db.Timestamptz(3)
+  type         ContactType
+  result       String      @db.VarChar(500)
+  comment      String?
+  nextAction   String?     @map("next_action") @db.VarChar(500)
+  nextActionAt DateTime?   @map("next_action_at") @db.Date
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  child Child @relation(fields: [childId], references: [id], onDelete: Restrict)
+  admin User? @relation("ContactAdmin", fields: [adminUserId], references: [id], onDelete: SetNull)
+
+  @@index([childId, contactedAt])
+  @@map("child_contacts")
+}
+
+/// Пороги зоны риска организации (ТЗ 2.4.2: «пороги настраиваются»).
+model OrganizationRiskSettings {
+  organizationId             String   @id @map("organization_id") @db.Uuid
+  attendanceThresholdPercent Int      @default(70) @map("attendance_threshold_percent") @db.SmallInt
+  attendanceWindowDays       Int      @default(30) @map("attendance_window_days") @db.SmallInt
+  unpaidCheckDayOfMonth      Int      @default(16) @map("unpaid_check_day_of_month") @db.SmallInt
+  clearanceExpiringDays      Int      @default(14) @map("clearance_expiring_days") @db.SmallInt
+  updatedAt                  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("organization_risk_settings")
 }

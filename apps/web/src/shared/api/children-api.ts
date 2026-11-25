@@ -41,7 +41,7 @@ export interface ChildListQuery {
   branchId?: string;
   ageFrom?: number;
   ageTo?: number;
-  medical?: 'VALID' | 'EXPIRED' | 'MISSING';
+  medical?: 'HAS_CLEARANCE' | 'CLEARED' | 'EXPIRING' | 'NONE' | 'SUSPENDED';
   sortBy?: 'name' | 'birthDate' | 'createdAt' | 'code' | 'status';
   sortOrder?: 'asc' | 'desc';
 }
@@ -199,14 +199,27 @@ export const childrenApi = {
       title?: string;
       issuedAt?: string;
       expiresAt?: string;
+      validFrom?: string;
+      exemptionFrom?: string;
+      exemptionTo?: string;
+      comment?: string;
       file: File;
     },
   ): Promise<ChildDocumentView> {
     const form = new FormData();
     form.append('documentType', input.documentType);
-    if (input.title) form.append('title', input.title);
-    if (input.issuedAt) form.append('issuedAt', input.issuedAt);
-    if (input.expiresAt) form.append('expiresAt', input.expiresAt);
+    for (const key of [
+      'title',
+      'issuedAt',
+      'expiresAt',
+      'validFrom',
+      'exemptionFrom',
+      'exemptionTo',
+      'comment',
+    ] as const) {
+      const value = input[key];
+      if (value) form.append(key, value);
+    }
     form.append('file', input.file);
     return (await http.post<ChildDocumentView>(`/children/${id}/documents`, form)).data;
   },
@@ -217,6 +230,21 @@ export const childrenApi = {
   ): Promise<ChildDocumentView> {
     return (await http.patch<ChildDocumentView>(`/children/${id}/documents/${documentId}`, input))
       .data;
+  },
+  async verifyDocument(
+    id: string,
+    documentId: string,
+    input: { status: 'VERIFIED' | 'REJECTED'; comment?: string },
+  ): Promise<ChildDocumentView> {
+    return (
+      await http.post<ChildDocumentView>(
+        `/children/${id}/documents/${documentId}/verification`,
+        input,
+      )
+    ).data;
+  },
+  async documentHistory(id: string, documentId: string): Promise<HistoryEntry[]> {
+    return (await http.get<HistoryEntry[]>(`/children/${id}/documents/${documentId}/history`)).data;
   },
   async documentBlob(id: string, documentId: string): Promise<Blob> {
     return (

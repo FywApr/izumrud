@@ -25,6 +25,7 @@ import { Link, useSearchParams } from 'react-router';
 import { ChildStatusBadge } from '@/components/children-parents/ChildStatusBadge';
 import { ClientsSectionNav } from '@/components/children-parents/ClientsSectionNav';
 import { MedicalIndicator } from '@/components/children-parents/MedicalIndicator';
+import { parseMedicalFilter } from '@/components/children-parents/child-status';
 import { IntegrationValue, NotConnectedPanel } from '@/components/children-parents/NotConnected';
 import { DataTable, type DataTableColumn } from '@/components/common/DataTable';
 import { KpiCard } from '@/components/common/KpiCard';
@@ -119,10 +120,7 @@ export function ChildrenListPage() {
     branchId: params.get('branchId') ?? undefined,
     ageFrom: intParam(params.get('ageFrom')),
     ageTo: intParam(params.get('ageTo')),
-    medical:
-      medicalParam === 'VALID' || medicalParam === 'EXPIRED' || medicalParam === 'MISSING'
-        ? medicalParam
-        : undefined,
+    medical: parseMedicalFilter(medicalParam),
     sortBy:
       sortParam === 'birthDate' ||
       sortParam === 'createdAt' ||
@@ -226,7 +224,7 @@ export function ChildrenListPage() {
   });
   const totalKpi = useQuery(kpiCount({}));
   const trialKpi = useQuery(kpiCount({ status: 'TRIAL' }));
-  const medicalKpi = useQuery(kpiCount({ medical: 'VALID' }));
+  const medicalKpi = useQuery(kpiCount({ medical: 'HAS_CLEARANCE' }));
 
   const canUpdate = can(PERMISSIONS.CHILDREN_UPDATE);
 

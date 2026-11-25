@@ -13,6 +13,10 @@ import { AuthModule } from './modules/auth/auth.module.js';
 import { ChildrenParentsModule } from './modules/children-parents/children-parents.module.js';
 import { EnrollmentsServicesModule } from './modules/enrollments-services/enrollments-services.module.js';
 import { GroupsHallsModule } from './modules/groups-halls/groups-halls.module.js';
+import { DocumentTemplatesModule } from './modules/document-templates/document-templates.module.js';
+import { NotificationsModule } from './modules/notifications/notifications.module.js';
+import { SchedulerModule } from './modules/scheduler/scheduler.module.js';
+import { TasksModule } from './modules/tasks/tasks.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { QueuesModule } from './modules/queues/queues.module.js';
 import { StorageModule } from './modules/storage/storage.module.js';
@@ -34,9 +38,13 @@ import { UsersModule } from './modules/users/users.module.js';
     UsersModule,
     AuthModule,
     HealthModule,
+    NotificationsModule,
     ChildrenParentsModule,
     GroupsHallsModule,
     EnrollmentsServicesModule,
+    TasksModule,
+    DocumentTemplatesModule,
+    SchedulerModule,
   ],
   providers: [
     { provide: APP_PIPE, useFactory: createValidationPipe },

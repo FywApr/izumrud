@@ -1,6 +1,7 @@
 import { Menu } from 'lucide-react';
 import { useState } from 'react';
 import { Outlet } from 'react-router';
+import { NotificationsBell } from './NotificationsBell';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
@@ -66,6 +67,7 @@ export function ApplicationShell() {
           <div className="min-w-0 flex-1">
             <Breadcrumbs />
           </div>
+          <NotificationsBell />
           <UserMenu />
         </header>
 

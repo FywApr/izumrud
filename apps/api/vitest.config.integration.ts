@@ -43,6 +43,7 @@ export default defineConfig({
       PII_HMAC_KEY: Buffer.alloc(32, 9).toString('base64'),
       AUTH_RATE_LIMIT_PER_MINUTE: '1000',
       SWAGGER_ENABLED: 'false',
+      JOBS_ENABLED: 'false',
     },
   },
 });

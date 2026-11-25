@@ -49,6 +49,12 @@ const OPERATOR: PermissionCode[] = [
   PERMISSIONS.SERVICES_END,
   PERMISSIONS.SERVICES_EXPEL,
   PERMISSIONS.SERVICES_TRANSFER,
+  // Доработка «Дети и родители»: задачи, документы по шаблонам, работа с семьёй (без медицины).
+  PERMISSIONS.TASKS_READ,
+  PERMISSIONS.TASKS_CREATE,
+  PERMISSIONS.DOCUMENTS_GENERATE,
+  PERMISSIONS.CHILDREN_RESPONSIBLE_ASSIGN,
+  PERMISSIONS.CLIENT_WORK_MANAGE,
 ];
 
 async function main(): Promise<void> {
@@ -137,10 +143,12 @@ async function main(): Promise<void> {
     }
     const createdFamilies = await seedDemoFamilies(prisma, org.id, [b1.id, b2.id]);
     const catalog = await seedDemoCatalog(prisma, org.id, [b1.id, b2.id]);
+    const templates = await seedDemoTemplates(prisma);
     console.log(
       `Демо-данные готовы: ${ORG_NAME}; пользователь ${email} (филиал «${BRANCH_1}»)` +
         (createdFamilies ? `; добавлено семей: ${createdFamilies}` : '') +
-        (catalog ? `; справочники: ${catalog}` : ''),
+        (catalog ? `; справочники: ${catalog}` : '') +
+        (templates ? `; технические образцы шаблонов: ${templates}` : ''),
     );
   } finally {
     await prisma.$disconnect();
@@ -488,6 +496,63 @@ async function seedDemoCatalog(
     withDirection: false,
   });
   return created.length ? `${created.length} записей` : null;
+}
+
+/**
+ * Технические образцы шаблонов (ТЗ 2.1.30) — только для демонстрации механизма подстановки.
+ * Это НЕ юридический текст: утверждённые формы предоставляет заказчик (Q-D1); шаблоны помечены
+ * как неутверждённые и заменяются уполномоченным сотрудником через новую версию.
+ */
+async function seedDemoTemplates(prisma: PrismaClient): Promise<number> {
+  const notice = 'ТЕХНИЧЕСКИЙ ОБРАЗЕЦ — форма не утверждена заказчиком';
+  const samples: {
+    type: 'APPLICATION' | 'EXPULSION_ORDER' | 'DETACHMENT_SHEET' | 'MEMO';
+    name: string;
+    content: string;
+  }[] = [
+    {
+      type: 'APPLICATION',
+      name: 'Демо · Заявление (образец)',
+      content: `# Заявление\n## ${notice}\nРебёнок: {{child.fullName}}, дата рождения {{child.birthDate}}, код {{child.code}}\nФилиал: {{branch.name}}\nОснование: {{basis}}\nСвязанная операция: {{operation}}\nДата: {{document.date}}\n\n[[подпись]]`,
+    },
+    {
+      type: 'EXPULSION_ORDER',
+      name: 'Демо · Приказ на отчисление (образец)',
+      content: `# Приказ на отчисление\n## ${notice}\nРебёнок: {{child.fullName}} ({{child.code}})\nФилиал: {{branch.name}}, {{branch.address}}\nОперация: {{operation}}\nОснование: {{basis}}\nОтветственный: {{employee.fullName}}\nДата: {{document.date}}\n\n[[подпись]]\n[[печать]]`,
+    },
+    {
+      type: 'DETACHMENT_SHEET',
+      name: 'Демо · Открепительный лист (образец)',
+      content: `# Открепительный лист\n## ${notice}\nРебёнок: {{child.fullName}}, {{child.birthDate}}\nФилиал: {{branch.name}}\nОперация: {{operation}}\nДата: {{document.date}}\n\n[[подпись]]\n[[печать]]`,
+    },
+    {
+      type: 'MEMO',
+      name: 'Демо · Докладная (образец)',
+      content: `# Докладная записка\n## ${notice}\nАдресат: {{memo.addressee}}\nОт: {{author.fullName}}\nРебёнок: {{child.fullName}} ({{child.code}}), филиал {{branch.name}}\nОписание события: {{memo.event}}\nОснование: {{basis}}\nПредложения: {{memo.proposals}}\nДата: {{document.date}}\n\n[[подпись]]`,
+    },
+  ];
+  let created = 0;
+  for (const sample of samples) {
+    const exists = await prisma.documentTemplate.findFirst({ where: { name: sample.name } });
+    if (exists) continue;
+    await prisma.documentTemplate.create({
+      data: {
+        type: sample.type,
+        name: sample.name,
+        isOfficial: false,
+        versions: {
+          create: {
+            version: 1,
+            content: sample.content,
+            signatureLabel: 'Ответственный сотрудник',
+            comment: notice,
+          },
+        },
+      },
+    });
+    created += 1;
+  }
+  return created;
 }
 
 main().catch((error: unknown) => {

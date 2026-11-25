@@ -47,6 +47,20 @@ export const PERMISSIONS = {
   SERVICES_EXPEL: 'services.expel',
   SERVICES_TRANSFER: 'services.transfer',
   SERVICES_DISCOUNT_SPECIAL: 'services.discount.special',
+
+  // Доработка «Дети и родители» (ТЗ 2.1.28–2.1.30, 2.4.2)
+  MEDICAL_MANAGE: 'medical.manage',
+  TASKS_READ: 'tasks.read',
+  TASKS_CREATE: 'tasks.create',
+  TASKS_PROCESS: 'tasks.process',
+  TASKS_APPROVE: 'tasks.approve',
+  TASKS_CONFIGURE: 'tasks.configure',
+  DOCUMENTS_GENERATE: 'documents.generate',
+  TEMPLATES_MANAGE: 'templates.manage',
+  TEMPLATES_STAMP: 'templates.stamp',
+  CHILDREN_RESPONSIBLE_ASSIGN: 'children.responsible.assign',
+  CLIENT_WORK_MANAGE: 'client_work.manage',
+  CLIENT_WORK_CONFIGURE: 'client_work.configure',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -213,6 +227,62 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
     code: PERMISSIONS.SERVICES_DISCOUNT_SPECIAL,
     module: 'services',
     description: 'Индивидуальные скидки и спецусловия руководства',
+  },
+  {
+    code: PERMISSIONS.MEDICAL_MANAGE,
+    module: 'medical',
+    description: 'Проверка медицинских документов и временное отстранение',
+  },
+  { code: PERMISSIONS.TASKS_READ, module: 'tasks', description: 'Просмотр задач в своей области' },
+  {
+    code: PERMISSIONS.TASKS_CREATE,
+    module: 'tasks',
+    description: 'Создание задач и запросов в отдел учёта',
+  },
+  {
+    code: PERMISSIONS.TASKS_PROCESS,
+    module: 'tasks',
+    description: 'Обработка запросов: взять в работу, запросить данные, отклонить',
+  },
+  {
+    code: PERMISSIONS.TASKS_APPROVE,
+    module: 'tasks',
+    description: 'Согласование запросов в отдел учёта',
+  },
+  {
+    code: PERMISSIONS.TASKS_CONFIGURE,
+    module: 'tasks',
+    description: 'Настройка типов запросов, сроков, календаря и эскалации',
+  },
+  {
+    code: PERMISSIONS.DOCUMENTS_GENERATE,
+    module: 'documents',
+    description: 'Формирование документов по шаблонам и докладных',
+  },
+  {
+    code: PERMISSIONS.TEMPLATES_MANAGE,
+    module: 'templates',
+    description: 'Редактирование шаблонов документов (новые версии)',
+  },
+  {
+    code: PERMISSIONS.TEMPLATES_STAMP,
+    module: 'templates',
+    description: 'Загрузка изображения печати и реквизитов подписи в шаблон',
+  },
+  {
+    code: PERMISSIONS.CHILDREN_RESPONSIBLE_ASSIGN,
+    module: 'children',
+    description: 'Назначение ответственного администратора ребёнка',
+  },
+  {
+    code: PERMISSIONS.CLIENT_WORK_MANAGE,
+    module: 'client_work',
+    description: 'Рабочие статусы и история контактов с семьёй',
+  },
+  {
+    code: PERMISSIONS.CLIENT_WORK_CONFIGURE,
+    module: 'client_work',
+    description: 'Настройка порогов зоны риска',
   },
 ];
 

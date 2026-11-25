@@ -1,10 +1,6 @@
-import type {
-  ChildListItem,
-  ChildMedicalSummary,
-  ChildParentLink,
-  ParentContacts,
-} from '@izumrud/shared';
+import type { ChildListItem, ChildParentLink, ParentContacts } from '@izumrud/shared';
 import { childIntegrationsNotConnected } from '../shared/integrations.js';
+import { computeMedicalStatus } from '../shared/medical.js';
 import { ageOn, dateOnly, fullName } from '../shared/normalize.js';
 import type { ChildListRow } from './children.repository.js';
 
@@ -30,23 +26,6 @@ export function toParentLink(relation: RelationRow, contactsVisible: boolean): C
   };
 }
 
-/**
- * Медицинский статус по загруженным справкам-допускам: действующая (срок не истёк или не указан),
- * просроченная или отсутствует. Содержимое документов для этого не раскрывается.
- */
-export function medicalSummary(
-  certificates: { expiresAt: Date | null }[],
-  today: string,
-): ChildMedicalSummary {
-  if (certificates.length === 0) return { status: 'MISSING', validUntil: null };
-  if (certificates.some((c) => c.expiresAt === null)) return { status: 'VALID', validUntil: null };
-  const latest = certificates
-    .map((c) => dateOnly(c.expiresAt as Date))
-    .sort()
-    .at(-1) as string;
-  return { status: latest >= today ? 'VALID' : 'EXPIRED', validUntil: latest };
-}
-
 export function toChildListItem(
   row: ChildListRow,
   today: string,
@@ -69,7 +48,7 @@ export function toChildListItem(
     branches: row.branches.map((b) => b.branch),
     primaryParent: primary ? toParentLink(primary, contactsVisible) : null,
     parentsCount: row.parents.length,
-    medical: medicalSummary(row.documents, today),
+    medical: computeMedicalStatus(row.documents, row.suspensions, today),
     integrations: {
       groups: integrations.groups,
       coaches: integrations.coaches,

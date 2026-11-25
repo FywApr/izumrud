@@ -32,13 +32,38 @@ export class UploadDocumentDto {
   @IsOptional()
   @Matches(DATE_ONLY_PATTERN, { message: 'Дата в формате ГГГГ-ММ-ДД' })
   expiresAt?: string;
+
+  @ApiPropertyOptional({ example: '2026-09-01' })
+  @emptyToUndefined
+  @IsOptional()
+  @Matches(DATE_ONLY_PATTERN, { message: 'Дата в формате ГГГГ-ММ-ДД' })
+  validFrom?: string;
+
+  @ApiPropertyOptional({ example: '2026-11-03' })
+  @emptyToUndefined
+  @IsOptional()
+  @Matches(DATE_ONLY_PATTERN, { message: 'Дата в формате ГГГГ-ММ-ДД' })
+  exemptionFrom?: string;
+
+  @ApiPropertyOptional({ example: '2026-11-14' })
+  @emptyToUndefined
+  @IsOptional()
+  @Matches(DATE_ONLY_PATTERN, { message: 'Дата в формате ГГГГ-ММ-ДД' })
+  exemptionTo?: string;
+
+  @ApiPropertyOptional({ maxLength: 2000 })
+  @emptyToUndefined
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  comment?: string;
 }
 
 export class UploadDocumentFormDto extends UploadDocumentDto {
   @ApiProperty({
     type: 'string',
     format: 'binary',
-    description: 'PDF, JPEG, PNG или WEBP, до 10 МБ',
+    description: 'PDF, JPEG, PNG (и WEBP), до 20 МБ; фото поворачиваются и уменьшаются на сервере',
   })
   file: unknown;
 }
@@ -57,8 +82,39 @@ export class UpdateDocumentDto {
   @Matches(DATE_ONLY_PATTERN, { message: 'Дата в формате ГГГГ-ММ-ДД' })
   expiresAt?: string | null;
 
+  @ApiPropertyOptional({ nullable: true })
+  @ValidateIf((_, value) => value !== null && value !== undefined)
+  @Matches(DATE_ONLY_PATTERN, { message: 'Дата в формате ГГГГ-ММ-ДД' })
+  validFrom?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @ValidateIf((_, value) => value !== null && value !== undefined)
+  @Matches(DATE_ONLY_PATTERN, { message: 'Дата в формате ГГГГ-ММ-ДД' })
+  exemptionFrom?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @ValidateIf((_, value) => value !== null && value !== undefined)
+  @Matches(DATE_ONLY_PATTERN, { message: 'Дата в формате ГГГГ-ММ-ДД' })
+  exemptionTo?: string | null;
+
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(2000) comment?:
+    string | null;
+
   @ApiPropertyOptional({ enum: DOCUMENT_STATUSES })
   @IsOptional()
   @IsIn(DOCUMENT_STATUSES)
   status?: DocumentStatus;
+}
+
+export class VerifyDocumentDto {
+  @ApiProperty({ enum: ['VERIFIED', 'REJECTED'] })
+  @IsIn(['VERIFIED', 'REJECTED'])
+  status: 'VERIFIED' | 'REJECTED';
+
+  @ApiPropertyOptional({ description: 'Обязателен при отклонении' })
+  @emptyToUndefined
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  comment?: string;
 }

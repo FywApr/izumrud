@@ -17,6 +17,7 @@ import { PrismaService } from '../../../database/prisma.service.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import type { AccessContext } from '../../access-control/access-context.js';
 import { AuditService } from '../../audit/audit.service.js';
+import { ImageProcessingService } from '../../storage/image-processing.service.js';
 import { StorageService } from '../../storage/storage.service.js';
 import { ParentsService } from '../parents/parents.service.js';
 import { ParentChildRelationsService } from '../relations/parent-child-relations.service.js';
@@ -28,6 +29,7 @@ import {
 } from '../shared/file-validation.js';
 import { isValidIin } from '../shared/iin.js';
 import { ChildIntegrationsRegistry } from '../shared/child-integrations.registry.js';
+import { medicalStatusWhere } from '../shared/medical.js';
 import { childIntegrationsNotConnected } from '../shared/integrations.js';
 import {
   birthDateRangeForAge,
@@ -51,6 +53,7 @@ import type {
   ChildListQueryDto,
   CreateChildDto,
   UpdateChildDto,
+  MedicalFilter,
 } from './dto/child.dto.js';
 
 type Tx = Prisma.TransactionClient;
@@ -83,6 +86,7 @@ export class ChildrenService {
     private readonly relations: ParentChildRelationsService,
     private readonly audit: AuditService,
     private readonly storage: StorageService,
+    private readonly images: ImageProcessingService,
     private readonly integrations: ChildIntegrationsRegistry,
   ) {}
 
@@ -200,22 +204,10 @@ export class ChildrenService {
       });
   }
 
-  private medicalWhere(
-    medical: 'VALID' | 'EXPIRED' | 'MISSING',
-    today: string,
-  ): Prisma.ChildWhereInput {
-    const active = { documentType: 'MEDICAL_CERTIFICATE' as const, status: 'ACTIVE' as const };
-    const valid: Prisma.ChildWhereInput = {
-      documents: {
-        some: {
-          ...active,
-          OR: [{ expiresAt: null }, { expiresAt: { gte: parseDateOnly(today) } }],
-        },
-      },
-    };
-    if (medical === 'VALID') return valid;
-    if (medical === 'MISSING') return { documents: { none: active } };
-    return { AND: [{ documents: { some: active } }, { NOT: valid }] };
+  private medicalWhere(medical: MedicalFilter, today: string): Prisma.ChildWhereInput {
+    if (medical === 'HAS_CLEARANCE')
+      return { OR: [medicalStatusWhere('CLEARED', today), medicalStatusWhere('EXPIRING', today)] };
+    return medicalStatusWhere(medical, today);
   }
 
   // ---------------------------------------------------------------------------
@@ -793,8 +785,12 @@ export class ChildrenService {
     client: ClientInfo,
   ) {
     const scope = await this.policy.assertChild(ctx, id, PERMISSIONS.CHILDREN_UPDATE);
-    const mime = assertUpload(file, ['image/jpeg', 'image/png', 'image/webp']);
-    const upload = file as UploadedFileLike;
+    const detected = assertUpload(file, ['image/jpeg', 'image/png', 'image/webp']);
+    const original = file as UploadedFileLike;
+    // ТЗ, раздел 3: поворот по EXIF, уменьшение до 2000 px, сжатие до 2 МБ — на сервере.
+    const processed = await this.images.process(original.buffer, detected, 'photo');
+    const mime = processed.mime;
+    const upload = { ...original, buffer: processed.buffer, size: processed.buffer.length };
     const key = this.storage.buildObjectKey({
       organizationId: scope.organizationId,
       category: 'child-photos',
@@ -826,7 +822,11 @@ export class ChildrenService {
             entityId: id,
             organizationId: scope.organizationId,
             branchId: scope.branchIds[0] ?? null,
-            data: { fileId: stored.id, sizeBytes: upload.size },
+            data: {
+              fileId: stored.id,
+              sizeBytes: upload.size,
+              originalBytes: processed.originalBytes,
+            },
             client,
           },
           tx,

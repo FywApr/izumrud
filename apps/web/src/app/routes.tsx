@@ -18,6 +18,9 @@ import { TariffDetailPage } from '@/pages/enrollments/TariffDetailPage';
 import { TariffsPage } from '@/pages/enrollments/TariffsPage';
 import { GroupsPage } from '@/pages/groups/GroupsPage';
 import { ServiceDetailPage } from '@/pages/services/ServiceDetailPage';
+import { TemplatesSettingsPage } from '@/pages/settings/TemplatesSettingsPage';
+import { TaskDetailPage } from '@/pages/tasks/TaskDetailPage';
+import { TasksPage } from '@/pages/tasks/TasksPage';
 import { ParentCreatePage } from '@/pages/parents/ParentCreatePage';
 import { ParentDetailPage } from '@/pages/parents/ParentDetailPage';
 import { ParentsListPage } from '@/pages/parents/ParentsListPage';
@@ -153,6 +156,18 @@ export const routes: RouteObject[] = [
             ],
           },
           {
+            path: 'tasks',
+            handle: crumb((m) => m.care.tasks.title),
+            children: [
+              { index: true, element: <TasksPage /> },
+              {
+                path: ':id',
+                element: <TaskDetailPage />,
+                handle: crumb(() => 'Задача'),
+              },
+            ],
+          },
+          {
             path: 'services/:id',
             element: (
               <RequirePermission permission={PERMISSIONS.SERVICES_READ}>
@@ -194,6 +209,15 @@ export const routes: RouteObject[] = [
                   </RequirePermission>
                 ),
                 handle: crumb((m) => m.settings.roles),
+              },
+              {
+                path: 'templates',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.TEMPLATES_MANAGE}>
+                    <TemplatesSettingsPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.settings.templates),
               },
               {
                 path: 'audit',

@@ -15,6 +15,7 @@ import {
   Users,
   Wallet,
   type LucideIcon,
+  UserCog,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
@@ -25,6 +26,7 @@ import { cn } from '@/lib/utils';
 import { childrenApi } from '@/shared/api/children-api';
 import { toApiError } from '@/shared/api/errors';
 import { useMessages } from '@/shared/i18n';
+import { useClientWork } from './use-client-work';
 import { formatDate, formatDateTime, formatMoney } from '@/shared/lib/format';
 import { ChildAvatar } from './ChildAvatar';
 import { ArchiveDialog, StatusChangeDialog } from './ChildStatusDialogs';
@@ -98,7 +100,7 @@ function SummaryStat({
   title: string;
   value: ReactNode;
   hint?: ReactNode;
-  tone: 'emerald' | 'rose' | 'slate';
+  tone: 'emerald' | 'rose' | 'slate' | 'amber';
   onOpen?: () => void;
   openLabel?: string;
 }) {
@@ -112,6 +114,11 @@ function SummaryStat({
       card: 'from-rose-50 to-card',
       icon: 'bg-rose-100 text-rose-600',
       value: 'text-rose-600',
+    },
+    amber: {
+      card: 'from-amber-50 to-card',
+      icon: 'bg-amber-100 text-amber-700',
+      value: 'text-amber-700',
     },
     slate: {
       card: 'from-slate-50 to-card',
@@ -147,6 +154,14 @@ function SummaryStat({
 }
 
 /** Действия управления карточкой (в строке заголовка страницы). */
+/** Ответственный администратор (ТЗ 2.4.2) — по каждому филиалу ребёнка. */
+function ResponsibleValue({ childId }: { childId: string }) {
+  const work = useClientWork(childId);
+  const list = work.data?.responsible ?? [];
+  if (!work.data) return <>—</>;
+  return <>{list.length ? list.map((r) => r.user.fullName).join(', ') : '—'}</>;
+}
+
 export function ChildActions({ child, onEdit }: { child: ChildDetail; onEdit?: () => void }) {
   const m = useMessages();
   return (
@@ -229,6 +244,9 @@ export function ChildSummary({
                 render={(c) => c.map((x) => x.fullName).join(', ') || '—'}
               />
             </Field>
+            <Field label={s.responsible} icon={UserCog}>
+              <ResponsibleValue childId={child.id} />
+            </Field>
             <Field label={s.startDate} icon={CalendarDays}>
               <IntegrationValue
                 value={i.services}
@@ -283,18 +301,28 @@ export function ChildSummary({
         <SummaryStat
           icon={HeartPulse}
           tone={
-            medical.status === 'EXPIRED' ? 'rose' : medical.status === 'VALID' ? 'emerald' : 'slate'
+            medical.status === 'SUSPENDED'
+              ? 'rose'
+              : medical.status === 'EXPIRING'
+                ? 'amber'
+                : medical.status === 'CLEARED'
+                  ? 'emerald'
+                  : 'slate'
           }
           title={s.medicalCheck}
-          value={m.cp.medical.state[medical.status]}
+          value={m.cp.medical.short[medical.status]}
           hint={
-            medical.status === 'VALID'
-              ? medicalDate
-                ? `${s.validUntil} ${medicalDate}`
-                : m.cp.medical.indefinite
-              : medical.status === 'EXPIRED' && medicalDate
-                ? `${s.validUntil} ${medicalDate}`
-                : s.uploadCertificate
+            medical.status === 'SUSPENDED'
+              ? `${s.suspendedUntil} ${
+                  medical.suspendedUntil
+                    ? formatDate(medical.suspendedUntil, { timeZone: 'UTC' })
+                    : s.suspendedOpen
+                }`
+              : medical.status === 'NONE'
+                ? s.uploadCertificate
+                : medicalDate
+                  ? `${s.validUntil} ${medicalDate}`
+                  : m.cp.medical.indefinite
           }
           onOpen={
             onOpenTab && child.abilities.readDocuments ? () => onOpenTab('documents') : undefined

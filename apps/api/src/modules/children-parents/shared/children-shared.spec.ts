@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { AppConfig } from '../../../config/app-config.service.js';
-import { medicalSummary } from '../children/children.mapper.js';
 import { detectMime, sanitizeFileName } from './file-validation.js';
 import { iinCheckDigit, isValidIin } from './iin.js';
 import {
@@ -11,6 +10,7 @@ import {
   parseDateOnly,
   phoneSearchDigits,
 } from './normalize.js';
+import { computeMedicalStatus, type ClearanceDoc } from './medical.js';
 import { PiiCryptoService } from './pii-crypto.service.js';
 
 /** Синтетический ИИН с корректной контрольной цифрой (не принадлежит реальному лицу намеренно). */
@@ -63,27 +63,55 @@ describe('нормализация', () => {
   });
 });
 
-describe('медицинский статус', () => {
+describe('медицинский допуск (ТЗ 2.1.28)', () => {
   const d = (v: string) => parseDateOnly(v);
-  it('различает отсутствие, просрочку и действующую справку', () => {
-    expect(medicalSummary([], '2026-11-16')).toEqual({ status: 'MISSING', validUntil: null });
-    expect(medicalSummary([{ expiresAt: d('2026-01-01') }], '2026-11-16')).toEqual({
-      status: 'EXPIRED',
-      validUntil: '2026-01-01',
-    });
-    expect(
-      medicalSummary(
-        [{ expiresAt: d('2026-01-01') }, { expiresAt: d('2027-01-01') }],
-        '2026-11-16',
-      ),
-    ).toEqual({
-      status: 'VALID',
+  const doc = (expiresAt: string | null, extra: Partial<ClearanceDoc> = {}): ClearanceDoc => ({
+    validFrom: null,
+    expiresAt: expiresAt ? d(expiresAt) : null,
+    verificationStatus: 'PENDING',
+    ...extra,
+  });
+  const today = '2026-11-16';
+  it('нет документов или все истекли — «Нет действующего допуска»', () => {
+    expect(computeMedicalStatus([], [], today)).toEqual({ status: 'NONE', validUntil: null });
+    expect(computeMedicalStatus([doc('2026-01-01')], [], today).status).toBe('NONE');
+  });
+  it('действующий более 14 дней — «Допущен», бессрочный — тоже', () => {
+    expect(computeMedicalStatus([doc('2026-01-01'), doc('2027-01-01')], [], today)).toEqual({
+      status: 'CLEARED',
       validUntil: '2027-01-01',
     });
-    expect(medicalSummary([{ expiresAt: null }], '2026-11-16')).toEqual({
-      status: 'VALID',
+    expect(computeMedicalStatus([doc(null)], [], today)).toEqual({
+      status: 'CLEARED',
       validUntil: null,
     });
+  });
+  it('заканчивается в ближайшие 14 дней — «Истекает»; день окончания включается', () => {
+    expect(computeMedicalStatus([doc('2026-11-30')], [], today).status).toBe('EXPIRING');
+    expect(computeMedicalStatus([doc('2026-12-01')], [], today).status).toBe('CLEARED');
+    expect(computeMedicalStatus([doc('2026-11-16')], [], today).status).toBe('EXPIRING');
+    expect(computeMedicalStatus([doc('2026-11-15')], [], today).status).toBe('NONE');
+  });
+  it('отклонённый проверкой и ещё не начавший действовать документ не дают допуска', () => {
+    expect(
+      computeMedicalStatus([doc('2027-01-01', { verificationStatus: 'REJECTED' })], [], today)
+        .status,
+    ).toBe('NONE');
+    expect(
+      computeMedicalStatus([doc('2027-01-01', { validFrom: d('2026-12-01') })], [], today).status,
+    ).toBe('NONE');
+  });
+  it('ручное отстранение — «Временно отстранён» поверх действующего допуска', () => {
+    const suspension = { startsOn: d('2026-11-10'), endsOn: d('2026-11-20'), liftedAt: null };
+    expect(computeMedicalStatus([doc('2027-01-01')], [suspension], today)).toEqual({
+      status: 'SUSPENDED',
+      validUntil: '2027-01-01',
+      suspendedUntil: '2026-11-20',
+    });
+    expect(
+      computeMedicalStatus([doc('2027-01-01')], [{ ...suspension, liftedAt: new Date() }], today)
+        .status,
+    ).toBe('CLEARED');
   });
 });
 
@@ -132,5 +160,16 @@ describe('PiiCryptoService', () => {
     bytes[0] = (bytes[0] ?? 0) ^ 0xff;
     const tampered = [iv, tag, bytes.toString('base64')].join('.');
     expect(() => crypto.decryptIin(tampered, keyVersion)).toThrow();
+  });
+});
+
+describe('заявки родителя (ТЗ 2.1.6)', () => {
+  it('только связанные дети, несколько детей в одной заявке', async () => {
+    const { invalidApplicationChildren, PARENT_APPLICATION_TRANSITIONS } =
+      await import('./parent-applications.js');
+    expect(invalidApplicationChildren(['a', 'b'], ['a', 'b'])).toEqual([]);
+    expect(invalidApplicationChildren(['a'], ['a', 'x'])).toEqual(['x']);
+    expect(invalidApplicationChildren(['a'], [])).toHaveLength(1);
+    expect(PARENT_APPLICATION_TRANSITIONS.CANCELLED).toEqual([]);
   });
 });

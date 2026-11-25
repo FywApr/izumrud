@@ -66,6 +66,9 @@ export const envSchema = z
     PII_HMAC_KEY: base64Key(32),
     AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).max(10_000).default(10),
 
+    /** Фоновые проверки сроков (BullMQ). В интеграционных тестах выключены — логика вызывается напрямую. */
+    JOBS_ENABLED: booleanFromString.default(true),
+
     SWAGGER_ENABLED: booleanFromString.default(false),
     SWAGGER_USER: optionalString,
     SWAGGER_PASSWORD: optionalString,

@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   CHILD_CREATE_STATUSES,
   CHILD_STATUSES,
+  MEDICAL_STATUSES,
   PAGINATION_DEFAULTS,
   type ChildStatus,
 } from '@izumrud/shared';
@@ -31,6 +32,9 @@ import {
 } from '../../shared/validation.js';
 
 const IIN_FORMAT = /^\d{12}$/;
+
+export const MEDICAL_FILTER_VALUES = [...MEDICAL_STATUSES, 'HAS_CLEARANCE'] as const;
+export type MedicalFilter = (typeof MEDICAL_FILTER_VALUES)[number];
 
 export class NewParentWithRelationDto extends RelationAttributesDto {
   @ApiProperty({ type: ParentFieldsDto })
@@ -221,13 +225,23 @@ export class ChildListQueryDto {
   ageTo?: number;
 
   @ApiPropertyOptional({
-    enum: ['VALID', 'EXPIRED', 'MISSING'],
-    description: 'Медицинская справка',
+    enum: MEDICAL_FILTER_VALUES,
+    description:
+      'Медицинский допуск (ТЗ 2.1.28). HAS_CLEARANCE — «Допущен» или «Истекает». Прежние значения ' +
+      'VALID/EXPIRED/MISSING из сохранённых ссылок преобразуются автоматически.',
   })
-  @emptyToUndefined
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'VALID'
+      ? 'HAS_CLEARANCE'
+      : value === 'EXPIRED' || value === 'MISSING'
+        ? 'NONE'
+        : value === ''
+          ? undefined
+          : value,
+  )
   @IsOptional()
-  @IsIn(['VALID', 'EXPIRED', 'MISSING'])
-  medical?: 'VALID' | 'EXPIRED' | 'MISSING';
+  @IsIn(MEDICAL_FILTER_VALUES)
+  medical?: MedicalFilter;
 
   @ApiPropertyOptional({ enum: CHILD_SORT_FIELDS, default: 'name' })
   @IsOptional()

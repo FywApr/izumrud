@@ -6,6 +6,10 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   CHILD_DOCUMENT_TYPES,
   CHILD_STATUSES,
+  DOCUMENT_VERIFICATION_STATUSES,
+  MEDICAL_STATUSES,
+  type DocumentVerificationStatus,
+  type MedicalStatus,
   CONSENT_ACTIONS,
   CONSENT_SOURCES,
   CONSENT_TYPES,
@@ -62,8 +66,10 @@ class ContactsDto implements ParentContacts {
 }
 
 class MedicalDto implements ChildMedicalSummary {
-  @ApiProperty({ enum: ['VALID', 'EXPIRED', 'MISSING'] }) status: 'VALID' | 'EXPIRED' | 'MISSING';
+  @ApiProperty({ enum: MEDICAL_STATUSES }) status: MedicalStatus;
   @ApiPropertyOptional({ type: String, nullable: true, format: 'date' }) validUntil: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true, format: 'date' })
+  suspendedUntil?: string | null;
 }
 
 export class ChildParentLinkDto implements ChildParentLink {
@@ -114,6 +120,12 @@ class AbilitiesDto implements ChildAbilities {
   @ApiProperty() readMedicalDocuments: boolean;
   @ApiProperty() uploadDocuments: boolean;
   @ApiProperty() readParentContacts: boolean;
+  @ApiProperty() manageMedical: boolean;
+  @ApiProperty() readTasks: boolean;
+  @ApiProperty() createTasks: boolean;
+  @ApiProperty() generateDocuments: boolean;
+  @ApiProperty() assignResponsible: boolean;
+  @ApiProperty() manageClientWork: boolean;
 }
 
 export class ChildDetailDto implements ChildDetail {
@@ -263,6 +275,17 @@ export class ChildDocumentDto implements ChildDocumentView {
   @ApiProperty() sizeBytes: number;
   @ApiPropertyOptional({ type: String, nullable: true, format: 'date' }) issuedAt: string | null;
   @ApiPropertyOptional({ type: String, nullable: true, format: 'date' }) expiresAt: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true, format: 'date' }) validFrom: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true, format: 'date' })
+  exemptionFrom: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true, format: 'date' }) exemptionTo: string | null;
+  @ApiPropertyOptional({ enum: DOCUMENT_VERIFICATION_STATUSES, nullable: true })
+  verificationStatus: DocumentVerificationStatus | null;
+  @ApiPropertyOptional({ type: String, nullable: true, format: 'date-time' })
+  verifiedAt: string | null;
+  @ApiPropertyOptional({ type: PersonRefDto, nullable: true }) verifiedBy: PersonRefDto | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) verificationComment: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) comment: string | null;
   @ApiProperty({ enum: ['ACTIVE', 'ARCHIVED'] }) status: 'ACTIVE' | 'ARCHIVED';
   @ApiProperty() isExpired: boolean;
   @ApiPropertyOptional({ type: PersonRefDto, nullable: true }) uploadedBy: PersonRefDto | null;

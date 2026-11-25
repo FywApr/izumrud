@@ -1,4 +1,5 @@
 import { CHILD_STATUSES, CHILD_STATUS_LABELS, type ChildStatus } from '@izumrud/shared';
+import { MEDICAL_FILTERS, type MedicalFilter } from '@/components/children-parents/child-status';
 import { useQuery } from '@tanstack/react-query';
 import { FilterX, SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
@@ -15,7 +16,7 @@ export interface ChildrenFilterState {
   branchId?: string;
   ageFrom?: number;
   ageTo?: number;
-  medical?: 'VALID' | 'EXPIRED' | 'MISSING';
+  medical?: MedicalFilter;
   sortBy: 'name' | 'birthDate' | 'createdAt' | 'code' | 'status';
   sortOrder: 'asc' | 'desc';
 }
@@ -159,10 +160,7 @@ export function ChildrenFilters({ value, onChange, onReset }: ChildrenFiltersPro
             }
             options={[
               { value: ALL, label: f.medicalAll },
-              ...(['VALID', 'EXPIRED', 'MISSING'] as const).map((s) => ({
-                value: s,
-                label: m.cp.medical[s],
-              })),
+              ...MEDICAL_FILTERS.map((s) => ({ value: s, label: m.cp.medical[s] })),
             ]}
           />
           <UnavailableFilter

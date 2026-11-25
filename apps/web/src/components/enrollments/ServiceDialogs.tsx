@@ -7,6 +7,7 @@ import {
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Info } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -162,11 +163,20 @@ export function ExpelDialog({ childId, open, onOpenChange }: DialogProps & { chi
   const refresh = useRefresh();
   const [endDate, setEndDate] = useState(todayAlmaty());
   const [reason, setReason] = useState('');
+  const navigate = useNavigate();
   const mutation = useMutation({
     mutationFn: () => enrollmentsApi.expel(childId, { endDate, reason: reason.trim() }),
     onSuccess: () => {
       refresh();
-      toast.success(m.expelDialog.success);
+      // ТЗ 2.1.8 / 2.1.30: приказ и открепительный лист формируются по шаблонам «при необходимости».
+      toast.success(m.expelDialog.success, {
+        description: m.expelDialog.documents,
+        action: {
+          label: m.expelDialog.generate,
+          onClick: () =>
+            void navigate(`/children/${childId}?tab=documents&generate=EXPULSION_ORDER`),
+        },
+      });
       onOpenChange(false);
       setReason('');
     },

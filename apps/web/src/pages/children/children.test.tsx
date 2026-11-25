@@ -47,7 +47,7 @@ const child: ChildListItem = {
   branches: [{ id: 'b1', name: 'Тестовый филиал' }],
   primaryParent: null,
   parentsCount: 0,
-  medical: { status: 'MISSING', validUntil: null },
+  medical: { status: 'NONE', validUntil: null },
   integrations: {
     groups: { status: 'NOT_CONNECTED', module: 'groups' },
     coaches: { status: 'NOT_CONNECTED', module: 'groups' },

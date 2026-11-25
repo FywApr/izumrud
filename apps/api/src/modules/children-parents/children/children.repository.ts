@@ -41,7 +41,12 @@ export const CHILD_LIST_SELECT = {
   },
   documents: {
     where: { documentType: 'MEDICAL_CERTIFICATE', status: 'ACTIVE' },
-    select: { expiresAt: true },
+    select: { validFrom: true, expiresAt: true, verificationStatus: true },
+  },
+  // Отстранения: только незавершённые (для статуса «Временно отстранён»).
+  suspensions: {
+    where: { liftedAt: null },
+    select: { startsOn: true, endsOn: true, liftedAt: true },
   },
 } satisfies Prisma.ChildSelect;
 
