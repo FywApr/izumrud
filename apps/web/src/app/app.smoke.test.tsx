@@ -58,12 +58,12 @@ describe('App smoke', () => {
     ).toBeInTheDocument();
   });
 
-  it('раздел бизнес-модуля показывает состояние «Модуль готовится» без данных и кнопок', async () => {
+  it('раздел «Филиалы» без разрешения показывает отказ без данных и кнопок', async () => {
     renderWithAuth('/branches', { status: 'authenticated', user: testUser });
-    expect(await screen.findByText('Модуль готовится')).toBeInTheDocument();
+    expect(await screen.findByText('Недостаточно прав')).toBeInTheDocument();
     const main = screen.getByRole('main');
-    expect(within(main).queryAllByRole('button')).toHaveLength(0);
     expect(within(main).queryByRole('table')).not.toBeInTheDocument();
+    expect(within(main).queryByRole('button', { name: /Добавить филиал/ })).not.toBeInTheDocument();
   });
 
   it('вкладки настроек без разрешений скрыты, прямой переход показывает отказ', async () => {

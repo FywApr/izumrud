@@ -55,6 +55,15 @@ const OPERATOR: PermissionCode[] = [
   PERMISSIONS.DOCUMENTS_GENERATE,
   PERMISSIONS.CHILDREN_RESPONSIBLE_ASSIGN,
   PERMISSIONS.CLIENT_WORK_MANAGE,
+  // «Филиалы» (демо-роль уровня филиала): без создания филиалов и смены статуса.
+  PERMISSIONS.BRANCHES_READ,
+  PERMISSIONS.BRANCHES_UPDATE,
+  PERMISSIONS.BRANCH_PROFILE_READ,
+  PERMISSIONS.BRANCH_PROFILE_MANAGE,
+  PERMISSIONS.EQUIPMENT_READ,
+  PERMISSIONS.EQUIPMENT_MANAGE,
+  PERMISSIONS.EQUIPMENT_MOVE,
+  PERMISSIONS.BRANCHES_ANALYTICS_READ,
 ];
 
 async function main(): Promise<void> {
@@ -338,6 +347,17 @@ async function seedDemoCatalog(
   const hall = async (branchId: string, name: string) =>
     (await prisma.hall.findUnique({ where: { branchId_name: { branchId, name } } })) ??
     (await prisma.hall.create({ data: { organizationId, branchId, name } }));
+  // Демо-категории оснащения (справочник сети, ТЗ 2.1.17) — технические, переименовываются заказчиком.
+  for (const [i, name] of [
+    'Демо · Ковры и помосты',
+    'Демо · Гимнастические снаряды',
+    'Демо · Мебель',
+  ].entries())
+    await prisma.equipmentCategory.upsert({
+      where: { name },
+      create: { name, sortOrder: i },
+      update: {},
+    });
   const h1 = await hall(b1, 'Большой зал');
   const h2 = await hall(b1, 'Малый зал');
   const h3 = await hall(b2, 'Зал 1');

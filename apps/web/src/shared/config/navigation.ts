@@ -72,6 +72,7 @@ export const PLANNED_MODULES: Record<
   branches: {
     path: '/branches',
     tz: '2.1.14–2.1.17',
+    ready: true,
     items: [
       'Список и карточка филиала',
       'Несколько собственных филиалов с раздельным и сводным учётом',

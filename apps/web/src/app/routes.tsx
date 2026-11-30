@@ -12,7 +12,6 @@ import { LoginPage } from '@/pages/LoginPage';
 import { ChildCreatePage } from '@/pages/children/ChildCreatePage';
 import { ChildDetailPage } from '@/pages/children/ChildDetailPage';
 import { ChildrenListPage } from '@/pages/children/ChildrenListPage';
-import { ModulePlaceholderPage } from '@/pages/ModulePlaceholderPage';
 import { EnrollmentCreatePage } from '@/pages/enrollments/EnrollmentCreatePage';
 import { TariffDetailPage } from '@/pages/enrollments/TariffDetailPage';
 import { TariffsPage } from '@/pages/enrollments/TariffsPage';
@@ -25,6 +24,8 @@ import { ParentCreatePage } from '@/pages/parents/ParentCreatePage';
 import { ParentDetailPage } from '@/pages/parents/ParentDetailPage';
 import { ParentsListPage } from '@/pages/parents/ParentsListPage';
 import { NotFoundPage, RouteErrorPage } from '@/pages/NotFoundPage';
+import { BranchDetailPage } from '@/pages/branches/BranchDetailPage';
+import { BranchesListPage } from '@/pages/branches/BranchesListPage';
 import { AuditLogPage } from '@/pages/settings/AuditLogPage';
 import { ProfileSettingsPage } from '@/pages/settings/ProfileSettingsPage';
 import { RolesSettingsPage } from '@/pages/settings/RolesSettingsPage';
@@ -178,8 +179,26 @@ export const routes: RouteObject[] = [
           },
           {
             path: 'branches',
-            element: <ModulePlaceholderPage module="branches" />,
             handle: crumb((m) => m.nav.branches),
+            children: [
+              {
+                index: true,
+                element: (
+                  <RequirePermission permission={PERMISSIONS.BRANCHES_READ}>
+                    <BranchesListPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: ':id',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.BRANCHES_READ}>
+                    <BranchDetailPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.br.card.title),
+              },
+            ],
           },
           {
             path: 'groups',

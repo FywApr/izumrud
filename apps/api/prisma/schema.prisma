@@ -57,6 +57,7 @@ model Organization {
   parents     Parent[]
   files       StoredFile[]
   coaches     Coach[]
+  equipment   EquipmentItem[]
 
   @@map("organizations")
 }
@@ -64,19 +65,42 @@ model Organization {
 /// Филиал организации. Минимальный набор полей для разграничения доступа;
 /// полная карточка филиала (ТЗ 2.1.14–2.1.17) — в модуле «Филиалы».
 model Branch {
-  id             String       @id @default(uuid(7)) @db.Uuid
-  organizationId String       @map("organization_id") @db.Uuid
-  name           String       @db.VarChar(255)
-  status         RecordStatus @default(ACTIVE)
+  id              String       @id @default(uuid(7)) @db.Uuid
+  organizationId  String       @map("organization_id") @db.Uuid
+  name            String       @db.VarChar(255)
+  status          RecordStatus @default(ACTIVE)
   /// IANA-зона филиала: все даты/время занятий интерпретируются в ней.
-  timeZone       String       @default("Asia/Almaty") @map("time_zone") @db.VarChar(64)
+  timeZone        String       @default("Asia/Almaty") @map("time_zone") @db.VarChar(64)
   /// Город филиала — область цен «город» (ТЗ 2.2.1). Заполняется модулем «Филиалы» (сейчас — seed).
-  city           String?      @db.VarChar(120)
-  address        String?      @db.VarChar(500)
-  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  city            String?      @db.VarChar(120)
+  address         String?      @db.VarChar(500)
+  /// Карточка филиала (ТЗ 2.1.14). Тип филиала = тип организации-владельца (OWN/FRANCHISE).
+  phone           String?      @db.VarChar(20)
+  email           String?      @db.VarChar(255)
+  contactPerson   String?      @map("contact_person") @db.VarChar(255)
+  latitude        Decimal?     @db.Decimal(9, 6)
+  longitude       Decimal?     @db.Decimal(9, 6)
+  /// Часы работы филиала: [{ dayOfWeek, intervals: [{ from: "09:00", to: "21:00" }] }].
+  /// Не расписание занятий групп.
+  workingHours    Json?        @map("working_hours")
+  /// Администратор филиала (сотрудник с доступом к филиалу).
+  administratorId String?      @map("administrator_id") @db.Uuid
+  comment         String?
+  createdById     String?      @map("created_by_id") @db.Uuid
+  updatedById     String?      @map("updated_by_id") @db.Uuid
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   organization      Organization               @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  administrator     User?                      @relation("BranchAdministrator", fields: [administratorId], references: [id], onDelete: Restrict)
+  createdBy         User?                      @relation("BranchCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy         User?                      @relation("BranchUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  profile           BranchProfile?
+  areaChanges       BranchAreaChange[]
+  profilePhotos     BranchProfilePhoto[]
+  equipment         EquipmentItem[]
+  movementsFrom     EquipmentMovement[]        @relation("MovementFromBranch")
+  movementsTo       EquipmentMovement[]        @relation("MovementToBranch")
   assignments       AccessAssignment[]
   childBranches     ChildBranch[]
   homeParents       Parent[]
@@ -130,33 +154,43 @@ model User {
   filesUploaded        StoredFile[]
   importBatches        ImportBatch[]
 
-  priceVersionsCreated  TariffPriceVersion[]        @relation("PriceVersionCreatedBy")
-  servicesCreated       ChildService[]              @relation("ServiceCreatedBy")
-  servicesEnded         ChildService[]              @relation("ServiceEndedBy")
-  conditionsCreated     ChildServiceCondition[]     @relation("ConditionCreatedBy")
-  salesSold             ServiceSale[]               @relation("SaleSoldBy")
-  transfersCreated      ServiceTransfer[]           @relation("TransferCreatedBy")
-  changeRequestsCreated ServiceChangeRequest[]      @relation("ChangeRequestCreatedBy")
-  changeRequestEvents   ServiceChangeRequestEvent[] @relation("ChangeRequestEventActor")
-  documentsVerified     ChildDocument[]             @relation("DocumentVerifiedBy")
-  suspensionsCreated    ChildMedicalSuspension[]    @relation("SuspensionCreatedBy")
-  suspensionsLifted     ChildMedicalSuspension[]    @relation("SuspensionLiftedBy")
-  notifications         Notification[]
-  tasksAuthored         Task[]                      @relation("TaskAuthor")
-  tasksAssigned         Task[]                      @relation("TaskAssignee")
-  taskEvents            TaskEvent[]
-  taskAttachments       TaskAttachment[]
-  templatesCreated      DocumentTemplate[]
-  templateVersions      DocumentTemplateVersion[]
-  documentsGenerated    GeneratedDocument[]         @relation("GeneratedDocumentAuthor")
-  responsibleFor        ChildResponsibleAdmin[]     @relation("ResponsibleAdmin")
-  responsibleAssigned   ChildResponsibleAdmin[]     @relation("ResponsibleAssignedBy")
-  workStatusesSet       ChildWorkStatus[]
-  contactsMade          ChildContact[]              @relation("ContactAdmin")
-  salesResponsible      ServiceSale[]               @relation("SaleResponsibleAdmin")
-  expulsionsCreated     ChildExpulsion[]            @relation("ExpulsionCreatedBy")
-  documentsReadied      GeneratedDocument[]         @relation("GeneratedDocumentReadyBy")
-  documentsSigned       GeneratedDocument[]         @relation("GeneratedDocumentSignedBy")
+  priceVersionsCreated    TariffPriceVersion[]        @relation("PriceVersionCreatedBy")
+  servicesCreated         ChildService[]              @relation("ServiceCreatedBy")
+  servicesEnded           ChildService[]              @relation("ServiceEndedBy")
+  conditionsCreated       ChildServiceCondition[]     @relation("ConditionCreatedBy")
+  salesSold               ServiceSale[]               @relation("SaleSoldBy")
+  transfersCreated        ServiceTransfer[]           @relation("TransferCreatedBy")
+  changeRequestsCreated   ServiceChangeRequest[]      @relation("ChangeRequestCreatedBy")
+  changeRequestEvents     ServiceChangeRequestEvent[] @relation("ChangeRequestEventActor")
+  documentsVerified       ChildDocument[]             @relation("DocumentVerifiedBy")
+  suspensionsCreated      ChildMedicalSuspension[]    @relation("SuspensionCreatedBy")
+  suspensionsLifted       ChildMedicalSuspension[]    @relation("SuspensionLiftedBy")
+  notifications           Notification[]
+  tasksAuthored           Task[]                      @relation("TaskAuthor")
+  tasksAssigned           Task[]                      @relation("TaskAssignee")
+  taskEvents              TaskEvent[]
+  taskAttachments         TaskAttachment[]
+  templatesCreated        DocumentTemplate[]
+  templateVersions        DocumentTemplateVersion[]
+  documentsGenerated      GeneratedDocument[]         @relation("GeneratedDocumentAuthor")
+  responsibleFor          ChildResponsibleAdmin[]     @relation("ResponsibleAdmin")
+  responsibleAssigned     ChildResponsibleAdmin[]     @relation("ResponsibleAssignedBy")
+  workStatusesSet         ChildWorkStatus[]
+  contactsMade            ChildContact[]              @relation("ContactAdmin")
+  branchesAdministered    Branch[]                    @relation("BranchAdministrator")
+  branchesCreated         Branch[]                    @relation("BranchCreatedBy")
+  branchesUpdated         Branch[]                    @relation("BranchUpdatedBy")
+  branchProfilesCompleted BranchProfile[]             @relation("BranchProfileCompletedBy")
+  branchProfilesUpdated   BranchProfile[]             @relation("BranchProfileUpdatedBy")
+  areaChanges             BranchAreaChange[]
+  branchPhotos            BranchProfilePhoto[]
+  equipmentCreated        EquipmentItem[]             @relation("EquipmentCreatedBy")
+  equipmentUpdated        EquipmentItem[]             @relation("EquipmentUpdatedBy")
+  equipmentMovements      EquipmentMovement[]
+  salesResponsible        ServiceSale[]               @relation("SaleResponsibleAdmin")
+  expulsionsCreated       ChildExpulsion[]            @relation("ExpulsionCreatedBy")
+  documentsReadied        GeneratedDocument[]         @relation("GeneratedDocumentReadyBy")
+  documentsSigned         GeneratedDocument[]         @relation("GeneratedDocumentSignedBy")
 
   @@map("users")
 }
@@ -391,6 +425,8 @@ model StoredFile {
   taskAttachment    TaskAttachment?
   templateStamps    DocumentTemplateVersion[] @relation("TemplateStamp")
   generatedDocument GeneratedDocument?        @relation("GeneratedDocumentFile")
+  branchPhoto       BranchProfilePhoto?
+  equipmentPhoto    EquipmentItem?
 
   @@index([organizationId])
   @@map("files")
@@ -742,12 +778,24 @@ model Hall {
   branchId       String       @map("branch_id") @db.Uuid
   name           String       @db.VarChar(120)
   status         RecordStatus @default(ACTIVE)
+  /// Характеристика зала (ТЗ 2.1.16): площадь, назначение, период использования.
+  /// Зал не удаляется: окончание использования — `used_to` и статус ARCHIVED.
+  areaSqm        Decimal?     @map("area_sqm") @db.Decimal(9, 2)
+  purpose        String?      @db.VarChar(255)
+  usedFrom       DateTime?    @map("used_from") @db.Date
+  usedTo         DateTime?    @map("used_to") @db.Date
+  /// Часы доступности зала (недельные интервалы) — источник «доступных часов» производственной
+  /// мощности (ТЗ 2.1.16). null — график не задан: доступные часы не рассчитываются.
+  availability   Json?
+  comment        String?
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  branch Branch         @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  groups Group[]
-  slots  ScheduleSlot[]
+  branch      Branch             @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  groups      Group[]
+  slots       ScheduleSlot[]
+  areaChanges BranchAreaChange[]
+  equipment   EquipmentItem[]
 
   @@unique([id, branchId])
   @@unique([branchId, name])
@@ -1692,4 +1740,206 @@ model ChildExpulsion {
   @@index([childId, createdAt])
   @@index([organizationId, expelledOn])
   @@map("child_expulsions")
+}
+
+// ===========================================================================
+// Модуль «Филиалы»: характеристика (ТЗ 2.1.16) и оснащение (ТЗ 2.1.17)
+// ===========================================================================
+
+enum BranchProfileStatus {
+  DRAFT
+  COMPLETED
+
+  @@map("branch_profile_status")
+}
+
+/// Анкета-характеристика филиала: одна на филиал. Поля разделов — JSON по описанию полей
+/// (`BRANCH_PROFILE_SECTIONS` в packages/shared), расширяется без разрушительных миграций.
+/// Площади — отдельные столбцы с историей в `branch_area_changes`.
+model BranchProfile {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  branchId       String              @unique @map("branch_id") @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  status         BranchProfileStatus @default(DRAFT)
+  currentStep    Int                 @default(1) @map("current_step") @db.SmallInt
+  schemaVersion  Int                 @default(1) @map("schema_version") @db.SmallInt
+  data           Json                @default("{}")
+  /// Общая площадь филиала, м² (может включать коридоры, раздевалки — не равна сумме залов).
+  totalAreaSqm   Decimal?            @map("total_area_sqm") @db.Decimal(10, 2)
+  completedAt    DateTime?           @map("completed_at") @db.Timestamptz(3)
+  completedById  String?             @map("completed_by_id") @db.Uuid
+  updatedById    String?             @map("updated_by_id") @db.Uuid
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  branch      Branch @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  completedBy User?  @relation("BranchProfileCompletedBy", fields: [completedById], references: [id], onDelete: SetNull)
+  updatedBy   User?  @relation("BranchProfileUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@unique([branchId, organizationId])
+  @@map("branch_profiles")
+}
+
+enum AreaTarget {
+  BRANCH_TOTAL
+  HALL
+
+  @@map("area_target")
+}
+
+/// INITIAL — первое значение; ACTUAL_CHANGE — площадь реально изменилась с даты;
+/// CORRECTION — исправление ошибки ввода (не изменение во времени).
+enum AreaChangeKind {
+  INITIAL
+  ACTUAL_CHANGE
+  CORRECTION
+
+  @@map("area_change_kind")
+}
+
+/// История площадей филиала и залов (ТЗ 2.1.16, пометка заказчика). Append-only.
+model BranchAreaChange {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  branchId       String         @map("branch_id") @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  target         AreaTarget
+  hallId         String?        @map("hall_id") @db.Uuid
+  kind           AreaChangeKind
+  oldValue       Decimal?       @map("old_value") @db.Decimal(10, 2)
+  newValue       Decimal?       @map("new_value") @db.Decimal(10, 2)
+  /// С какой даты действует значение (для исправления — дата исправляемого значения).
+  effectiveFrom  DateTime       @map("effective_from") @db.Date
+  reason         String?
+  createdById    String?        @map("created_by_id") @db.Uuid
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  branch    Branch @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  hall      Hall?  @relation(fields: [hallId], references: [id], onDelete: Restrict)
+  createdBy User?  @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([branchId, createdAt])
+  @@map("branch_area_changes")
+}
+
+/// Фото анкеты по разделам (1–6). Не удаляются физически — архивируются.
+model BranchProfilePhoto {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  branchId       String    @map("branch_id") @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  section        Int       @db.SmallInt
+  fileId         String    @unique @map("file_id") @db.Uuid
+  caption        String?   @db.VarChar(500)
+  createdById    String?   @map("created_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  archivedAt     DateTime? @map("archived_at") @db.Timestamptz(3)
+
+  branch    Branch     @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  file      StoredFile @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  createdBy User?      @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([branchId, section])
+  @@map("branch_profile_photos")
+}
+
+/// Справочник категорий оснащения (ТЗ 2.1.17) — уровень сети, настраивается.
+model EquipmentCategory {
+  id        String       @id @default(uuid(7)) @db.Uuid
+  name      String       @unique @db.VarChar(120)
+  sortOrder Int          @default(0) @map("sort_order") @db.SmallInt
+  status    RecordStatus @default(ACTIVE)
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  items EquipmentItem[]
+
+  @@map("equipment_categories")
+}
+
+/// UNIT — индивидуально маркированная единица (свой инвентарный номер, количество 1);
+/// BATCH — количественная партия однотипных предметов.
+enum EquipmentKind {
+  UNIT
+  BATCH
+
+  @@map("equipment_kind")
+}
+
+enum EquipmentCondition {
+  NEW
+  GOOD
+  SATISFACTORY
+  NEEDS_REPAIR
+  UNUSABLE
+
+  @@map("equipment_condition")
+}
+
+/// Позиция оснащения филиала (ТЗ 2.1.17). Без бухгалтерской стоимости и амортизации.
+model EquipmentItem {
+  id              String             @id @default(uuid(7)) @db.Uuid
+  organizationId  String             @map("organization_id") @db.Uuid
+  branchId        String             @map("branch_id") @db.Uuid
+  hallId          String?            @map("hall_id") @db.Uuid
+  categoryId      String             @map("category_id") @db.Uuid
+  kind            EquipmentKind
+  name            String             @db.VarChar(255)
+  /// UNIT — уникален в организации; BATCH — необязательная метка партии.
+  inventoryNumber String?            @map("inventory_number") @db.VarChar(64)
+  quantity        Int
+  unit            String             @default("шт.") @db.VarChar(20)
+  condition       EquipmentCondition @default(GOOD)
+  status          RecordStatus       @default(ACTIVE)
+  receivedOn      DateTime?          @map("received_on") @db.Date
+  comment         String?
+  photoFileId     String?            @unique @map("photo_file_id") @db.Uuid
+  createdById     String?            @map("created_by_id") @db.Uuid
+  updatedById     String?            @map("updated_by_id") @db.Uuid
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch       Branch              @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  hall         Hall?               @relation(fields: [hallId], references: [id], onDelete: Restrict)
+  category     EquipmentCategory   @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  photo        StoredFile?         @relation(fields: [photoFileId], references: [id], onDelete: Restrict)
+  createdBy    User?               @relation("EquipmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy    User?               @relation("EquipmentUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  movementsOut EquipmentMovement[] @relation("MovementSourceItem")
+  movementsIn  EquipmentMovement[] @relation("MovementTargetItem")
+
+  @@index([branchId, status])
+  @@index([organizationId, inventoryNumber])
+  @@map("equipment_items")
+}
+
+/// Перемещение оснащения между филиалами/залами (ТЗ 2.1.17). Append-only; ключ запроса
+/// исключает повторное выполнение одной операции.
+model EquipmentMovement {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  sourceItemId   String   @map("source_item_id") @db.Uuid
+  targetItemId   String   @map("target_item_id") @db.Uuid
+  fromBranchId   String   @map("from_branch_id") @db.Uuid
+  toBranchId     String   @map("to_branch_id") @db.Uuid
+  fromHallId     String?  @map("from_hall_id") @db.Uuid
+  toHallId       String?  @map("to_hall_id") @db.Uuid
+  quantity       Int
+  movedOn        DateTime @map("moved_on") @db.Date
+  reason         String
+  comment        String?
+  requestKey     String   @unique @map("request_key") @db.VarChar(64)
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  sourceItem EquipmentItem @relation("MovementSourceItem", fields: [sourceItemId], references: [id], onDelete: Restrict)
+  targetItem EquipmentItem @relation("MovementTargetItem", fields: [targetItemId], references: [id], onDelete: Restrict)
+  fromBranch Branch        @relation("MovementFromBranch", fields: [fromBranchId], references: [id], onDelete: Restrict)
+  toBranch   Branch        @relation("MovementToBranch", fields: [toBranchId], references: [id], onDelete: Restrict)
+  createdBy  User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([sourceItemId, createdAt])
+  @@index([targetItemId, createdAt])
+  @@index([fromBranchId, createdAt])
+  @@index([toBranchId, createdAt])
+  @@map("equipment_movements")
 }

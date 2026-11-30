@@ -51,7 +51,7 @@ test('открытие приложения → вход → профиль → 
   await page.goto('/groups');
   await expect(page.getByRole('heading', { name: 'Группы и залы' })).toBeVisible();
   await page.goto('/branches');
-  await expect(page.getByText('Модуль готовится')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Филиалы' })).toBeVisible();
 
   // 6. Выход.
   await page.getByTestId('user-menu-trigger').click();

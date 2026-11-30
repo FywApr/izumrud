@@ -61,6 +61,18 @@ export const PERMISSIONS = {
   CHILDREN_RESPONSIBLE_ASSIGN: 'children.responsible.assign',
   CLIENT_WORK_MANAGE: 'client_work.manage',
   CLIENT_WORK_CONFIGURE: 'client_work.configure',
+
+  // Модуль «Филиалы» (ТЗ 2.1.14–2.1.17)
+  BRANCHES_READ: 'branches.read',
+  BRANCHES_CREATE: 'branches.create',
+  BRANCHES_UPDATE: 'branches.update',
+  BRANCHES_STATUS: 'branches.status',
+  BRANCH_PROFILE_READ: 'branches.profile.read',
+  BRANCH_PROFILE_MANAGE: 'branches.profile.manage',
+  EQUIPMENT_READ: 'equipment.read',
+  EQUIPMENT_MANAGE: 'equipment.manage',
+  EQUIPMENT_MOVE: 'equipment.move',
+  BRANCHES_ANALYTICS_READ: 'branches.analytics.read',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -283,6 +295,56 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
     code: PERMISSIONS.CLIENT_WORK_CONFIGURE,
     module: 'client_work',
     description: 'Настройка порогов зоны риска',
+  },
+  {
+    code: PERMISSIONS.BRANCHES_READ,
+    module: 'branches',
+    description: 'Просмотр реестра и карточки филиалов',
+  },
+  {
+    code: PERMISSIONS.BRANCHES_CREATE,
+    module: 'branches',
+    description: 'Создание филиала в своей организации',
+  },
+  {
+    code: PERMISSIONS.BRANCHES_UPDATE,
+    module: 'branches',
+    description: 'Изменение карточки филиала: контакты, график, администратор',
+  },
+  {
+    code: PERMISSIONS.BRANCHES_STATUS,
+    module: 'branches',
+    description: 'Смена статуса филиала (действует / архив)',
+  },
+  {
+    code: PERMISSIONS.BRANCH_PROFILE_READ,
+    module: 'branches',
+    description: 'Просмотр характеристики филиала и истории площадей',
+  },
+  {
+    code: PERMISSIONS.BRANCH_PROFILE_MANAGE,
+    module: 'branches',
+    description: 'Заполнение и корректировка характеристики филиала, залы и площади',
+  },
+  {
+    code: PERMISSIONS.EQUIPMENT_READ,
+    module: 'equipment',
+    description: 'Просмотр оснащения филиала',
+  },
+  {
+    code: PERMISSIONS.EQUIPMENT_MANAGE,
+    module: 'equipment',
+    description: 'Учёт оснащения; категории оснащения — на уровне сети',
+  },
+  {
+    code: PERMISSIONS.EQUIPMENT_MOVE,
+    module: 'equipment',
+    description: 'Перемещение оснащения между филиалами и залами',
+  },
+  {
+    code: PERMISSIONS.BRANCHES_ANALYTICS_READ,
+    module: 'branches',
+    description: 'Производственная мощность и показатели филиала',
   },
 ];
 
