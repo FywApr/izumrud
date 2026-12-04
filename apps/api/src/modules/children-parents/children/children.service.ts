@@ -115,6 +115,17 @@ export class ChildrenService {
       and.push({ birthDate: birthDateRangeForAge(today, query.ageFrom, query.ageTo) });
     }
     if (query.medical) and.push(this.medicalWhere(query.medical, today));
+    // ТЗ 2.1.25: ребёнок виден в рабочем списке с момента записи на пробное, до его проведения.
+    if (query.trial)
+      and.push({
+        trialBookings: {
+          some: {
+            status: query.trial === 'UPCOMING' ? 'BOOKED' : { not: 'CANCELLED' },
+            ...(query.trial === 'UPCOMING' ? { lesson: { endsAt: { gt: new Date() } } } : {}),
+            ...(query.branchId ? { branchId: query.branchId } : {}),
+          },
+        },
+      });
     if (query.search) and.push(...this.searchWhere(ctx, query.search));
 
     const direction = query.sortOrder;

@@ -4,6 +4,7 @@ import {
   FinanceNotConnectedAdapter,
   FinancialOperationsPort,
 } from './financial-operations.port.js';
+import { SystemTasksService } from './system-tasks.service.js';
 import { TasksController } from './tasks.controller.js';
 import { TasksService } from './tasks.service.js';
 
@@ -13,9 +14,10 @@ import { TasksService } from './tasks.service.js';
   controllers: [TasksController],
   providers: [
     TasksService,
+    SystemTasksService,
     // Модуль «Финансы» заменит адаптер своей реализацией порта.
     { provide: FinancialOperationsPort, useClass: FinanceNotConnectedAdapter },
   ],
-  exports: [TasksService, FinancialOperationsPort],
+  exports: [TasksService, SystemTasksService, FinancialOperationsPort],
 })
 export class TasksModule {}

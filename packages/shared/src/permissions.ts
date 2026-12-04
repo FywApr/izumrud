@@ -73,6 +73,24 @@ export const PERMISSIONS = {
   EQUIPMENT_MANAGE: 'equipment.manage',
   EQUIPMENT_MOVE: 'equipment.move',
   BRANCHES_ANALYTICS_READ: 'branches.analytics.read',
+
+  // Модуль «Группы и залы»: расписание, посещаемость, пробные (ТЗ 2.1.18–2.1.27).
+  // Группы — существующие groups.read / groups.manage. Права «*.own» — только занятия и группы,
+  // где пользователь является тренером (coaches.user_id), в пределах области назначения.
+  SCHEDULE_READ: 'schedule.read',
+  SCHEDULE_READ_OWN: 'schedule.read.own',
+  SCHEDULE_MANAGE: 'schedule.manage',
+  SCHEDULE_TRANSFER_REQUEST: 'schedule.transfer.request',
+  SCHEDULE_TRANSFER_APPROVE: 'schedule.transfer.approve',
+  ATTENDANCE_READ: 'attendance.read',
+  ATTENDANCE_MARK: 'attendance.mark',
+  ATTENDANCE_MARK_OWN: 'attendance.mark.own',
+  ATTENDANCE_CORRECT: 'attendance.correct',
+  TRIALS_READ: 'trials.read',
+  TRIALS_MANAGE: 'trials.manage',
+  TRIALS_FEEDBACK: 'trials.feedback',
+  TRIALS_FEEDBACK_OWN: 'trials.feedback.own',
+  TRIALS_ANALYTICS_READ: 'trials.analytics.read',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -345,6 +363,76 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
     code: PERMISSIONS.BRANCHES_ANALYTICS_READ,
     module: 'branches',
     description: 'Производственная мощность и показатели филиала',
+  },
+  {
+    code: PERMISSIONS.SCHEDULE_READ,
+    module: 'schedule',
+    description: 'Календарь занятий, залов и тренеров в своей области',
+  },
+  {
+    code: PERMISSIONS.SCHEDULE_READ_OWN,
+    module: 'schedule',
+    description: 'Свои группы и занятия (тренер) в разрешённых филиалах',
+  },
+  {
+    code: PERMISSIONS.SCHEDULE_MANAGE,
+    module: 'schedule',
+    description: 'Разовые занятия, переносы, отмены, праздники и замены (методист)',
+  },
+  {
+    code: PERMISSIONS.SCHEDULE_TRANSFER_REQUEST,
+    module: 'schedule',
+    description: 'Заявка на перенос своего занятия',
+  },
+  {
+    code: PERMISSIONS.SCHEDULE_TRANSFER_APPROVE,
+    module: 'schedule',
+    description: 'Согласование заявок на перенос занятий (методист)',
+  },
+  {
+    code: PERMISSIONS.ATTENDANCE_READ,
+    module: 'attendance',
+    description: 'Табель посещаемости, история отметок и выгрузка',
+  },
+  {
+    code: PERMISSIONS.ATTENDANCE_MARK,
+    module: 'attendance',
+    description: 'Отметка посещаемости на занятиях филиала',
+  },
+  {
+    code: PERMISSIONS.ATTENDANCE_MARK_OWN,
+    module: 'attendance',
+    description: 'Отметка посещаемости на своих занятиях (тренер)',
+  },
+  {
+    code: PERMISSIONS.ATTENDANCE_CORRECT,
+    module: 'attendance',
+    description: 'Исправление отметок прошедших дней с указанием причины',
+  },
+  {
+    code: PERMISSIONS.TRIALS_READ,
+    module: 'trials',
+    description: 'Записи на пробные занятия и обратная связь',
+  },
+  {
+    code: PERMISSIONS.TRIALS_MANAGE,
+    module: 'trials',
+    description: 'Запись на пробное занятие и её отмена',
+  },
+  {
+    code: PERMISSIONS.TRIALS_FEEDBACK,
+    module: 'trials',
+    description: 'Заполнение и изменение обратной связи после пробного в филиале',
+  },
+  {
+    code: PERMISSIONS.TRIALS_FEEDBACK_OWN,
+    module: 'trials',
+    description: 'Обратная связь после своих пробных занятий (тренер)',
+  },
+  {
+    code: PERMISSIONS.TRIALS_ANALYTICS_READ,
+    module: 'trials',
+    description: 'Аналитика пробных занятий и конверсии в первую продажу',
   },
 ];
 

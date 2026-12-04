@@ -56,6 +56,20 @@ describe('App smoke', () => {
     expect(
       screen.getByRole('heading', { name: /Здравствуйте, Тестовый Пользователь/ }),
     ).toBeInTheDocument();
+    // Расписание, посещаемость и пробные видны только при правах (в т. ч. «своих» для тренера).
+    for (const label of ['Расписание', 'Посещаемость', 'Пробные занятия'])
+      expect(within(nav).queryByRole('link', { name: label })).not.toBeInTheDocument();
+  });
+
+  it('тренер с правами «свои занятия» видит расписание и посещаемость', async () => {
+    renderWithAuth('/', {
+      status: 'authenticated',
+      user: { ...testUser, permissions: ['schedule.read.own', 'attendance.mark.own'] },
+    });
+    const nav = await screen.findByRole('navigation', { name: 'Разделы' });
+    expect(within(nav).getByRole('link', { name: 'Расписание' })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Посещаемость' })).toBeInTheDocument();
+    expect(within(nav).queryByRole('link', { name: 'Пробные занятия' })).not.toBeInTheDocument();
   });
 
   it('раздел «Филиалы» без разрешения показывает отказ без данных и кнопок', async () => {

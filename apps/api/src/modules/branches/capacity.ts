@@ -60,14 +60,26 @@ export function hallInUse(hall: CapacityHall, date: string): boolean {
 
 /**
  * Часы зала за период. Доступные: сумма интервалов графика по дням использования зала;
- * занятые: слоты расписания групп, действовавшие в дату. Исключения расписания (праздники,
- * переносы) — модуль «Группы и залы», пока не учитываются.
+ * занятые: внутри сформированного календаря — фактические занятия (с исключениями), вне его —
+ * проекция версий регулярного шаблона, действовавших в дату.
  */
+/** Сформированный календарь занятий филиала: даты, за которые занятость берётся из `lessons`. */
+export interface CalendarWindow {
+  from: string;
+  to: string;
+}
+
+/** Минуты запланированных занятий (не отменённых, не праздничных, не перенесённых) по залу и дате. */
+export type LessonMinutes = ReadonlyMap<string, number>;
+export const lessonKey = (hallId: string, date: string) => `${hallId}:${date}`;
+
 export function hallHours(
   hall: CapacityHall,
   slots: readonly CapacitySlot[],
   from: string,
   to: string,
+  calendar: CalendarWindow | null = null,
+  lessons: LessonMinutes = new Map(),
 ): HallHours {
   let available: number | null = hall.availability ? 0 : null;
   let occupied = 0;
@@ -75,6 +87,12 @@ export function hallHours(
   for (const { date, dayOfWeek } of eachDate(from, to)) {
     if (available !== null && hallInUse(hall, date))
       available += weeklyMinutes(hall.availability as WeeklySchedule, dayOfWeek);
+    // Внутри сформированного календаря — фактические занятия: отмены и праздники не занимают
+    // зал, перенос учитывается один раз (исходное занятие «Перенесено» не считается).
+    if (calendar && calendar.from <= date && date <= calendar.to) {
+      occupied += lessons.get(lessonKey(hall.id, date)) ?? 0;
+      continue;
+    }
     for (const s of own)
       if (
         s.dayOfWeek === dayOfWeek &&

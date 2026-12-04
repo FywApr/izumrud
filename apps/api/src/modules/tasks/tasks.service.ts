@@ -99,6 +99,9 @@ const DEFAULT_SETTINGS = {
   accountingHeadUserId: null as string | null,
 };
 
+/** Системные задачи модуля «Группы и залы»: создаются и закрываются фоновыми проверками. */
+const SYSTEM_TASK_KINDS: readonly string[] = ['ATTENDANCE_MISSING', 'TRIAL_FEEDBACK'];
+
 /** Действия, требующие проведённой финансовой операции для запросов в отдел учёта. */
 const FINAL_ACTIONS: readonly TaskAction[] = ['approve', 'complete'];
 
@@ -802,6 +805,12 @@ export class TasksService {
     if (!rule.from.includes(task.status))
       throw AppException.conflict('Действие недоступно в текущем статусе задачи');
     if (!this.canAct(ctx, task, action)) throw AppException.forbidden('Нет прав на это действие');
+    // Системные задачи (ТЗ 2.1.21, 2.1.26) закрываются автоматически после заполнения посещаемости
+    // или обратной связи — вручную их нельзя выполнить без обязательных данных.
+    if (SYSTEM_TASK_KINDS.includes(task.kind) && rule.to === 'DONE')
+      throw AppException.conflict(
+        'Задача закроется автоматически после заполнения посещаемости или обратной связи',
+      );
     if (
       rule.commentRequired &&
       !(action === 'cancel' && task.status === 'DRAFT') &&
@@ -1134,6 +1143,8 @@ export class TasksService {
           { status: { in: [...SLA_RUNNING_STATUSES] }, dueAt: { lt: now } },
           { status: 'NEEDS_INFO', pausedAt: { not: null } },
         ],
+        // Эскалации системных задач посещаемости и пробных — в модуле расписания (свои сроки).
+        kind: { notIn: ['ATTENDANCE_MISSING', 'TRIAL_FEEDBACK'] },
       },
       include: { branch: { select: { timeZone: true } } },
     });

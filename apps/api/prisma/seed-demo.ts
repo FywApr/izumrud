@@ -64,6 +64,21 @@ const OPERATOR: PermissionCode[] = [
   PERMISSIONS.EQUIPMENT_MANAGE,
   PERMISSIONS.EQUIPMENT_MOVE,
   PERMISSIONS.BRANCHES_ANALYTICS_READ,
+  // «Группы и залы»: календарь, отметки и пробные филиала; без изменения расписания и согласования.
+  PERMISSIONS.SCHEDULE_READ,
+  PERMISSIONS.ATTENDANCE_READ,
+  PERMISSIONS.ATTENDANCE_MARK,
+  PERMISSIONS.TRIALS_READ,
+  PERMISSIONS.TRIALS_MANAGE,
+  PERMISSIONS.TRIALS_FEEDBACK,
+];
+/** Демо-тренер: только свои занятия (права «*.own») и заявка на перенос. */
+const COACH_ROLE_CODE = 'demo_coach';
+const COACH: PermissionCode[] = [
+  PERMISSIONS.SCHEDULE_READ_OWN,
+  PERMISSIONS.ATTENDANCE_MARK_OWN,
+  PERMISSIONS.TRIALS_FEEDBACK_OWN,
+  PERMISSIONS.SCHEDULE_TRANSFER_REQUEST,
 ];
 
 async function main(): Promise<void> {
@@ -124,6 +139,67 @@ async function main(): Promise<void> {
           organizationId: org.id,
           branchId: b1.id,
         },
+      });
+    }
+
+    // Демо-тренер — только если заданы E2E_COACH_EMAIL / E2E_COACH_PASSWORD (секреты — в .env).
+    const coachEmail = process.env.E2E_COACH_EMAIL?.trim().toLowerCase();
+    const coachPassword = process.env.E2E_COACH_PASSWORD ?? '';
+    if (
+      coachEmail &&
+      coachPassword.length >= PASSWORD_MIN_LENGTH &&
+      !/CHANGE_ME/i.test(coachPassword)
+    ) {
+      const coachRole = await prisma.role.upsert({
+        where: { code: COACH_ROLE_CODE },
+        create: {
+          code: COACH_ROLE_CODE,
+          name: 'Демо: тренер',
+          description: 'Только для разработки и E2E',
+          isSystem: false,
+        },
+        update: {},
+      });
+      const coachPermissions = await prisma.permission.findMany({ where: { code: { in: COACH } } });
+      await prisma.rolePermission.createMany({
+        data: coachPermissions.map((p) => ({ roleId: coachRole.id, permissionId: p.id })),
+        skipDuplicates: true,
+      });
+      const coachUser =
+        (await prisma.user.findUnique({ where: { email: coachEmail } })) ??
+        (await prisma.user.create({
+          data: {
+            email: coachEmail,
+            fullName: 'Демо Тренер',
+            passwordHash: await argon2.hash(coachPassword, ARGON2_OPTIONS),
+          },
+        }));
+      if (
+        !(await prisma.accessAssignment.findFirst({
+          where: { userId: coachUser.id, roleId: coachRole.id, branchId: b1.id, validTo: null },
+        }))
+      )
+        await prisma.accessAssignment.create({
+          data: {
+            userId: coachUser.id,
+            roleId: coachRole.id,
+            scopeType: 'BRANCH',
+            organizationId: org.id,
+            branchId: b1.id,
+          },
+        });
+      const coach =
+        (await prisma.coach.findFirst({ where: { userId: coachUser.id } })) ??
+        (await prisma.coach.create({
+          data: {
+            organizationId: org.id,
+            fullName: 'Демо Тренер (тестовые данные)',
+            userId: coachUser.id,
+          },
+        }));
+      await prisma.coachBranch.createMany({
+        data: [{ coachId: coach.id, branchId: b1.id, organizationId: org.id }],
+        skipDuplicates: true,
       });
     }
 

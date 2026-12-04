@@ -42,6 +42,8 @@ export interface ChildListQuery {
   ageFrom?: number;
   ageTo?: number;
   medical?: 'HAS_CLEARANCE' | 'CLEARED' | 'EXPIRING' | 'NONE' | 'SUSPENDED';
+  /** ТЗ 2.1.25: фильтр «Пробное занятие». */
+  trial?: 'UPCOMING' | 'ANY';
   sortBy?: 'name' | 'birthDate' | 'createdAt' | 'code' | 'status';
   sortOrder?: 'asc' | 'desc';
 }

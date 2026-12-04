@@ -5,19 +5,18 @@ import {
   TRAINING_LEVELS,
   WEEKDAYS,
   WEEKDAY_SHORT,
-  type GroupView,
+  type CoachView,
   type TrainingLevel,
 } from '@izumrud/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Info, Plus, Trash2, X } from 'lucide-react';
+import { Info, Plus, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
+import { groupsRegistryApi } from '@/shared/api/schedule-api';
+import { GroupsRegistry } from './GroupsRegistry';
 import { toast } from 'sonner';
-import { EmptyState } from '@/components/common/EmptyState';
-import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import { slotLabel } from '@/components/enrollments/schedule';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -310,160 +309,6 @@ function GroupDialog({
   );
 }
 
-function GroupCard({ group, canManage }: { group: GroupView; canManage: boolean }) {
-  const m = useMessages().en;
-  const g = m.groups;
-  const invalidate = useInvalidate();
-  const [slot, setSlot] = useState<SlotInput>({
-    dayOfWeek: 2,
-    startTime: '17:00',
-    endTime: '18:00',
-  });
-  const [adding, setAdding] = useState(false);
-  const onError = (error: unknown) => toast.error(toApiError(error).message);
-  const add = useMutation({
-    mutationFn: () => catalogApi.addSlot(group.id, slot),
-    onSuccess: () => {
-      invalidate();
-      setAdding(false);
-    },
-    onError,
-  });
-  const remove = useMutation({
-    mutationFn: (slotId: string) => catalogApi.archiveSlot(group.id, slotId),
-    onSuccess: invalidate,
-    onError,
-  });
-  const status = useMutation({
-    mutationFn: () =>
-      catalogApi.updateGroup(group.id, {
-        status: group.status === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE',
-      }),
-    onSuccess: invalidate,
-    onError,
-  });
-  // ТЗ 2.1.19: смешанная группа — согласованные дополнительные уровни без второй группы.
-  const levels = useMutation({
-    mutationFn: (additionalLevels: TrainingLevel[]) =>
-      catalogApi.updateGroup(group.id, { additionalLevels }),
-    onSuccess: invalidate,
-    onError,
-  });
-  return (
-    <li className="surface space-y-3 p-4" data-testid="group-card">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <p className="font-semibold">{group.name}</p>
-          <p className="text-sm text-muted-foreground">
-            {group.branch.name} · {group.direction.name} · {TRAINING_LEVEL_LABELS[group.level]}
-            {group.additionalLevels.length
-              ? ` + ${group.additionalLevels.map((l) => TRAINING_LEVEL_LABELS[l]).join(', ')}`
-              : ''}
-            {group.isCompetitive ? ` · ${g.competitive.toLowerCase()}` : ''}
-          </p>
-          {canManage && group.status === 'ACTIVE' ? (
-            <div className="mt-1 flex flex-wrap gap-3" aria-label={m.v2.additionalLevels}>
-              {TRAINING_LEVELS.filter((l) => l !== group.level).map((l) => (
-                <label key={l} className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Checkbox
-                    checked={group.additionalLevels.includes(l)}
-                    disabled={levels.isPending}
-                    onCheckedChange={(c) =>
-                      levels.mutate(
-                        c
-                          ? [...group.additionalLevels, l]
-                          : group.additionalLevels.filter((x) => x !== l),
-                      )
-                    }
-                  />
-                  + {TRAINING_LEVEL_LABELS[l]}
-                </label>
-              ))}
-            </div>
-          ) : null}
-          <p className="text-sm">
-            {group.coach.fullName} · {group.hall.name}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <StatusBadge
-            label={`${g.occupancy}: ${group.activeServices}/${group.capacity}`}
-            tone={group.activeServices >= group.capacity ? 'warning' : 'success'}
-          />
-          {group.status === 'ARCHIVED' ? <StatusBadge label={m.common.archived} /> : null}
-          {canManage ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={status.isPending}
-              onClick={() => status.mutate()}
-            >
-              {group.status === 'ACTIVE' ? g.archive : g.restore}
-            </Button>
-          ) : null}
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {group.slots.map((s) => (
-          <span
-            key={s.id}
-            className="inline-flex h-8 items-center gap-1 rounded-lg bg-accent px-2.5 text-sm tabular-nums"
-          >
-            {slotLabel(s)}
-            {canManage ? (
-              <button
-                type="button"
-                className="rounded p-0.5 text-muted-foreground hover:text-destructive"
-                aria-label={`${g.removeSlot}: ${slotLabel(s)}`}
-                onClick={() => remove.mutate(s.id)}
-              >
-                <Trash2 className="size-3.5" aria-hidden />
-              </button>
-            ) : null}
-          </span>
-        ))}
-        {canManage && group.status === 'ACTIVE' ? (
-          adding ? (
-            <span className="inline-flex flex-wrap items-center gap-2">
-              <SimpleSelect
-                label={g.day}
-                value={String(slot.dayOfWeek)}
-                onChange={(v) => setSlot((s) => ({ ...s, dayOfWeek: Number(v) }))}
-                items={WEEKDAYS.map((d) => ({ value: String(d), label: WEEKDAY_SHORT[d]! }))}
-              />
-              <Input
-                className="w-28"
-                aria-label={g.start}
-                type="time"
-                value={slot.startTime}
-                onChange={(e) => setSlot((s) => ({ ...s, startTime: e.target.value }))}
-              />
-              <Input
-                className="w-28"
-                aria-label={g.end}
-                type="time"
-                value={slot.endTime}
-                onChange={(e) => setSlot((s) => ({ ...s, endTime: e.target.value }))}
-              />
-              <Button size="sm" disabled={add.isPending} onClick={() => add.mutate()}>
-                {m.common.save}
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setAdding(false)}>
-                {m.common.cancel}
-              </Button>
-            </span>
-          ) : (
-            <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
-              <Plus aria-hidden />
-              {g.addSlot}
-            </Button>
-          )
-        ) : null}
-      </div>
-    </li>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Тренеры, залы, направления
 // ---------------------------------------------------------------------------
@@ -474,6 +319,42 @@ function useCoachCategories() {
     queryKey: ['coach-categories'],
     queryFn: () => tariffsApi.coachCategories(),
   });
+}
+
+const NO_USER = '__no_user__';
+
+/** Учётная запись тренера (ТЗ 2.1.21): тренер видит и отмечает только свои занятия. */
+function CoachUserSelect({ coach }: { coach: CoachView }) {
+  const invalidate = useInvalidate();
+  const branchId = coach.branches[0]?.id;
+  const candidates = useQuery({
+    queryKey: ['coach-user-candidates', branchId],
+    queryFn: () => groupsRegistryApi.coachUsers(branchId!),
+    enabled: Boolean(branchId),
+  });
+  const mutation = useMutation({
+    mutationFn: (userId: string | null) => catalogApi.updateCoach(coach.id, { userId }),
+    onSuccess: () => {
+      invalidate();
+      toast.success('Учётная запись тренера сохранена');
+    },
+    onError: (error) => toast.error(toApiError(error).message),
+  });
+  const items = [
+    { value: NO_USER, label: 'Без учётной записи' },
+    ...(coach.user ? [{ value: coach.user.id, label: coach.user.fullName }] : []),
+    ...(candidates.data ?? []).map((u) => ({ value: u.id, label: u.fullName })),
+  ];
+  return (
+    <div className="w-52">
+      <SimpleSelect
+        label={`Учётная запись: ${coach.fullName}`}
+        value={coach.user?.id ?? NO_USER}
+        onChange={(v) => mutation.mutate(v === NO_USER ? null : v)}
+        items={items}
+      />
+    </div>
+  );
 }
 
 /** Категория тренера (ТЗ 2.2.3): смена не меняет цену уже оформленных услуг. */
@@ -677,10 +558,6 @@ export function GroupsPage() {
   const [params, setParams] = useSearchParams();
   const tab = (TABS.includes(params.get('tab') as Tab) ? params.get('tab') : 'groups') as Tab;
   const [dialog, setDialog] = useState<Tab | null>(null);
-  const groups = useQuery({
-    queryKey: ['catalog', 'groups'],
-    queryFn: () => catalogApi.groups({ includeArchived: true }),
-  });
   const coaches = useQuery({
     queryKey: ['catalog', 'coaches'],
     queryFn: () => catalogApi.coaches({ includeArchived: true }),
@@ -777,17 +654,7 @@ export function GroupsPage() {
           ))}
         </TabsList>
         <TabsContent value="groups" className="pt-4">
-          {groups.isLoading ? (
-            <LoadingSkeleton variant="table" />
-          ) : (groups.data ?? []).length === 0 ? (
-            <EmptyState title={g.empty} />
-          ) : (
-            <ul className="space-y-3">
-              {(groups.data ?? []).map((group) => (
-                <GroupCard key={group.id} group={group} canManage={canManage} />
-              ))}
-            </ul>
-          )}
+          <GroupsRegistry />
         </TabsContent>
         <TabsContent value="coaches" className="pt-4">
           <ul className="surface px-4">
@@ -801,7 +668,12 @@ export function GroupsPage() {
                 c.status,
                 () => toggleCoach.mutate(c),
                 canManage && c.status === 'ACTIVE' ? (
-                  <CoachCategorySelect coachId={c.id} value={c.category?.id ?? null} />
+                  <>
+                    <CoachUserSelect coach={c} />
+                    <CoachCategorySelect coachId={c.id} value={c.category?.id ?? null} />
+                  </>
+                ) : c.user ? (
+                  <span className="text-xs text-muted-foreground">{c.user.fullName}</span>
                 ) : null,
               ),
             )}
@@ -813,7 +685,15 @@ export function GroupsPage() {
         <TabsContent value="halls" className="pt-4">
           <ul className="surface px-4">
             {(halls.data ?? []).map((h) =>
-              row(h.id, h.name, h.branchName, h.status, () => toggleHall.mutate(h)),
+              row(
+                h.id,
+                <Link to={`/halls/${h.id}`} className="hover:text-primary hover:underline">
+                  {h.name}
+                </Link>,
+                h.branchName,
+                h.status,
+                () => toggleHall.mutate(h),
+              ),
             )}
             {halls.data?.length === 0 ? (
               <li className="py-4 text-sm text-muted-foreground">{g.empty}</li>

@@ -25,7 +25,10 @@ export function BrandMark({ className }: { className?: string }) {
 export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const m = useMessages();
   const { can } = useAuth();
-  const items = NAV_ITEMS.filter((item) => !item.permission || can(item.permission));
+  const items = NAV_ITEMS.filter(
+    (item) =>
+      (!item.permission || can(item.permission)) && (!item.anyOf || item.anyOf.some((p) => can(p))),
+  );
   const { pathname } = useLocation();
   const extraActive = (paths?: string[]) =>
     (paths ?? []).some((path) => pathname === path || pathname.startsWith(`${path}/`));

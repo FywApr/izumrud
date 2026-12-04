@@ -237,7 +237,7 @@ function GroupsTab({ branch }: { branch: BranchDetail }) {
       title={m.related.groupsTitle}
       action={
         <Button asChild variant="outline" size="sm">
-          <Link to="/groups">{m.related.openGroups}</Link>
+          <Link to={`/groups?branchId=${branch.id}`}>{m.related.openGroups}</Link>
         </Button>
       }
     >
@@ -253,7 +253,12 @@ function GroupsTab({ branch }: { branch: BranchDetail }) {
               className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
             >
               <span className="min-w-0">
-                <span className="font-medium">{g.name}</span>
+                <Link
+                  to={`/groups/${g.id}`}
+                  className="font-medium hover:text-primary hover:underline"
+                >
+                  {g.name}
+                </Link>
                 <span className="block text-xs text-muted-foreground">
                   {g.direction.name} · {TRAINING_LEVEL_LABELS[g.level]} · {g.coach.fullName} ·{' '}
                   {g.hall.name}
@@ -285,14 +290,27 @@ function HallsTab({ branch }: { branch: BranchDetail }) {
   });
   if (!branch.abilities.readGroups) return <Unavailable text={m.unavailable.noAccess} />;
   return (
-    <PanelCard icon={CalendarClock} title={m.related.hallsTitle}>
+    <PanelCard
+      icon={CalendarClock}
+      title={m.related.hallsTitle}
+      action={
+        <Button asChild variant="outline" size="sm">
+          <Link to={`/schedule?branchId=${branch.id}`}>{m.related.openSchedule}</Link>
+        </Button>
+      }
+    >
       <p className="mb-3 text-xs text-muted-foreground">{m.related.scheduleNote}</p>
       <ul className="space-y-3">
         {(halls.data ?? []).map((h) => {
           const inHall = (groups.data ?? []).filter((g) => g.hall.id === h.id);
           return (
             <li key={h.id} className="rounded-xl border border-border/70 p-3 text-sm">
-              <p className="font-medium">{h.name}</p>
+              <Link
+                to={`/halls/${h.id}`}
+                className="font-medium hover:text-primary hover:underline"
+              >
+                {h.name}
+              </Link>
               {inHall.length === 0 ? (
                 <p className="text-xs text-muted-foreground">{m.related.noGroups}</p>
               ) : (

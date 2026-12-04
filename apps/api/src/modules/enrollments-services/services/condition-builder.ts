@@ -19,7 +19,7 @@ import {
   RuleViolation,
   classifySale,
   computePrice,
-  groupIncompatibility,
+  groupTariffAvailability,
   plannedEndDate,
   requiresGroup,
   resolveDiscount,
@@ -229,13 +229,14 @@ export class ConditionBuilder {
             where: { archivedAt: null },
             select: { id: true, dayOfWeek: true, startMinute: true, endMinute: true },
           },
+          tariffOverrides: { where: { revokedAt: null }, select: { tariffId: true, mode: true } },
         },
       });
       if (!row || row.status !== 'ACTIVE' || row.branchId !== branch.id)
         throw new RuleViolation('Группа не найдена в выбранном филиале');
       if (input.coachId && input.coachId !== row.coachId)
         throw new RuleViolation('Группу ведёт другой тренер');
-      const reason = groupIncompatibility(tariff, row);
+      const reason = groupTariffAvailability(tariff, row);
       if (reason) throw new RuleViolation(`Тариф несовместим с группой: ${reason}`);
       slots = validateSelectedSlots(tariff, row.slots, input.slotIds);
       group = { id: row.id, name: row.name };

@@ -17,6 +17,8 @@ export interface ChildrenFilterState {
   ageFrom?: number;
   ageTo?: number;
   medical?: MedicalFilter;
+  /** ТЗ 2.1.25: «Пробное занятие» — записанные на пробное (виден МОПу с момента записи). */
+  trial?: 'UPCOMING' | 'ANY';
   sortBy: 'name' | 'birthDate' | 'createdAt' | 'code' | 'status';
   sortOrder: 'asc' | 'desc';
 }
@@ -43,7 +45,8 @@ export function ChildrenFilters({ value, onChange, onReset }: ChildrenFiltersPro
     value.branchId ||
     value.ageFrom !== undefined ||
     value.ageTo !== undefined ||
-    value.medical,
+    value.medical ||
+    value.trial,
   );
   const toAge = (raw: string) => {
     if (raw === '') return undefined;
@@ -59,6 +62,7 @@ export function ChildrenFilters({ value, onChange, onReset }: ChildrenFiltersPro
     value.ageFrom,
     value.ageTo,
     value.medical,
+    value.trial,
   ].filter((v) => v !== undefined).length;
 
   return (
@@ -161,6 +165,16 @@ export function ChildrenFilters({ value, onChange, onReset }: ChildrenFiltersPro
             options={[
               { value: ALL, label: f.medicalAll },
               ...MEDICAL_FILTERS.map((s) => ({ value: s, label: m.cp.medical[s] })),
+            ]}
+          />
+          <FilterSelect
+            label="Пробное занятие"
+            value={value.trial ?? ALL}
+            onChange={(v) => onChange({ trial: v === ALL ? undefined : (v as 'UPCOMING' | 'ANY') })}
+            options={[
+              { value: ALL, label: 'Пробное: все' },
+              { value: 'UPCOMING', label: 'Записан на пробное' },
+              { value: 'ANY', label: 'Были записи на пробное' },
             ]}
           />
           <UnavailableFilter

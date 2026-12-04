@@ -7,6 +7,15 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import type { AccessContext } from '../access-control/access-context.js';
 import { AuditService } from '../audit/audit.service.js';
 import { ChildrenAccessPolicy } from '../children-parents/shared/access.policy.js';
+import { dateOnly, parseDateOnly } from '../children-parents/shared/normalize.js';
+import { LessonGeneratorService } from '../schedule/lesson-generator.service.js';
+import { OccupancyService, conflictError } from '../schedule/occupancy.service.js';
+import {
+  addDays,
+  checkAvailability,
+  todayIn,
+  type Availability,
+} from '../schedule/schedule-time.js';
 import type {
   CreateCoachDto,
   CreateGroupDto,
@@ -47,6 +56,7 @@ const GROUP_INCLUDE = {
     select: { id: true, dayOfWeek: true, startMinute: true, endMinute: true },
   },
   _count: { select: { services: { where: { status: 'ACTIVE' } } } },
+  tariffOverrides: { where: { revokedAt: null }, select: { tariffId: true, mode: true } },
 } satisfies Prisma.GroupInclude;
 
 type GroupRow = Prisma.GroupGetPayload<{ include: typeof GROUP_INCLUDE }>;
@@ -81,7 +91,48 @@ export class GroupsCatalogService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly policy: ChildrenAccessPolicy,
+    private readonly occupancy: OccupancyService,
+    private readonly generator: LessonGeneratorService,
   ) {}
+
+  /**
+   * Новая версия шаблона (ТЗ 2.1.20, 2.1.22): время внутри графика доступности зала (если график
+   * задан) и без пересечений с уже назначенными разовыми и сформированными занятиями.
+   */
+  private async assertTemplateFree(
+    branchId: string,
+    hallId: string,
+    coachId: string,
+    slots: { dayOfWeek: number; startMinute: number; endMinute: number }[],
+    excludeGroupId?: string,
+  ) {
+    const [hall, branch] = await Promise.all([
+      this.prisma.hall.findUniqueOrThrow({ where: { id: hallId } }),
+      this.prisma.branch.findUniqueOrThrow({ where: { id: branchId }, select: { timeZone: true } }),
+    ]);
+    for (const slot of slots) {
+      const av = checkAvailability(
+        hall.availability as Availability,
+        slot.dayOfWeek,
+        slot.startMinute,
+        slot.endMinute,
+      );
+      if (av.status === 'OUTSIDE') throw AppException.conflict(`Зал «${hall.name}»: ${av.reason}`);
+    }
+    const from = todayIn(branch.timeZone);
+    const conflicts = (
+      await Promise.all(
+        slots.map((slot) =>
+          this.occupancy.templateConflicts(
+            this.prisma,
+            { hallId, coachId, ...slot, from },
+            excludeGroupId,
+          ),
+        ),
+      )
+    ).flat();
+    if (conflicts.length) throw conflictError(conflicts);
+  }
 
   private branchWhere(
     ctx: AccessContext,
@@ -167,6 +218,7 @@ export class GroupsCatalogService {
   private coachInclude = {
     branches: { select: { branch: { select: { id: true, name: true } } } },
     category: { select: { id: true, name: true } },
+    user: { select: { id: true, fullName: true } },
   } satisfies Prisma.CoachInclude;
 
   /** Категория тренера — из справочника сети, только действующая (ТЗ 2.2.3). */
@@ -178,6 +230,17 @@ export class GroupsCatalogService {
     if (!cat) throw AppException.badRequest('Категория тренера не найдена или в архиве');
   }
 
+  /** Учётная запись тренера: активный пользователь, не связанный с другим тренером. */
+  private async assertCoachUser(userId: string | null | undefined, coachId?: string) {
+    if (!userId) return;
+    const user = await this.prisma.user.findFirst({ where: { id: userId, status: 'ACTIVE' } });
+    if (!user) throw AppException.badRequest('Учётная запись не найдена или заблокирована');
+    const linked = await this.prisma.coach.findFirst({
+      where: { userId, ...(coachId ? { id: { not: coachId } } : {}) },
+    });
+    if (linked) throw AppException.conflict('Учётная запись уже связана с другим тренером');
+  }
+
   private toCoachView(
     row: Prisma.CoachGetPayload<{ include: GroupsCatalogService['coachInclude'] }>,
   ) {
@@ -187,6 +250,7 @@ export class GroupsCatalogService {
       fullName: row.fullName,
       phone: row.phone,
       category: row.category,
+      user: row.user,
       status: row.status,
       branches: row.branches.map((b) => b.branch),
     };
@@ -227,6 +291,7 @@ export class GroupsCatalogService {
     const branches = await this.resolveCoachBranches(ctx, dto.branchIds);
     const organizationId = branches[0]!.organizationId;
     await this.assertCategory(dto.categoryId);
+    await this.assertCoachUser(dto.userId);
     return this.prisma.$transaction(async (tx: Tx) => {
       const created = await tx.coach.create({
         data: {
@@ -234,6 +299,7 @@ export class GroupsCatalogService {
           fullName: dto.fullName,
           phone: dto.phone ?? null,
           categoryId: dto.categoryId ?? null,
+          userId: dto.userId ?? null,
         },
       });
       await tx.coachBranch.createMany({
@@ -299,6 +365,7 @@ export class GroupsCatalogService {
       }
     }
     await this.assertCategory(dto.categoryId);
+    await this.assertCoachUser(dto.userId, id);
     if (dto.status === 'ARCHIVED') {
       const activeGroups = await this.prisma.group.count({
         where: { coachId: id, status: 'ACTIVE' },
@@ -326,6 +393,7 @@ export class GroupsCatalogService {
           ...(dto.phone !== undefined ? { phone: dto.phone || null } : {}),
           // Смена категории не меняет цену оформленных услуг: у них снимок цены и категории.
           ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId } : {}),
+          ...(dto.userId !== undefined ? { userId: dto.userId } : {}),
           ...(dto.status ? { status: dto.status } : {}),
         },
         include: this.coachInclude,
@@ -533,6 +601,7 @@ export class GroupsCatalogService {
     if (dto.slots.length === 0)
       throw AppException.badRequest('Добавьте хотя бы одно занятие в расписание');
     const slots = dto.slots.map((s) => this.slotData(s));
+    await this.assertTemplateFree(branch.id, dto.hallId, dto.coachId, slots);
     try {
       return await this.prisma.$transaction(async (tx: Tx) => {
         const group = await tx.group.create({
@@ -549,7 +618,7 @@ export class GroupsCatalogService {
             isCompetitive: dto.isCompetitive ?? false,
           },
         });
-        await tx.scheduleSlot.createMany({
+        const created = await tx.scheduleSlot.createManyAndReturn({
           data: slots.map((s) => ({
             ...s,
             groupId: group.id,
@@ -557,7 +626,13 @@ export class GroupsCatalogService {
             hallId: dto.hallId,
             coachId: dto.coachId,
           })),
+          select: { id: true },
         });
+        // Конкретные занятия по шаблону — сразу, в той же транзакции (ТЗ 2.1.20).
+        await this.generator.generateForSlots(
+          tx,
+          created.map((c) => c.id),
+        );
         await this.audit.record(
           {
             actorUserId: user.id,
@@ -630,6 +705,16 @@ export class GroupsCatalogService {
       if (active > 0)
         throw AppException.conflict('В группе есть действующие услуги: сначала переведите детей');
     }
+    if (
+      (dto.coachId && dto.coachId !== group.coachId) ||
+      (dto.hallId && dto.hallId !== group.hallId)
+    ) {
+      const slots = await this.prisma.scheduleSlot.findMany({
+        where: { groupId: id, archivedAt: null },
+        select: { dayOfWeek: true, startMinute: true, endMinute: true },
+      });
+      await this.assertTemplateFree(group.branchId, hallId, coachId, slots, id);
+    }
     try {
       return await this.prisma.$transaction(async (tx: Tx) => {
         // Смешанная группа (ТЗ 2.1.19): согласованные дополнительные уровни без второй группы.
@@ -654,6 +739,33 @@ export class GroupsCatalogService {
             where: { groupId: id, archivedAt: null },
             data: { coachId, hallId },
           });
+          // Будущие занятия шаблона следуют за тренером и залом; прошлые не меняются.
+          const moved = await this.generator.retargetFuture(tx, id, { coachId, hallId });
+          if (dto.coachId && dto.coachId !== group.coachId)
+            await tx.scheduleOutboxEvent.createMany({
+              data: [
+                {
+                  organizationId: group.organizationId,
+                  branchId: group.branchId,
+                  kind: 'COACH_CHANGED',
+                  payload: {
+                    groupId: id,
+                    from: group.coachId,
+                    to: dto.coachId,
+                    futureLessons: moved,
+                    recalculation: false,
+                  },
+                  dedupeKey: `group:${id}:coach:${dto.coachId}:${Date.now()}`,
+                },
+              ],
+              skipDuplicates: true,
+            });
+        }
+        if (dto.status === 'ARCHIVED') {
+          const slotIds = (
+            await tx.scheduleSlot.findMany({ where: { groupId: id }, select: { id: true } })
+          ).map((s) => s.id);
+          await this.generator.dropUntouchedFuture(tx, slotIds, dateOnly(new Date()));
         }
         await this.audit.record(
           {
@@ -687,6 +799,7 @@ export class GroupsCatalogService {
     const group = await this.loadManagedGroup(ctx, groupId);
     if (group.status !== 'ACTIVE') throw AppException.badRequest('Группа в архиве');
     const slot = this.slotData(dto);
+    await this.assertTemplateFree(group.branchId, group.hallId, group.coachId, [slot]);
     try {
       return await this.prisma.$transaction(async (tx: Tx) => {
         const row = await tx.scheduleSlot.create({
@@ -698,6 +811,7 @@ export class GroupsCatalogService {
             coachId: group.coachId,
           },
         });
+        await this.generator.generateForSlots(tx, [row.id]);
         await this.audit.record(
           {
             actorUserId: user.id,
@@ -746,8 +860,21 @@ export class GroupsCatalogService {
       throw AppException.conflict(
         `Этот день выбран в ${used} действующих услугах: сначала измените их условия`,
       );
+    const branch = await this.prisma.branch.findUniqueOrThrow({
+      where: { id: group.branchId },
+      select: { timeZone: true },
+    });
+    const today = todayIn(branch.timeZone);
+    const effectiveFrom = dateOnly(slot.effectiveFrom);
+    // Версия шаблона действует до вчерашнего дня; прошлые занятия не меняются (ТЗ 2.1.23).
+    const lastDay =
+      addDays(today, -1) >= effectiveFrom ? addDays(today, -1) : addDays(effectiveFrom, -1);
     await this.prisma.$transaction(async (tx: Tx) => {
-      await tx.scheduleSlot.update({ where: { id: slotId }, data: { archivedAt: new Date() } });
+      await tx.scheduleSlot.update({
+        where: { id: slotId },
+        data: { archivedAt: new Date(), effectiveTo: parseDateOnly(lastDay) },
+      });
+      await this.generator.dropUntouchedFuture(tx, [slotId], today);
       await this.audit.record(
         {
           actorUserId: user.id,

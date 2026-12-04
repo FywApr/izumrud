@@ -25,7 +25,7 @@ import {
 import { GROUP_INCLUDE, toGroupView } from '../../groups-halls/groups-catalog.service.js';
 import {
   RuleViolation,
-  groupIncompatibility,
+  groupTariffAvailability,
   requiresGroup,
   selectPriceVersion,
   tariffAvailableInBranch,
@@ -152,7 +152,7 @@ export class EnrollmentsService {
           let reason: string | null = priceReason(t);
           if (reason) {
             // цена недоступна — причина уже определена
-          } else if (selectedGroup) reason = groupIncompatibility(t, selectedGroup);
+          } else if (selectedGroup) reason = groupTariffAvailability(t, selectedGroup);
           else if (requiresGroup(t.category)) reason = 'Выберите группу';
           return {
             ...toTariffListItem(t, today),

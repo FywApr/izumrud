@@ -191,6 +191,30 @@ export function groupIncompatibility(tariff: TariffShape, group: GroupShape): st
   return null;
 }
 
+/** Ручное исключение подбора тарифов группы (ТЗ 2.1.19). */
+export interface TariffOverrideShape {
+  tariffId: string;
+  mode: 'ALLOW' | 'EXCLUDE';
+}
+
+/**
+ * Доступность тарифа группе с учётом ручных исключений (ТЗ 2.1.19):
+ *  - EXCLUDE — тариф недоступен группе, даже если подходит автоматически;
+ *  - ALLOW — снимает несовпадение направления и уровня подготовки, но не отменяет ограничения,
+ *    от которых зависит оформление: категорию тарифа, длительность занятия и число занятий в неделю.
+ * Оформленные услуги исключения не меняют — у них снимок условий.
+ */
+export function groupTariffAvailability(
+  tariff: TariffShape & { id: string },
+  group: GroupShape & { tariffOverrides?: readonly TariffOverrideShape[] },
+): string | null {
+  const override = group.tariffOverrides?.find((o) => o.tariffId === tariff.id);
+  if (override?.mode === 'EXCLUDE') return 'Тариф исключён для группы вручную';
+  const auto = groupIncompatibility(tariff, group);
+  if (auto === null || override?.mode !== 'ALLOW') return auto;
+  return groupIncompatibility({ ...tariff, directionId: null, level: null }, group);
+}
+
 /**
  * Проверка выбранных дней (ТЗ 2.1.7): только слоты расписания группы, разные дни, их число равно
  * количеству занятий в неделю по тарифу, длительность совпадает с тарифом.

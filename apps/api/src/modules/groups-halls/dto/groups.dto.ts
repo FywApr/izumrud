@@ -70,6 +70,12 @@ export class CreateCoachDto {
   @ValidateIf((_, v) => v !== null)
   @IsUUID()
   categoryId?: string | null;
+  @ApiPropertyOptional({ nullable: true, description: 'Учётная запись тренера (права «*.own»)' })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => (value === '' ? null : value))
+  @ValidateIf((_, v) => v !== null)
+  @IsUUID()
+  userId?: string | null;
 }
 
 export class UpdateCoachDto {
@@ -97,6 +103,12 @@ export class UpdateCoachDto {
   @IsOptional()
   @IsIn(STATUSES)
   status?: (typeof STATUSES)[number];
+  @ApiPropertyOptional({ nullable: true, description: 'Учётная запись тренера (права «*.own»)' })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => (value === '' ? null : value))
+  @ValidateIf((_, v) => v !== null)
+  @IsUUID()
+  userId?: string | null;
 }
 
 export class CreateHallDto extends NameDto {
@@ -209,4 +221,63 @@ export class GroupsQueryDto {
 export class BranchFilterQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsUUID() branchId?: string;
   @ApiPropertyOptional() @IsOptional() @toBool @IsBoolean() includeArchived?: boolean;
+}
+
+const SORTS = ['name', 'branch', 'coach', 'children', 'free', 'attendance'] as const;
+
+/** Реестр групп (ТЗ 2.1.18): поиск, фильтры, сортировка, пагинация. */
+export class GroupRegistryQueryDto {
+  @ApiPropertyOptional() @IsOptional() @trim @IsString() @MaxLength(120) search?: string;
+  @ApiPropertyOptional() @IsOptional() @IsUUID() branchId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsUUID() coachId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsUUID() directionId?: string;
+  @ApiPropertyOptional({ enum: TRAINING_LEVELS })
+  @IsOptional()
+  @IsIn(TRAINING_LEVELS)
+  level?: TrainingLevel;
+  @ApiPropertyOptional({ enum: STATUSES })
+  @IsOptional()
+  @IsIn(STATUSES)
+  status?: (typeof STATUSES)[number];
+  @ApiPropertyOptional({ enum: SORTS }) @IsOptional() @IsIn(SORTS) sort?: (typeof SORTS)[number];
+  @ApiPropertyOptional({ enum: ['asc', 'desc'] }) @IsOptional() @IsIn(['asc', 'desc']) order?:
+    'asc' | 'desc';
+  @ApiPropertyOptional({ default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page: number = 1;
+  @ApiPropertyOptional({ default: 20 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  pageSize: number = 20;
+}
+
+export class TariffOverrideDto {
+  @ApiProperty() @IsUUID() tariffId: string;
+  @ApiProperty({ enum: ['ALLOW', 'EXCLUDE'] }) @IsIn(['ALLOW', 'EXCLUDE']) mode:
+    'ALLOW' | 'EXCLUDE';
+  @ApiProperty()
+  @trim
+  @IsString()
+  @IsNotEmpty({ message: 'Укажите причину' })
+  @MaxLength(1000)
+  reason: string;
+}
+
+export class RevokeOverrideDto {
+  @ApiProperty()
+  @trim
+  @IsString()
+  @IsNotEmpty({ message: 'Укажите причину' })
+  @MaxLength(1000)
+  reason: string;
+}
+
+export class CoachCandidatesQueryDto {
+  @ApiProperty() @IsUUID() branchId: string;
 }

@@ -16,6 +16,7 @@ import { GroupsHallsModule } from './modules/groups-halls/groups-halls.module.js
 import { BranchesModule } from './modules/branches/branches.module.js';
 import { DocumentTemplatesModule } from './modules/document-templates/document-templates.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
+import { ScheduleModule } from './modules/schedule/schedule.module.js';
 import { SchedulerModule } from './modules/scheduler/scheduler.module.js';
 import { TasksModule } from './modules/tasks/tasks.module.js';
 import { HealthModule } from './modules/health/health.module.js';
@@ -46,6 +47,7 @@ import { UsersModule } from './modules/users/users.module.js';
     TasksModule,
     DocumentTemplatesModule,
     BranchesModule,
+    ScheduleModule,
     SchedulerModule,
   ],
   providers: [

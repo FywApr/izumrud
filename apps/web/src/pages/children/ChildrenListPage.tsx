@@ -121,6 +121,10 @@ export function ChildrenListPage() {
     ageFrom: intParam(params.get('ageFrom')),
     ageTo: intParam(params.get('ageTo')),
     medical: parseMedicalFilter(medicalParam),
+    trial:
+      params.get('trial') === 'UPCOMING' || params.get('trial') === 'ANY'
+        ? (params.get('trial') as 'UPCOMING' | 'ANY')
+        : undefined,
     sortBy:
       sortParam === 'birthDate' ||
       sortParam === 'createdAt' ||
@@ -156,6 +160,7 @@ export function ChildrenListPage() {
     if ('ageFrom' in patch) next.ageFrom = patch.ageFrom;
     if ('ageTo' in patch) next.ageTo = patch.ageTo;
     if ('medical' in patch) next.medical = patch.medical;
+    if ('trial' in patch) next.trial = patch.trial;
     if ('search' in patch) {
       if (patch.search && IIN_PATTERN.test(patch.search)) {
         setIinTerm(patch.search);
@@ -201,6 +206,7 @@ export function ChildrenListPage() {
         ageFrom: filters.ageFrom,
         ageTo: filters.ageTo,
         medical: filters.medical,
+        trial: filters.trial,
         sortBy: filters.sortBy,
         sortOrder: filters.sortOrder,
       }),

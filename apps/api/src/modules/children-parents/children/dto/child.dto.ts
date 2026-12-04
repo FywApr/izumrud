@@ -243,6 +243,15 @@ export class ChildListQueryDto {
   @IsIn(MEDICAL_FILTER_VALUES)
   medical?: MedicalFilter;
 
+  @ApiPropertyOptional({
+    enum: ['UPCOMING', 'ANY'],
+    description:
+      'Фильтр «Пробное занятие» (ТЗ 2.1.25): UPCOMING — есть действующая запись на предстоящее пробное, ANY — любая неотменённая запись',
+  })
+  @IsOptional()
+  @IsIn(['UPCOMING', 'ANY'])
+  trial?: 'UPCOMING' | 'ANY';
+
   @ApiPropertyOptional({ enum: CHILD_SORT_FIELDS, default: 'name' })
   @IsOptional()
   @IsIn(CHILD_SORT_FIELDS)

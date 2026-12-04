@@ -1,10 +1,13 @@
-import type { PermissionCode } from '@izumrud/shared';
+import { PERMISSIONS, type PermissionCode } from '@izumrud/shared';
 import {
   Building2,
   CalendarRange,
+  ClipboardCheck,
   ClipboardList,
+  Dumbbell,
   LayoutDashboard,
   Settings,
+  Sparkles,
   Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -18,6 +21,8 @@ export interface NavItem {
   icon: LucideIcon;
   /** Пункт скрывается без разрешения (сервер всё равно проверяет доступ). */
   permission?: PermissionCode;
+  /** Пункт виден при любом из разрешений. */
+  anyOf?: readonly PermissionCode[];
   end?: boolean;
   /** Дополнительные пути, при которых пункт считается активным. */
   activePaths?: string[];
@@ -33,7 +38,33 @@ export const NAV_ITEMS: readonly NavItem[] = [
     activePaths: ['/services'],
   },
   { key: 'branches', path: '/branches', icon: Building2 },
-  { key: 'groupsHalls', path: '/groups', icon: CalendarRange },
+  { key: 'groupsHalls', path: '/groups', icon: Dumbbell, activePaths: ['/halls'] },
+  {
+    key: 'schedule',
+    path: '/schedule',
+    icon: CalendarRange,
+    anyOf: [PERMISSIONS.SCHEDULE_READ, PERMISSIONS.SCHEDULE_READ_OWN],
+  },
+  {
+    key: 'attendance',
+    path: '/attendance',
+    icon: ClipboardCheck,
+    anyOf: [
+      PERMISSIONS.ATTENDANCE_READ,
+      PERMISSIONS.ATTENDANCE_MARK,
+      PERMISSIONS.ATTENDANCE_MARK_OWN,
+    ],
+  },
+  {
+    key: 'trials',
+    path: '/trials',
+    icon: Sparkles,
+    anyOf: [
+      PERMISSIONS.TRIALS_READ,
+      PERMISSIONS.TRIALS_FEEDBACK_OWN,
+      PERMISSIONS.TRIALS_ANALYTICS_READ,
+    ],
+  },
   { key: 'settings', path: '/settings', icon: Settings },
 ];
 
@@ -82,7 +113,8 @@ export const PLANNED_MODULES: Record<
   },
   groupsHalls: {
     path: '/groups',
-    tz: '2.1.18–2.1.26',
+    tz: '2.1.18–2.1.27',
+    ready: true,
     items: [
       'Отдельные сущности «Группа», «Зал» и «Расписание»',
       'Карточка группы: тренер, зал, расписание, лимит, тарифы',

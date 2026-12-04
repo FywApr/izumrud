@@ -51,6 +51,8 @@ export interface CoachView {
   fullName: string;
   phone: string | null;
   category: { id: string; name: string } | null;
+  /** Учётная запись тренера: «свои» группы и занятия (ТЗ 2.1.21). */
+  user: { id: string; fullName: string } | null;
   status: 'ACTIVE' | 'ARCHIVED';
   branches: { id: string; name: string }[];
 }

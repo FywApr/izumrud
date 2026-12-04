@@ -154,6 +154,8 @@ export const catalogApi = {
       phone?: string;
       branchIds?: string[];
       categoryId?: string | null;
+      /** Учётная запись тренера: права «*.own» (свои группы и занятия). */
+      userId?: string | null;
       status?: 'ACTIVE' | 'ARCHIVED';
     },
   ) {

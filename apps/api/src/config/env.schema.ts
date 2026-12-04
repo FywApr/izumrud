@@ -68,6 +68,8 @@ export const envSchema = z
 
     /** Фоновые проверки сроков (BullMQ). В интеграционных тестах выключены — логика вызывается напрямую. */
     JOBS_ENABLED: booleanFromString.default(true),
+    /** Горизонт формирования занятий из регулярного шаблона, дней (ТЗ 2.1.20, ADR-037). */
+    SCHEDULE_HORIZON_DAYS: z.coerce.number().int().min(7).max(366).default(56),
 
     SWAGGER_ENABLED: booleanFromString.default(false),
     SWAGGER_USER: optionalString,

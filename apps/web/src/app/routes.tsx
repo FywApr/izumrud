@@ -16,6 +16,11 @@ import { EnrollmentCreatePage } from '@/pages/enrollments/EnrollmentCreatePage';
 import { TariffDetailPage } from '@/pages/enrollments/TariffDetailPage';
 import { TariffsPage } from '@/pages/enrollments/TariffsPage';
 import { GroupsPage } from '@/pages/groups/GroupsPage';
+import { GroupDetailPage } from '@/pages/groups/GroupDetailPage';
+import { HallPage } from '@/pages/groups/HallPage';
+import { SchedulePage } from '@/pages/schedule/SchedulePage';
+import { AttendancePage } from '@/pages/attendance/AttendancePage';
+import { TrialsPage } from '@/pages/trials/TrialsPage';
 import { ServiceDetailPage } from '@/pages/services/ServiceDetailPage';
 import { TemplatesSettingsPage } from '@/pages/settings/TemplatesSettingsPage';
 import { TaskDetailPage } from '@/pages/tasks/TaskDetailPage';
@@ -202,12 +207,76 @@ export const routes: RouteObject[] = [
           },
           {
             path: 'groups',
+            handle: crumb((m) => m.nav.groupsHalls),
+            children: [
+              {
+                index: true,
+                element: (
+                  <RequirePermission permission={PERMISSIONS.GROUPS_READ}>
+                    <GroupsPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: ':id',
+                element: (
+                  <RequirePermission
+                    anyOf={[PERMISSIONS.GROUPS_READ, PERMISSIONS.SCHEDULE_READ_OWN]}
+                  >
+                    <GroupDetailPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.sch.groups.open),
+              },
+            ],
+          },
+          {
+            path: 'halls/:id',
             element: (
-              <RequirePermission permission={PERMISSIONS.GROUPS_READ}>
-                <GroupsPage />
+              <RequirePermission anyOf={[PERMISSIONS.SCHEDULE_READ, PERMISSIONS.GROUPS_READ]}>
+                <HallPage />
               </RequirePermission>
             ),
-            handle: crumb((m) => m.nav.groupsHalls),
+            handle: crumb((m) => m.sch.hall.title),
+          },
+          {
+            path: 'schedule',
+            element: (
+              <RequirePermission anyOf={[PERMISSIONS.SCHEDULE_READ, PERMISSIONS.SCHEDULE_READ_OWN]}>
+                <SchedulePage />
+              </RequirePermission>
+            ),
+            handle: crumb((m) => m.nav.schedule),
+          },
+          {
+            path: 'attendance',
+            element: (
+              <RequirePermission
+                anyOf={[
+                  PERMISSIONS.ATTENDANCE_READ,
+                  PERMISSIONS.ATTENDANCE_MARK,
+                  PERMISSIONS.ATTENDANCE_MARK_OWN,
+                ]}
+              >
+                <AttendancePage />
+              </RequirePermission>
+            ),
+            handle: crumb((m) => m.nav.attendance),
+          },
+          {
+            path: 'trials',
+            element: (
+              <RequirePermission
+                anyOf={[
+                  PERMISSIONS.TRIALS_READ,
+                  PERMISSIONS.TRIALS_FEEDBACK_OWN,
+                  PERMISSIONS.TRIALS_ANALYTICS_READ,
+                ]}
+              >
+                <TrialsPage />
+              </RequirePermission>
+            ),
+            handle: crumb((m) => m.nav.trials),
           },
           {
             path: 'settings',

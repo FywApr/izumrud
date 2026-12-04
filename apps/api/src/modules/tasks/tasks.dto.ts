@@ -4,7 +4,9 @@ import {
   REQUEST_FIELDS,
   TASK_ACTIONS,
   TASK_ATTACHMENT_KINDS,
+  MANUAL_TASK_KINDS,
   TASK_KINDS,
+  type ManualTaskKind,
   TASK_STATUSES,
   type AccountingRequestType,
   type RequestField,
@@ -34,7 +36,7 @@ import { DateOnly, OptionalText, trim } from '../children-parents/shared/validat
 const MONEY = /^\d{1,12}(\.\d{1,2})?$/;
 
 export class CreateTaskDto {
-  @ApiProperty({ enum: TASK_KINDS }) @IsIn(TASK_KINDS) kind: TaskKind;
+  @ApiProperty({ enum: MANUAL_TASK_KINDS }) @IsIn(MANUAL_TASK_KINDS) kind: ManualTaskKind;
   @ApiPropertyOptional({ enum: ACCOUNTING_REQUEST_TYPES })
   @IsOptional()
   @IsIn(ACCOUNTING_REQUEST_TYPES)
@@ -189,5 +191,5 @@ export class CalendarDayDto {
 
 export class AssigneesQueryDto {
   @ApiProperty() @IsUUID() branchId: string;
-  @ApiProperty({ enum: TASK_KINDS }) @IsIn(TASK_KINDS) kind: TaskKind;
+  @ApiProperty({ enum: MANUAL_TASK_KINDS }) @IsIn(MANUAL_TASK_KINDS) kind: ManualTaskKind;
 }

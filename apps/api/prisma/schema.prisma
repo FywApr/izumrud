@@ -58,6 +58,7 @@ model Organization {
   files       StoredFile[]
   coaches     Coach[]
   equipment   EquipmentItem[]
+  holidays    SchoolHoliday[]
 
   @@map("organizations")
 }
@@ -115,6 +116,9 @@ model Branch {
   responsibleAdmins ChildResponsibleAdmin[]
   expulsions        ChildExpulsion[]
   sales             ServiceSale[]
+  lessons           Lesson[]
+  trialBookings     TrialBooking[]
+  scheduleState     ScheduleGenerationState?
 
   // Нужен для составного FK из access_assignments: филиал обязан принадлежать указанной организации.
   @@unique([id, organizationId])
@@ -191,6 +195,21 @@ model User {
   expulsionsCreated       ChildExpulsion[]            @relation("ExpulsionCreatedBy")
   documentsReadied        GeneratedDocument[]         @relation("GeneratedDocumentReadyBy")
   documentsSigned         GeneratedDocument[]         @relation("GeneratedDocumentSignedBy")
+  coachProfile            Coach?                      @relation("CoachUser")
+  lessonsCreated          Lesson[]                    @relation("LessonCreatedBy")
+  lessonEvents            LessonEvent[]
+  attendanceMarked        AttendanceMark[]            @relation("AttendanceMarkedBy")
+  attendanceUpdated       AttendanceMark[]            @relation("AttendanceUpdatedBy")
+  attendanceChanges       AttendanceMarkChange[]
+  transferRequested       LessonTransferRequest[]     @relation("TransferRequestedBy")
+  transferDecided         LessonTransferRequest[]     @relation("TransferDecidedBy")
+  trialsResponsible       TrialBooking[]              @relation("TrialResponsible")
+  trialsCreated           TrialBooking[]              @relation("TrialCreatedBy")
+  trialFeedbackAuthored   TrialFeedback[]
+  trialFeedbackRevisions  TrialFeedbackRevision[]
+  tariffOverridesCreated  GroupTariffOverride[]       @relation("OverrideCreatedBy")
+  tariffOverridesRevoked  GroupTariffOverride[]       @relation("OverrideRevokedBy")
+  holidaysCreated         SchoolHoliday[]
 
   @@map("users")
 }
@@ -477,6 +496,9 @@ model Child {
   workStatuses       ChildWorkStatus[]
   contacts           ChildContact[]
   expulsions         ChildExpulsion[]
+  lessons            Lesson[]
+  attendanceMarks    AttendanceMark[]
+  trialBookings      TrialBooking[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, iinHash])
@@ -723,10 +745,14 @@ model Coach {
   phone          String?      @db.VarChar(20)
   /// Категория (уровень) тренера для цены индивидуальных/доп. занятий (ТЗ 2.2.3).
   categoryId     String?      @map("category_id") @db.Uuid
+  /// Учётная запись тренера (ТЗ 2.1.21, 2.2.2: «тренер видит свои группы и занятия»).
+  /// Пусто — тренер без доступа в систему; права «*.own» к нему не применяются.
+  userId         String?      @unique @map("user_id") @db.Uuid
   status         RecordStatus @default(ACTIVE)
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  user         User?                   @relation("CoachUser", fields: [userId], references: [id], onDelete: Restrict)
   organization Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   category     CoachCategory?          @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   branches     CoachBranch[]
@@ -734,6 +760,8 @@ model Coach {
   slots        ScheduleSlot[]
   services     ChildService[]
   conditions   ChildServiceCondition[] @relation("ConditionCoach")
+  lessons      Lesson[]
+  trials       TrialBooking[]
 
   @@unique([id, organizationId])
   @@index([organizationId])
@@ -796,6 +824,7 @@ model Hall {
   slots       ScheduleSlot[]
   areaChanges BranchAreaChange[]
   equipment   EquipmentItem[]
+  lessons     Lesson[]
 
   @@unique([id, branchId])
   @@unique([branchId, name])
@@ -822,13 +851,16 @@ model Group {
   createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  branch     Branch                  @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  direction  Direction               @relation(fields: [directionId], references: [id], onDelete: Restrict)
-  coach      Coach                   @relation(fields: [coachId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  hall       Hall                    @relation(fields: [hallId, branchId], references: [id, branchId], onDelete: Restrict)
-  slots      ScheduleSlot[]
-  services   ChildService[]
-  conditions ChildServiceCondition[] @relation("ConditionGroup")
+  branch          Branch                  @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  direction       Direction               @relation(fields: [directionId], references: [id], onDelete: Restrict)
+  coach           Coach                   @relation(fields: [coachId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  hall            Hall                    @relation(fields: [hallId, branchId], references: [id, branchId], onDelete: Restrict)
+  slots           ScheduleSlot[]
+  services        ChildService[]
+  conditions      ChildServiceCondition[] @relation("ConditionGroup")
+  lessons         Lesson[]
+  tariffOverrides GroupTariffOverride[]
+  trials          TrialBooking[]
 
   @@unique([id, branchId])
   @@index([branchId, status])
@@ -839,23 +871,28 @@ model Group {
 /// Регулярный слот расписания группы (ТЗ 2.1.20): день недели ISO (1 = пн) и время в минутах
 /// от полуночи в зоне филиала. Пересечения зала и тренера запрещены EXCLUDE-ограничениями.
 /// Изменение расписания — архивирование слота и создание нового (история сохраняется).
+/// Слот — версия регулярного шаблона: действует с `effective_from` по `effective_to` включительно
+/// (ТЗ 2.1.20, 2.1.23). Конкретные занятия формируются в `lessons`, прошлые не меняются.
 model ScheduleSlot {
-  id          String    @id @default(uuid(7)) @db.Uuid
-  groupId     String    @map("group_id") @db.Uuid
-  branchId    String    @map("branch_id") @db.Uuid
-  hallId      String    @map("hall_id") @db.Uuid
-  coachId     String    @map("coach_id") @db.Uuid
-  dayOfWeek   Int       @map("day_of_week") @db.SmallInt
-  startMinute Int       @map("start_minute") @db.SmallInt
-  endMinute   Int       @map("end_minute") @db.SmallInt
-  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  id            String    @id @default(uuid(7)) @db.Uuid
+  groupId       String    @map("group_id") @db.Uuid
+  branchId      String    @map("branch_id") @db.Uuid
+  hallId        String    @map("hall_id") @db.Uuid
+  coachId       String    @map("coach_id") @db.Uuid
+  dayOfWeek     Int       @map("day_of_week") @db.SmallInt
+  startMinute   Int       @map("start_minute") @db.SmallInt
+  endMinute     Int       @map("end_minute") @db.SmallInt
+  effectiveFrom DateTime  @default(dbgenerated("CURRENT_DATE")) @map("effective_from") @db.Date
+  effectiveTo   DateTime? @map("effective_to") @db.Date
+  archivedAt    DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   group Group @relation(fields: [groupId, branchId], references: [id, branchId], onDelete: Restrict)
   hall  Hall  @relation(fields: [hallId, branchId], references: [id, branchId], onDelete: Restrict)
   coach Coach @relation(fields: [coachId], references: [id], onDelete: Restrict)
 
   conditionSlots ChildServiceConditionSlot[]
+  lessons        Lesson[]
 
   @@index([groupId])
   @@map("schedule_slots")
@@ -907,11 +944,12 @@ model Tariff {
   createdAt             DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  direction     Direction?              @relation(fields: [directionId], references: [id], onDelete: Restrict)
-  branches      TariffBranch[]
-  priceVersions TariffPriceVersion[]
-  services      ChildService[]
-  conditions    ChildServiceCondition[] @relation("ConditionTariff")
+  direction      Direction?              @relation(fields: [directionId], references: [id], onDelete: Restrict)
+  branches       TariffBranch[]
+  priceVersions  TariffPriceVersion[]
+  services       ChildService[]
+  conditions     ChildServiceCondition[] @relation("ConditionTariff")
+  groupOverrides GroupTariffOverride[]
 
   @@index([category, status])
   @@map("tariffs")
@@ -1337,6 +1375,10 @@ enum TaskKind {
   GENERAL
   ACCOUNTING_REQUEST
   MEMO
+  /// Посещаемость не отмечена к концу дня занятия (ТЗ 2.1.21).
+  ATTENDANCE_MISSING
+  /// Обратная связь тренера после пробного (ТЗ 2.1.26).
+  TRIAL_FEEDBACK
 
   @@map("task_kind")
 }
@@ -1405,6 +1447,10 @@ model Task {
   debtRef               String?                @map("debt_ref") @db.VarChar(100)
   /// Проведённая финансовая операция: одна задача — не более одной операции.
   financialOperationRef String?                @unique @map("financial_operation_ref") @db.VarChar(100)
+  /// Ключ источника системной задачи: повторная фоновая проверка не создаёт дубль.
+  sourceKey             String?                @unique @map("source_key") @db.VarChar(120)
+  /// Занятие, к которому относится системная задача (посещаемость, обратная связь).
+  lessonId              String?                @map("lesson_id") @db.Uuid
   createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -1417,8 +1463,10 @@ model Task {
   attachments        TaskAttachment[]
   generatedDocuments GeneratedDocument[]
   workStatuses       ChildWorkStatus[]
+  lesson             Lesson?             @relation(fields: [lessonId], references: [id], onDelete: Restrict)
 
   @@index([childId, status])
+  @@index([lessonId])
   @@index([branchId, status])
   @@index([assigneeId, status])
   @@index([status, dueAt])
@@ -1483,6 +1531,19 @@ model OrganizationTaskSettings {
   /// «Руководитель ответственного» до появления оргструктуры (Q-T1).
   supervisorUserId              String?  @map("supervisor_user_id") @db.Uuid
   accountingHeadUserId          String?  @map("accounting_head_user_id") @db.Uuid
+  /// «Конец дня» для контроля посещаемости, ЧЧ:ММ в зоне филиала (ТЗ 2.1.21; Q-GS3).
+  attendanceDueTime             String   @default("23:59") @map("attendance_due_time") @db.VarChar(5)
+  /// Старший тренер до появления оргструктуры (ТЗ 2.1.21; Q-A3).
+  seniorCoachUserId             String?  @map("senior_coach_user_id") @db.Uuid
+  /// Обратная связь после пробного: видимость администратору и эскалация, часов (ТЗ 2.1.26).
+  trialFeedbackAdminHours       Int      @default(24) @map("trial_feedback_admin_hours") @db.SmallInt
+  trialFeedbackEscalationHours  Int      @default(48) @map("trial_feedback_escalation_hours") @db.SmallInt
+  /// Окно атрибуции первой продажи после пробного, дней — техническая настройка, не согласована (Q-GS7).
+  trialConversionWindowDays     Int      @default(30) @map("trial_conversion_window_days") @db.SmallInt
+  /// Сроки заменяющего занятия (ТЗ 2.1.23) не утверждены заказчиком (Q-GS1): выключено по умолчанию.
+  replacementDeadlinesEnabled   Boolean  @default(false) @map("replacement_deadlines_enabled")
+  replacementAssignBusinessDays Int      @default(5) @map("replacement_assign_business_days") @db.SmallInt
+  replacementHoldCalendarDays   Int      @default(30) @map("replacement_hold_calendar_days") @db.SmallInt
   updatedAt                     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("organization_task_settings")
@@ -1942,4 +2003,383 @@ model EquipmentMovement {
   @@index([fromBranchId, createdAt])
   @@index([toBranchId, createdAt])
   @@map("equipment_movements")
+}
+
+// ===========================================================================
+// Модуль «Группы и залы»: расписание, посещаемость, пробные (ТЗ 2.1.18–2.1.27)
+// ===========================================================================
+
+enum LessonKind {
+  /// Занятие группы по регулярному шаблону (или его перенос/замена).
+  REGULAR
+  TRIAL
+  INDIVIDUAL
+  ADDITIONAL
+  PROGRAM_STAGING
+
+  @@map("lesson_kind")
+}
+
+enum LessonStatus {
+  /// Запланировано (после окончания с отметками — «проведено»). Единственный статус, занимающий зал и тренера.
+  SCHEDULED
+  CANCELLED
+  HOLIDAY
+  /// Перенесено: проводится заменяющее занятие `origin_lesson_id` → это занятие.
+  RESCHEDULED
+
+  @@map("lesson_status")
+}
+
+enum LessonOrigin {
+  /// Разовый перенос (методист или одобренная заявка тренера).
+  TRANSFER
+  /// Заменяющее занятие после отмены по вине школы.
+  REPLACEMENT
+
+  @@map("lesson_origin")
+}
+
+enum CancelKind {
+  /// По вине школы: не уменьшает начисление, подлежит замене (ТЗ 2.1.23).
+  SCHOOL
+  OTHER
+
+  @@map("cancel_kind")
+}
+
+/// Конкретное занятие календаря (ТЗ 2.1.20). Регулярные формируются из версии шаблона на ограниченный
+/// горизонт; уникальность (slot, date) исключает повторную генерацию. Пересечения зала и тренера
+/// запрещены EXCLUDE по `tstzrange(starts_at, ends_at, '[)')` среди запланированных занятий.
+model Lesson {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  branchId       String        @map("branch_id") @db.Uuid
+  hallId         String        @map("hall_id") @db.Uuid
+  coachId        String        @map("coach_id") @db.Uuid
+  groupId        String?       @map("group_id") @db.Uuid
+  /// Ребёнок индивидуального занятия (пробное — через `trial_bookings`).
+  childId        String?       @map("child_id") @db.Uuid
+  /// Версия шаблона, по которой сформировано регулярное занятие.
+  slotId         String?       @map("slot_id") @db.Uuid
+  kind           LessonKind
+  status         LessonStatus  @default(SCHEDULED)
+  /// Дата и минуты — в зоне филиала; `starts_at`/`ends_at` — те же моменты в UTC.
+  date           DateTime      @db.Date
+  startMinute    Int           @map("start_minute") @db.SmallInt
+  endMinute      Int           @map("end_minute") @db.SmallInt
+  startsAt       DateTime      @map("starts_at") @db.Timestamptz(3)
+  endsAt         DateTime      @map("ends_at") @db.Timestamptz(3)
+  originLessonId String?       @unique @map("origin_lesson_id") @db.Uuid
+  origin         LessonOrigin?
+  cancelKind     CancelKind?   @map("cancel_kind")
+  cancelReason   String?       @map("cancel_reason")
+  title          String?       @db.VarChar(200)
+  comment        String?
+  createdById    String?       @map("created_by_id") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  branch           Branch                  @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  hall             Hall                    @relation(fields: [hallId, branchId], references: [id, branchId], onDelete: Restrict)
+  coach            Coach                   @relation(fields: [coachId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  group            Group?                  @relation(fields: [groupId, branchId], references: [id, branchId], onDelete: Restrict)
+  child            Child?                  @relation(fields: [childId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  slot             ScheduleSlot?           @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  originLesson     Lesson?                 @relation("LessonOrigin", fields: [originLessonId], references: [id], onDelete: Restrict)
+  replacement      Lesson?                 @relation("LessonOrigin")
+  createdBy        User?                   @relation("LessonCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  events           LessonEvent[]
+  marks            AttendanceMark[]
+  transferRequests LessonTransferRequest[] @relation("TransferLesson")
+  transferResults  LessonTransferRequest[] @relation("TransferResult")
+  trialBookings    TrialBooking[]
+  tasks            Task[]
+
+  @@unique([slotId, date])
+  @@index([branchId, date])
+  @@index([hallId, date])
+  @@index([coachId, date])
+  @@index([groupId, date])
+  @@index([childId])
+  @@index([status, date])
+  @@map("lessons")
+}
+
+/// История занятия (append-only): создание, перенос, отмена, праздник, замена, смена тренера/зала.
+model LessonEvent {
+  id         String        @id @default(uuid(7)) @db.Uuid
+  lessonId   String        @map("lesson_id") @db.Uuid
+  action     String        @db.VarChar(40)
+  fromStatus LessonStatus? @map("from_status")
+  toStatus   LessonStatus? @map("to_status")
+  data       Json?
+  reason     String?
+  actorId    String?       @map("actor_id") @db.Uuid
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Restrict)
+  actor  User?  @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([lessonId, createdAt])
+  @@map("lesson_events")
+}
+
+/// Состояние формирования занятий филиала: занятия раньше `lessons_from` не формируются
+/// (мощность за прошлое — проекцией шаблона), `generated_until` — последний сформированный день.
+model ScheduleGenerationState {
+  branchId       String   @id @map("branch_id") @db.Uuid
+  lessonsFrom    DateTime @map("lessons_from") @db.Timestamptz(3)
+  generatedUntil DateTime @map("generated_until") @db.Date
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@map("schedule_generation_state")
+}
+
+/// Справочник праздников организации (ТЗ 2.2.1): занятия на дату создаются со статусом «Праздник».
+model SchoolHoliday {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  date           DateTime  @db.Date
+  name           String    @db.VarChar(200)
+  createdById    String?   @map("created_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  archivedAt     DateTime? @map("archived_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy    User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, date])
+  @@map("school_holidays")
+}
+
+enum TariffOverrideMode {
+  ALLOW
+  EXCLUDE
+
+  @@map("tariff_override_mode")
+}
+
+/// Ручное исключение подбора тарифов группы (ТЗ 2.1.19). Отмена — `revoked_at`, история сохраняется.
+model GroupTariffOverride {
+  id           String             @id @default(uuid(7)) @db.Uuid
+  groupId      String             @map("group_id") @db.Uuid
+  tariffId     String             @map("tariff_id") @db.Uuid
+  mode         TariffOverrideMode
+  reason       String
+  createdById  String?            @map("created_by_id") @db.Uuid
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt    DateTime?          @map("revoked_at") @db.Timestamptz(3)
+  revokedById  String?            @map("revoked_by_id") @db.Uuid
+  revokeReason String?            @map("revoke_reason")
+
+  group     Group  @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  tariff    Tariff @relation(fields: [tariffId], references: [id], onDelete: Restrict)
+  createdBy User?  @relation("OverrideCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  revokedBy User?  @relation("OverrideRevokedBy", fields: [revokedById], references: [id], onDelete: SetNull)
+
+  @@index([groupId])
+  @@map("group_tariff_overrides")
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  SICK
+  VACATION
+  NOT_ADMITTED
+
+  @@map("attendance_status")
+}
+
+/// Текущая отметка ребёнка на занятии (ТЗ 2.1.21, 2.1.24). Один ребёнок — одна отметка на занятие,
+/// даже при нескольких услугах. Правки — в `attendance_mark_changes`.
+model AttendanceMark {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  branchId       String           @map("branch_id") @db.Uuid
+  lessonId       String           @map("lesson_id") @db.Uuid
+  childId        String           @map("child_id") @db.Uuid
+  status         AttendanceStatus
+  comment        String?
+  /// Медицинский статус на момент отметки — только предупреждение (ТЗ 2.1.28).
+  medicalWarning Boolean          @default(false) @map("medical_warning")
+  version        Int              @default(1)
+  markedById     String?          @map("marked_by_id") @db.Uuid
+  markedAt       DateTime         @default(now()) @map("marked_at") @db.Timestamptz(3)
+  updatedById    String?          @map("updated_by_id") @db.Uuid
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  lesson    Lesson                 @relation(fields: [lessonId], references: [id], onDelete: Restrict)
+  child     Child                  @relation(fields: [childId], references: [id], onDelete: Restrict)
+  markedBy  User?                  @relation("AttendanceMarkedBy", fields: [markedById], references: [id], onDelete: SetNull)
+  updatedBy User?                  @relation("AttendanceUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  changes   AttendanceMarkChange[]
+
+  @@unique([lessonId, childId])
+  @@index([childId, lessonId])
+  @@index([branchId])
+  @@map("attendance_marks")
+}
+
+/// История отметки (append-only): прежнее и новое значение, автор, время, причина (ТЗ 2.1.24).
+model AttendanceMarkChange {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  markId      String            @map("mark_id") @db.Uuid
+  lessonId    String            @map("lesson_id") @db.Uuid
+  childId     String            @map("child_id") @db.Uuid
+  fromStatus  AttendanceStatus? @map("from_status")
+  toStatus    AttendanceStatus  @map("to_status")
+  fromComment String?           @map("from_comment")
+  toComment   String?           @map("to_comment")
+  reason      String?
+  actorId     String?           @map("actor_id") @db.Uuid
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mark  AttendanceMark @relation(fields: [markId], references: [id], onDelete: Restrict)
+  actor User?          @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([markId, createdAt])
+  @@index([childId, createdAt])
+  @@map("attendance_mark_changes")
+}
+
+enum TransferRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+
+  @@map("transfer_request_status")
+}
+
+/// Заявка тренера на разовый перенос занятия → решение методиста (ТЗ 2.1.23, 2.3.4).
+model LessonTransferRequest {
+  id                  String                @id @default(uuid(7)) @db.Uuid
+  organizationId      String                @map("organization_id") @db.Uuid
+  branchId            String                @map("branch_id") @db.Uuid
+  lessonId            String                @map("lesson_id") @db.Uuid
+  proposedDate        DateTime              @map("proposed_date") @db.Date
+  proposedStartMinute Int                   @map("proposed_start_minute") @db.SmallInt
+  proposedEndMinute   Int                   @map("proposed_end_minute") @db.SmallInt
+  proposedHallId      String?               @map("proposed_hall_id") @db.Uuid
+  reason              String
+  status              TransferRequestStatus @default(PENDING)
+  requestedById       String?               @map("requested_by_id") @db.Uuid
+  decidedById         String?               @map("decided_by_id") @db.Uuid
+  decidedAt           DateTime?             @map("decided_at") @db.Timestamptz(3)
+  decisionComment     String?               @map("decision_comment")
+  resultLessonId      String?               @unique @map("result_lesson_id") @db.Uuid
+  createdAt           DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  lesson       Lesson  @relation("TransferLesson", fields: [lessonId], references: [id], onDelete: Restrict)
+  resultLesson Lesson? @relation("TransferResult", fields: [resultLessonId], references: [id], onDelete: Restrict)
+  requestedBy  User?   @relation("TransferRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  decidedBy    User?   @relation("TransferDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([branchId, status])
+  @@index([lessonId])
+  @@map("lesson_transfer_requests")
+}
+
+enum TrialStatus {
+  BOOKED
+  ATTENDED
+  NO_SHOW
+  CANCELLED
+
+  @@map("trial_status")
+}
+
+/// Запись ребёнка на пробное занятие (ТЗ 2.1.25): в занятие группы или отдельное пробное занятие.
+/// Ребёнок — существующая карточка; виден МОПу с момента записи.
+model TrialBooking {
+  id                String      @id @default(uuid(7)) @db.Uuid
+  organizationId    String      @map("organization_id") @db.Uuid
+  branchId          String      @map("branch_id") @db.Uuid
+  childId           String      @map("child_id") @db.Uuid
+  lessonId          String      @map("lesson_id") @db.Uuid
+  groupId           String?     @map("group_id") @db.Uuid
+  coachId           String      @map("coach_id") @db.Uuid
+  responsibleUserId String?     @map("responsible_user_id") @db.Uuid
+  status            TrialStatus @default(BOOKED)
+  /// Порядковый номер пробного у ребёнка (повторные пробные учитываются отдельно).
+  attempt           Int         @default(1) @db.SmallInt
+  comment           String?
+  cancelReason      String?     @map("cancel_reason")
+  createdById       String?     @map("created_by_id") @db.Uuid
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  branch      Branch         @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  child       Child          @relation(fields: [childId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  lesson      Lesson         @relation(fields: [lessonId], references: [id], onDelete: Restrict)
+  group       Group?         @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  coach       Coach          @relation(fields: [coachId], references: [id], onDelete: Restrict)
+  responsible User?          @relation("TrialResponsible", fields: [responsibleUserId], references: [id], onDelete: Restrict)
+  createdBy   User?          @relation("TrialCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  feedback    TrialFeedback?
+
+  @@index([childId, createdAt])
+  @@index([branchId, createdAt])
+  @@index([lessonId])
+  @@index([coachId])
+  @@map("trial_bookings")
+}
+
+/// Обратная связь тренера после пробного (ТЗ 2.1.21, 2.1.26). Ревизии — append-only.
+model TrialFeedback {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  trialBookingId  String   @unique @map("trial_booking_id") @db.Uuid
+  comment         String
+  recommendations String?
+  version         Int      @default(1)
+  authorId        String?  @map("author_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  booking   TrialBooking            @relation(fields: [trialBookingId], references: [id], onDelete: Restrict)
+  author    User?                   @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  revisions TrialFeedbackRevision[]
+
+  @@map("trial_feedback")
+}
+
+model TrialFeedbackRevision {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  feedbackId      String   @map("feedback_id") @db.Uuid
+  version         Int
+  comment         String
+  recommendations String?
+  reason          String?
+  authorId        String?  @map("author_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  feedback TrialFeedback @relation(fields: [feedbackId], references: [id], onDelete: Restrict)
+  author   User?         @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@unique([feedbackId, version])
+  @@map("trial_feedback_revisions")
+}
+
+/// Исходящие события расписания и посещаемости для будущих модулей «Финансы» и «Зарплата»
+/// (append-only). Контракт: событие не запускает перерасчёт и не создаёт начислений (ТЗ 2.1.23, 2.1.24).
+model ScheduleOutboxEvent {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  branchId       String    @map("branch_id") @db.Uuid
+  kind           String    @db.VarChar(48)
+  lessonId       String?   @map("lesson_id") @db.Uuid
+  childId        String?   @map("child_id") @db.Uuid
+  payload        Json
+  dedupeKey      String    @unique @map("dedupe_key") @db.VarChar(160)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  consumedAt     DateTime? @map("consumed_at") @db.Timestamptz(3)
+
+  @@index([kind, createdAt])
+  @@index([consumedAt])
+  @@map("schedule_outbox_events")
 }

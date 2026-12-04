@@ -10,3 +10,4 @@ export * from './locale.js';
 export * from './permissions.js';
 export * from './roles.js';
 export * from './branches.js';
+export * from './schedule.js';

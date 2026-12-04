@@ -9,7 +9,8 @@ import {
 import { AppException } from '../../common/errors/app.exception.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { AccessContext } from '../access-control/access-context.js';
-import { dateOnly, todayIso } from '../children-parents/shared/normalize.js';
+import { dateOnly, parseDateOnly, todayIso } from '../children-parents/shared/normalize.js';
+import { localDate, nextDate } from '../tasks/business-calendar.js';
 import { addDays, addMonths } from '../enrollments-services/domain/enrollment-rules.js';
 import { BranchAccess } from './branch-access.js';
 import {
@@ -20,6 +21,8 @@ import {
   loadOf,
   periodDays,
   toHours,
+  lessonKey,
+  type CalendarWindow,
   type CapacitySlot,
 } from './capacity.js';
 
@@ -57,12 +60,12 @@ export class CapacityService {
         where: { branchId: { in: branchIds } },
         orderBy: { name: 'asc' },
       }),
-      // Слоты групп, действующих сейчас; архивные слоты учитываются до даты архивации.
+      // Версии шаблона групп, действовавшие в периоде (для дат вне сформированного календаря).
       this.prisma.scheduleSlot.findMany({
         where: {
           branchId: { in: branchIds },
           group: { status: 'ACTIVE' },
-          OR: [{ archivedAt: null }, { archivedAt: { gte: new Date(`${from}T00:00:00Z`) } }],
+          OR: [{ effectiveTo: null }, { effectiveTo: { gte: parseDateOnly(from) } }],
         },
         select: {
           hallId: true,
@@ -70,8 +73,8 @@ export class CapacityService {
           dayOfWeek: true,
           startMinute: true,
           endMinute: true,
-          createdAt: true,
-          archivedAt: true,
+          effectiveFrom: true,
+          effectiveTo: true,
         },
       }),
       this.prisma.group.findMany({
@@ -98,9 +101,41 @@ export class CapacityService {
       dayOfWeek: s.dayOfWeek,
       startMinute: s.startMinute,
       endMinute: s.endMinute,
-      createdOn: dateOnly(s.createdAt),
-      archivedOn: s.archivedAt ? dateOnly(s.archivedAt) : null,
+      createdOn: dateOnly(s.effectiveFrom),
+      archivedOn: s.effectiveTo ? nextDate(dateOnly(s.effectiveTo)) : null,
     }));
+    // Фактический календарь занятий (модуль «Группы и залы», ТЗ 2.1.20–2.1.23).
+    const [states, lessonRows] = await Promise.all([
+      this.prisma.scheduleGenerationState.findMany({
+        where: { branchId: { in: branchIds } },
+        include: { branch: { select: { timeZone: true } } },
+      }),
+      this.prisma.lesson.groupBy({
+        by: ['hallId', 'date'],
+        where: {
+          branchId: { in: branchIds },
+          status: 'SCHEDULED',
+          date: { gte: parseDateOnly(from), lte: parseDateOnly(to) },
+        },
+        _sum: { endMinute: true, startMinute: true },
+      }),
+    ]);
+    const windows = new Map<string, CalendarWindow>(
+      states.map((st) => [
+        st.branchId,
+        {
+          // День запуска формирования учитывается проекцией: часть занятий того дня была до запуска.
+          from: nextDate(localDate(st.lessonsFrom, st.branch.timeZone)),
+          to: dateOnly(st.generatedUntil),
+        },
+      ]),
+    );
+    const lessonMinutes = new Map<string, number>(
+      lessonRows.map((r) => [
+        lessonKey(r.hallId, dateOnly(r.date)),
+        (r._sum.endMinute ?? 0) - (r._sum.startMinute ?? 0),
+      ]),
+    );
     const today = todayIso();
     const hallRows = halls.map((h) => {
       const cap = {
@@ -110,7 +145,14 @@ export class CapacityService {
         createdOn: dateOnly(h.createdAt),
         availability: (h.availability as WeeklySchedule | null) ?? null,
       };
-      const hours = hallHours(cap, capacitySlots, from, to);
+      const hours = hallHours(
+        cap,
+        capacitySlots,
+        from,
+        to,
+        windows.get(h.branchId) ?? null,
+        lessonMinutes,
+      );
       const activeNow =
         h.status === 'ACTIVE' &&
         (cap.usedFrom ?? cap.createdOn) <= today &&
@@ -118,6 +160,24 @@ export class CapacityService {
       return { row: h, hours, activeNow };
     });
     return { hallRows, groups, services, coaches };
+  }
+
+  /** Посещаемость филиала за период: присутствовал / все отметки; null — отметок нет. */
+  private async attendanceRate(branchId: string, from: string, to: string) {
+    const rows = await this.prisma.attendanceMark.groupBy({
+      by: ['status'],
+      where: {
+        branchId,
+        lesson: { status: 'SCHEDULED', date: { gte: parseDateOnly(from), lte: parseDateOnly(to) } },
+      },
+      _count: { _all: true },
+    });
+    const total = rows.reduce((sum, r) => sum + r._count._all, 0);
+    const present = rows.find((r) => r.status === 'PRESENT')?._count._all ?? 0;
+    return {
+      status: 'AVAILABLE' as const,
+      data: { rate: total ? ((present / total) * 100).toFixed(1) : null },
+    };
   }
 
   /** Счётчики и загрузка для реестра (батчем по странице). */
@@ -202,7 +262,7 @@ export class CapacityService {
       },
       groups: groupFill(groups.map((g) => ({ capacity: g.capacity, enrolled: g._count.services }))),
       uniqueChildren: new Set(services.map((s) => s.childId)).size,
-      attendance: { status: 'NOT_CONNECTED', module: 'attendance' },
+      attendance: await this.attendanceRate(branchId, from, to),
       sources: [
         {
           metric: 'Доступные часы',
@@ -219,9 +279,10 @@ export class CapacityService {
         },
         {
           metric: 'Занятые часы',
-          source: 'Регулярное расписание групп (слоты)',
-          status: 'PARTIAL',
-          note: 'Праздники, переносы и разовые занятия — модуль «Группы и залы», пока не учитываются',
+          source:
+            'Календарь занятий: регулярные, разовые и пробные; отмены, праздники и переносы учтены',
+          status: 'REAL',
+          note: 'Даты вне сформированного календаря (до запуска модуля и после горизонта) — по регулярному шаблону',
         },
         {
           metric: 'Вместимость и записи',
@@ -231,9 +292,9 @@ export class CapacityService {
         },
         {
           metric: 'Посещаемость',
-          source: 'Модуль «Посещаемость»',
-          status: 'NOT_CONNECTED',
-          note: null,
+          source: 'Отметки посещаемости занятий периода',
+          status: 'REAL',
+          note: 'Присутствовал / все отметки; отменённые и праздничные занятия не входят',
         },
       ],
       computedAt: new Date().toISOString(),

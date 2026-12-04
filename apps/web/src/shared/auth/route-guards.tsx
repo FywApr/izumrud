@@ -62,14 +62,18 @@ export function RedirectIfAuthenticated({ children }: { children: ReactNode }) {
  */
 export function RequirePermission({
   permission,
+  anyOf,
   children,
 }: {
-  permission: PermissionCode;
+  permission?: PermissionCode;
+  /** Достаточно любого из разрешений (например, полное право или право «*.own» тренера). */
+  anyOf?: readonly PermissionCode[];
   children: ReactNode;
 }) {
   const { can } = useAuth();
   const m = useMessages();
-  if (!can(permission)) {
+  const allowed = anyOf ? anyOf.some((p) => can(p)) : permission ? can(permission) : true;
+  if (!allowed) {
     return (
       <ErrorState
         variant="forbidden"

@@ -3,12 +3,23 @@
  * с фиксированным типом; произвольный конструктор форм и новые типы не предусмотрены.
  */
 
-export const TASK_KINDS = ['GENERAL', 'ACCOUNTING_REQUEST', 'MEMO'] as const;
+export const TASK_KINDS = [
+  'GENERAL',
+  'ACCOUNTING_REQUEST',
+  'MEMO',
+  'ATTENDANCE_MISSING',
+  'TRIAL_FEEDBACK',
+] as const;
 export type TaskKind = (typeof TASK_KINDS)[number];
+/** Виды, которые сотрудник создаёт вручную; остальные — системные (ТЗ 2.1.21, 2.1.26). */
+export const MANUAL_TASK_KINDS = ['GENERAL', 'ACCOUNTING_REQUEST', 'MEMO'] as const;
+export type ManualTaskKind = (typeof MANUAL_TASK_KINDS)[number];
 export const TASK_KIND_LABELS: Record<TaskKind, string> = {
   GENERAL: 'Задача',
   ACCOUNTING_REQUEST: 'Запрос в отдел учёта',
   MEMO: 'Докладная',
+  ATTENDANCE_MISSING: 'Посещаемость не отмечена',
+  TRIAL_FEEDBACK: 'Обратная связь после пробного',
 };
 
 export const ACCOUNTING_REQUEST_TYPES = [
