@@ -75,7 +75,8 @@ test('Меддопуск → проверка → запрос в отдел у�
   await gen.getByRole('button', { name: 'Сформировать документ' }).click();
   await expect(page.getByTestId('generated-document').first()).toBeVisible();
 
-  // Запрос в отдел учёта: отправить → взять в работу; выполнение ждёт модуль «Финансы».
+  // Запрос в отдел учёта: отправить → взять в работу; выполнение — только со ссылкой на
+  // проведённую операцию модуля «Финансы» (модуль подключён).
   await page.goto(`${childUrl}?tab=tasks`);
   await page.getByRole('button', { name: 'Создать запрос' }).click();
   const dlg = page.getByRole('dialog');
@@ -90,6 +91,6 @@ test('Меддопуск → проверка → запрос в отдел у�
   await page.getByTestId('task-actions').getByRole('button', { name: 'Взять в работу' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Взять в работу' }).click();
   await expect(page.getByText('В работе').first()).toBeVisible();
-  await expect(page.getByText(/модуля «Финансы»/)).toBeVisible();
+  await expect(page.getByText(/ещё не подключён/)).toHaveCount(0);
   await expect(page.getByTestId('task-events')).toContainText('Взята в работу');
 });

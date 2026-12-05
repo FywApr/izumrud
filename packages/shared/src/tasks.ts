@@ -9,6 +9,7 @@ export const TASK_KINDS = [
   'MEMO',
   'ATTENDANCE_MISSING',
   'TRIAL_FEEDBACK',
+  'PAYMENT_PROMISE',
 ] as const;
 export type TaskKind = (typeof TASK_KINDS)[number];
 /** Виды, которые сотрудник создаёт вручную; остальные — системные (ТЗ 2.1.21, 2.1.26). */
@@ -20,6 +21,7 @@ export const TASK_KIND_LABELS: Record<TaskKind, string> = {
   MEMO: 'Докладная',
   ATTENDANCE_MISSING: 'Посещаемость не отмечена',
   TRIAL_FEEDBACK: 'Обратная связь после пробного',
+  PAYMENT_PROMISE: 'Обещанная дата оплаты',
 };
 
 export const ACCOUNTING_REQUEST_TYPES = [

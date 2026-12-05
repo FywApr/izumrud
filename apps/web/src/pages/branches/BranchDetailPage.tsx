@@ -1,3 +1,4 @@
+import { DebtorsPanel } from '@/pages/finance/DebtorsPanel';
 import {
   BRANCH_STATUS_LABELS,
   BRANCH_TYPE_LABELS,
@@ -498,7 +499,7 @@ export function BranchDetailPage() {
               <IntegrationValue value={b.revenue} render={(r) => formatMoney(r.amount)} />
             </TextValue>
           }
-          hint={m.card.sourceFinance}
+          hint={b.revenue.status === 'AVAILABLE' ? m.card.sourceRevenue : m.card.sourceFinance}
           tone="amber"
         />
         <KpiCard
@@ -509,7 +510,15 @@ export function BranchDetailPage() {
               <IntegrationValue value={b.debt} render={(d) => formatMoney(d.amount)} />
             </TextValue>
           }
-          hint={m.card.sourceFinance}
+          hint={
+            b.debt.status === 'AVAILABLE' ? (
+              <Link to={`/finance?tab=debtors&branchId=${b.id}`} className="hover:underline">
+                {m.card.sourceDebt}
+              </Link>
+            ) : (
+              m.card.sourceFinance
+            )
+          }
           tone="rose"
         />
       </div>
@@ -561,7 +570,19 @@ export function BranchDetailPage() {
           <StaffTab branch={b} />
         </TabsContent>
         <TabsContent value="finance" className="pt-4">
-          <Unavailable text={m.unavailable.finance} />
+          {b.debt.status === 'AVAILABLE' ? (
+            <div className="space-y-2">
+              <Link
+                to={`/finance?branchId=${b.id}`}
+                className="text-sm text-primary hover:underline"
+              >
+                {m.card.openFinance}
+              </Link>
+              <DebtorsPanel branchId={b.id} />
+            </div>
+          ) : (
+            <Unavailable text={m.unavailable.finance} />
+          )}
         </TabsContent>
         <TabsContent value="sales" className="pt-4">
           <Unavailable text={m.unavailable.sales} />

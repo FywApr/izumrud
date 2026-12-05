@@ -21,6 +21,7 @@ import type {
   CreateBranchDto,
   UpdateBranchDto,
 } from './branches.dto.js';
+import { BranchFinanceRegistry, type BranchFinanceMetrics } from './branch-finance.registry.js';
 import { CapacityService, resolvePeriod, type BranchMetrics } from './capacity.service.js';
 
 type Tx = Prisma.TransactionClient;
@@ -36,7 +37,12 @@ type BranchRow = Prisma.BranchGetPayload<{ include: typeof BRANCH_INCLUDE }>;
 const NOT_CONNECTED_FINANCE = { status: 'NOT_CONNECTED', module: 'finance' } as const;
 const NOT_CONNECTED_ATTENDANCE = { status: 'NOT_CONNECTED', module: 'attendance' } as const;
 
-function toListItem(row: BranchRow, metrics: BranchMetrics | undefined): BranchListItem {
+function toListItem(
+  row: BranchRow,
+  metrics: BranchMetrics | undefined,
+  finance: Map<string, BranchFinanceMetrics> | null = null,
+): BranchListItem {
+  const fin = finance?.get(row.id) ?? null;
   return {
     id: row.id,
     name: row.name,
@@ -48,11 +54,11 @@ function toListItem(row: BranchRow, metrics: BranchMetrics | undefined): BranchL
     administrator: row.administrator,
     counts: metrics?.counts ?? { halls: 0, groups: 0, children: 0, coaches: 0 },
     load: metrics?.load ?? { status: 'NO_DATA', reason: 'Нет данных' },
-    // ТЗ 2.1.14: посещаемость, выручка и задолженность — представления модулей этапа 2;
-    // до их подключения значения не подставляются.
+    // ТЗ 2.1.14: выручка (начислено за период) и задолженность — представления модуля «Финансы»;
+    // без права на финансы или без модуля значения не подставляются.
     attendance: NOT_CONNECTED_ATTENDANCE,
-    revenue: NOT_CONNECTED_FINANCE,
-    debt: NOT_CONNECTED_FINANCE,
+    revenue: fin ? { status: 'AVAILABLE', data: { amount: fin.revenue } } : NOT_CONNECTED_FINANCE,
+    debt: fin ? { status: 'AVAILABLE', data: { amount: fin.debt } } : NOT_CONNECTED_FINANCE,
   };
 }
 
@@ -106,7 +112,12 @@ export class BranchesService {
     private readonly audit: AuditService,
     private readonly access: BranchAccess,
     private readonly capacity: CapacityService,
+    private readonly financeRegistry: BranchFinanceRegistry,
   ) {}
+
+  private financeMetrics(ctx: AccessContext, ids: string[], from: string, to: string) {
+    return this.financeRegistry.current?.metrics(ctx, ids, from, to) ?? Promise.resolve(null);
+  }
 
   // ---------------------------------------------------------------------------
   // Реестр
@@ -164,7 +175,12 @@ export class BranchesService {
     const admins = new Map<string, { id: string; fullName: string }>();
     for (const f of facetRows) if (f.administrator) admins.set(f.administrator.id, f.administrator);
     return {
-      items: rows.map((r) => toListItem(r, metrics.get(r.id))),
+      items: await this.financeMetrics(
+        ctx,
+        rows.map((r) => r.id),
+        period.from,
+        period.to,
+      ).then((fin) => rows.map((r) => toListItem(r, metrics.get(r.id), fin))),
       meta: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
       period,
       facets: {
@@ -199,9 +215,10 @@ export class BranchesService {
       include: BRANCH_INCLUDE,
     });
     const metrics = await this.capacity.metrics([id], period.from, period.to);
+    const finance = await this.financeMetrics(ctx, [id], period.from, period.to);
     const can = (p: Parameters<AccessContext['canAccess']>[0]) => this.access.can(ctx, p, b);
     return {
-      ...toListItem(row, metrics.get(id)),
+      ...toListItem(row, metrics.get(id), finance),
       timeZone: row.timeZone,
       phone: row.phone,
       email: row.email,

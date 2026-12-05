@@ -21,6 +21,8 @@ import { HallPage } from '@/pages/groups/HallPage';
 import { SchedulePage } from '@/pages/schedule/SchedulePage';
 import { AttendancePage } from '@/pages/attendance/AttendancePage';
 import { TrialsPage } from '@/pages/trials/TrialsPage';
+import { ChargeDetailPage } from '@/pages/finance/ChargeDetailPage';
+import { FinancePage } from '@/pages/finance/FinancePage';
 import { ServiceDetailPage } from '@/pages/services/ServiceDetailPage';
 import { TemplatesSettingsPage } from '@/pages/settings/TemplatesSettingsPage';
 import { TaskDetailPage } from '@/pages/tasks/TaskDetailPage';
@@ -277,6 +279,29 @@ export const routes: RouteObject[] = [
               </RequirePermission>
             ),
             handle: crumb((m) => m.nav.trials),
+          },
+          {
+            path: 'finance',
+            handle: crumb((m) => m.nav.finance),
+            children: [
+              {
+                index: true,
+                element: (
+                  <RequirePermission permission={PERMISSIONS.FINANCE_READ}>
+                    <FinancePage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: 'charges/:id',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.FINANCE_CHARGES_READ}>
+                    <ChargeDetailPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.fin.tabs.charges),
+              },
+            ],
           },
           {
             path: 'settings',

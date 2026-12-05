@@ -7,6 +7,7 @@ import { ruBranches } from './ru.branches';
 import { ruSchedule } from './ru.schedule';
 import { ruCare } from './ru.care';
 import { ruEnrollments } from './ru.enrollments';
+import { ruFinance } from './ru.finance';
 
 export const ru = {
   cp: ruChildren,
@@ -14,6 +15,7 @@ export const ru = {
   care: ruCare,
   br: ruBranches,
   sch: ruSchedule,
+  fin: ruFinance,
   app: {
     name: 'IZUMRUD',
     tagline: 'Сеть школ гимнастики',
@@ -30,6 +32,7 @@ export const ru = {
     schedule: 'Расписание',
     attendance: 'Посещаемость',
     trials: 'Пробные занятия',
+    finance: 'Финансы и оплаты',
     settings: 'Настройки',
     mainSection: 'Разделы',
     openMenu: 'Открыть меню',

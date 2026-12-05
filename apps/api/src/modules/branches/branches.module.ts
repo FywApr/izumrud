@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ChildrenParentsModule } from '../children-parents/children-parents.module.js';
 import { BranchAccess } from './branch-access.js';
+import { BranchFinanceRegistry } from './branch-finance.registry.js';
 import { BranchProfileService } from './branch-profile.service.js';
 import {
   BranchesController,
@@ -21,6 +22,8 @@ import { EquipmentService } from './equipment.service.js';
     BranchProfileService,
     CapacityService,
     EquipmentService,
+    BranchFinanceRegistry,
   ],
+  exports: [BranchFinanceRegistry],
 })
 export class BranchesModule {}

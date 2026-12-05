@@ -44,6 +44,8 @@ export interface ChildListQuery {
   medical?: 'HAS_CLEARANCE' | 'CLEARED' | 'EXPIRING' | 'NONE' | 'SUSPENDED';
   /** ТЗ 2.1.25: фильтр «Пробное занятие». */
   trial?: 'UPCOMING' | 'ANY';
+  /** ТЗ 2.1.1: фильтр «Задолженность» (модуль «Финансы»). */
+  debt?: 'WITH_DEBT';
   sortBy?: 'name' | 'birthDate' | 'createdAt' | 'code' | 'status';
   sortOrder?: 'asc' | 'desc';
 }

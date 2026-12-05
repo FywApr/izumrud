@@ -26,7 +26,8 @@ import { ChildStatusBadge } from '@/components/children-parents/ChildStatusBadge
 import { ClientsSectionNav } from '@/components/children-parents/ClientsSectionNav';
 import { MedicalIndicator } from '@/components/children-parents/MedicalIndicator';
 import { parseMedicalFilter } from '@/components/children-parents/child-status';
-import { IntegrationValue, NotConnectedPanel } from '@/components/children-parents/NotConnected';
+import { IntegrationValue } from '@/components/children-parents/NotConnected';
+import { DebtorsPanel } from '@/pages/finance/DebtorsPanel';
 import { DataTable, type DataTableColumn } from '@/components/common/DataTable';
 import { KpiCard } from '@/components/common/KpiCard';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -125,6 +126,7 @@ export function ChildrenListPage() {
       params.get('trial') === 'UPCOMING' || params.get('trial') === 'ANY'
         ? (params.get('trial') as 'UPCOMING' | 'ANY')
         : undefined,
+    debt: params.get('debt') === 'WITH_DEBT' ? 'WITH_DEBT' : undefined,
     sortBy:
       sortParam === 'birthDate' ||
       sortParam === 'createdAt' ||
@@ -161,6 +163,7 @@ export function ChildrenListPage() {
     if ('ageTo' in patch) next.ageTo = patch.ageTo;
     if ('medical' in patch) next.medical = patch.medical;
     if ('trial' in patch) next.trial = patch.trial;
+    if ('debt' in patch) next.debt = patch.debt;
     if ('search' in patch) {
       if (patch.search && IIN_PATTERN.test(patch.search)) {
         setIinTerm(patch.search);
@@ -207,6 +210,7 @@ export function ChildrenListPage() {
         ageTo: filters.ageTo,
         medical: filters.medical,
         trial: filters.trial,
+        debt: filters.debt,
         sortBy: filters.sortBy,
         sortOrder: filters.sortOrder,
       }),
@@ -230,6 +234,10 @@ export function ChildrenListPage() {
   });
   const totalKpi = useQuery(kpiCount({}));
   const trialKpi = useQuery(kpiCount({ status: 'TRIAL' }));
+  const debtKpi = useQuery({
+    ...kpiCount({ debt: 'WITH_DEBT' }),
+    enabled: can(PERMISSIONS.FINANCE_READ),
+  });
   const medicalKpi = useQuery(kpiCount({ medical: 'HAS_CLEARANCE' }));
 
   const canUpdate = can(PERMISSIONS.CHILDREN_UPDATE);
@@ -483,10 +491,15 @@ export function ChildrenListPage() {
         <KpiCard
           title={l.kpi.debt}
           value={
-            <span className="text-lg font-semibold text-muted-foreground">
-              {m.cp.notConnected.noData}
-            </span>
+            can(PERMISSIONS.FINANCE_READ) ? (
+              debtKpi.data
+            ) : (
+              <span className="text-lg font-semibold text-muted-foreground">
+                {m.cp.notConnected.noData}
+              </span>
+            )
           }
+          loading={debtKpi.isLoading && can(PERMISSIONS.FINANCE_READ)}
           icon={CircleAlert}
           tone="rose"
           hint={l.kpi.debtHint}
@@ -516,8 +529,12 @@ export function ChildrenListPage() {
       </div>
 
       {tab === 'debtors' ? (
-        // ТЗ 2.1.1 «Должники»: без финансового модуля список не формируется (никаких предполагаемых долгов).
-        <NotConnectedPanel module="finance" text={m.cp.notConnected.debtorsText} />
+        // ТЗ 2.1.1, 2.2.13 «Должники»: реальные начисления и оплаты модуля «Финансы».
+        can(PERMISSIONS.FINANCE_READ) ? (
+          <DebtorsPanel />
+        ) : (
+          <p className="text-sm text-muted-foreground">{m.fin.common.noAccess}</p>
+        )
       ) : (
         <>
           <ChildrenFilters

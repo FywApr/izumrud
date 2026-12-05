@@ -340,8 +340,10 @@ describe('Модуль «Филиалы» (integration)', () => {
     expect(sorted.items.map((b) => b.name)).toEqual(['Центральный', 'Франчайзи-C1']);
     const all = await list('');
     expect(all.facets.cities).toEqual(['Алматы', 'Астана', 'Шымкент']);
-    // Финансы и посещаемость не подставляются нулями.
-    expect(all.items[0]!.revenue).toEqual({ status: 'NOT_CONNECTED', module: 'finance' });
+    // Финансы подключены (ТЗ 2.1.14): реальные суммы из начислений — без начислений ровно 0,
+    // а не подставленное значение; посещаемость в реестре по-прежнему не подставляется.
+    expect(all.items[0]!.revenue).toEqual({ status: 'AVAILABLE', data: { amount: '0.00' } });
+    expect(all.items[0]!.debt).toEqual({ status: 'AVAILABLE', data: { amount: '0.00' } });
     expect(all.items[0]!.attendance.status).toBe('NOT_CONNECTED');
     await ok(
       as('admin')

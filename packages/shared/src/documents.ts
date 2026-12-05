@@ -241,6 +241,8 @@ export interface ContactView {
   comment: string | null;
   nextAction: string | null;
   nextActionAt: string | null;
+  /** Обещанная дата оплаты (ТЗ 2.2.13). */
+  promisedPaymentOn: string | null;
   admin: { id: string; fullName: string } | null;
   createdAt: string;
 }

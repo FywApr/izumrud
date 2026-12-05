@@ -10,11 +10,12 @@ import {
 import { AppException } from '../../../common/errors/app.exception.js';
 import type { ClientInfo, RequestUser } from '../../../common/http/request-context.js';
 import { PrismaService } from '../../../database/prisma.service.js';
-import type { Prisma } from '../../../generated/prisma/client.js';
+import { Prisma } from '../../../generated/prisma/client.js';
 import type { AccessContext } from '../../access-control/access-context.js';
 import { AuditService } from '../../audit/audit.service.js';
 import { toContacts } from '../children/children.mapper.js';
 import { ChildrenAccessPolicy, type ParentScopeInfo } from '../shared/access.policy.js';
+import { ChildIntegrationsRegistry } from '../shared/child-integrations.registry.js';
 import { notConnected } from '../shared/integrations.js';
 import {
   buildSearchName,
@@ -134,7 +135,29 @@ export class ParentsService {
     private readonly prisma: PrismaService,
     private readonly policy: ChildrenAccessPolicy,
     private readonly audit: AuditService,
+    private readonly integrations: ChildIntegrationsRegistry,
   ) {}
+
+  /** Задолженность семьи — сумма долгов видимых детей из модуля «Финансы» (ТЗ 2.1.6). */
+  private async withFamilyDebt<T extends ParentListItem>(
+    ctx: AccessContext,
+    items: T[],
+  ): Promise<T[]> {
+    const finance = this.integrations.finance;
+    if (!finance || items.length === 0) return items;
+    const ids = [...new Set(items.flatMap((p) => p.children.map((c) => c.id)))];
+    const data = await finance.forChildren(ctx, ids);
+    if (!data) return items;
+    return items.map((p) => {
+      const debt = p.children
+        .reduce(
+          (acc, c) => acc.add(new Prisma.Decimal(data.get(c.id)?.debt ?? '0')),
+          new Prisma.Decimal(0),
+        )
+        .toFixed(2);
+      return { ...p, familyDebt: { status: 'AVAILABLE', data: { debt } } };
+    });
+  }
 
   normalize(dto: ParentFieldsDto): NormalizedParent {
     const phone = normalizePhone(dto.phone);
@@ -381,7 +404,10 @@ export class ParentsService {
     ]);
 
     return {
-      items: rows.map((row) => this.toListItem(ctx, row)),
+      items: await this.withFamilyDebt(
+        ctx,
+        rows.map((row) => this.toListItem(ctx, row)),
+      ),
       meta: {
         page: query.page,
         pageSize: query.pageSize,
@@ -438,7 +464,7 @@ export class ParentsService {
         homeBranch: { select: { id: true, name: true } },
       },
     });
-    const base = this.toListItem(ctx, row);
+    const base = (await this.withFamilyDebt(ctx, [this.toListItem(ctx, row)]))[0]!;
     const can = (permission: Parameters<ChildrenAccessPolicy['canAccessParent']>[1]) =>
       this.policy.canAccessParent(ctx, permission, scope);
     return {

@@ -51,14 +51,17 @@ model Organization {
   createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  branches    Branch[]
-  assignments AccessAssignment[]
-  children    Child[]
-  parents     Parent[]
-  files       StoredFile[]
-  coaches     Coach[]
-  equipment   EquipmentItem[]
-  holidays    SchoolHoliday[]
+  branches        Branch[]
+  assignments     AccessAssignment[]
+  children        Child[]
+  parents         Parent[]
+  files           StoredFile[]
+  coaches         Coach[]
+  equipment       EquipmentItem[]
+  holidays        SchoolHoliday[]
+  financeSettings OrganizationFinanceSettings?
+  financePeriods  FinancePeriod[]
+  paymentMethods  PaymentMethod[]
 
   @@map("organizations")
 }
@@ -121,6 +124,11 @@ model Branch {
   scheduleState     ScheduleGenerationState?
 
   // Нужен для составного FK из access_assignments: филиал обязан принадлежать указанной организации.
+  charges           Charge[]
+  chargeAdjustments ChargeAdjustment[]
+  payments          Payment[]
+  recalculations    RecalculationRequest[]
+
   @@unique([id, organizationId])
   @@index([organizationId])
   @@map("branches")
@@ -158,58 +166,77 @@ model User {
   filesUploaded        StoredFile[]
   importBatches        ImportBatch[]
 
-  priceVersionsCreated    TariffPriceVersion[]        @relation("PriceVersionCreatedBy")
-  servicesCreated         ChildService[]              @relation("ServiceCreatedBy")
-  servicesEnded           ChildService[]              @relation("ServiceEndedBy")
-  conditionsCreated       ChildServiceCondition[]     @relation("ConditionCreatedBy")
-  salesSold               ServiceSale[]               @relation("SaleSoldBy")
-  transfersCreated        ServiceTransfer[]           @relation("TransferCreatedBy")
-  changeRequestsCreated   ServiceChangeRequest[]      @relation("ChangeRequestCreatedBy")
-  changeRequestEvents     ServiceChangeRequestEvent[] @relation("ChangeRequestEventActor")
-  documentsVerified       ChildDocument[]             @relation("DocumentVerifiedBy")
-  suspensionsCreated      ChildMedicalSuspension[]    @relation("SuspensionCreatedBy")
-  suspensionsLifted       ChildMedicalSuspension[]    @relation("SuspensionLiftedBy")
+  priceVersionsCreated    TariffPriceVersion[]          @relation("PriceVersionCreatedBy")
+  servicesCreated         ChildService[]                @relation("ServiceCreatedBy")
+  servicesEnded           ChildService[]                @relation("ServiceEndedBy")
+  conditionsCreated       ChildServiceCondition[]       @relation("ConditionCreatedBy")
+  salesSold               ServiceSale[]                 @relation("SaleSoldBy")
+  transfersCreated        ServiceTransfer[]             @relation("TransferCreatedBy")
+  changeRequestsCreated   ServiceChangeRequest[]        @relation("ChangeRequestCreatedBy")
+  changeRequestEvents     ServiceChangeRequestEvent[]   @relation("ChangeRequestEventActor")
+  documentsVerified       ChildDocument[]               @relation("DocumentVerifiedBy")
+  suspensionsCreated      ChildMedicalSuspension[]      @relation("SuspensionCreatedBy")
+  suspensionsLifted       ChildMedicalSuspension[]      @relation("SuspensionLiftedBy")
   notifications           Notification[]
-  tasksAuthored           Task[]                      @relation("TaskAuthor")
-  tasksAssigned           Task[]                      @relation("TaskAssignee")
+  tasksAuthored           Task[]                        @relation("TaskAuthor")
+  tasksAssigned           Task[]                        @relation("TaskAssignee")
   taskEvents              TaskEvent[]
   taskAttachments         TaskAttachment[]
   templatesCreated        DocumentTemplate[]
   templateVersions        DocumentTemplateVersion[]
-  documentsGenerated      GeneratedDocument[]         @relation("GeneratedDocumentAuthor")
-  responsibleFor          ChildResponsibleAdmin[]     @relation("ResponsibleAdmin")
-  responsibleAssigned     ChildResponsibleAdmin[]     @relation("ResponsibleAssignedBy")
+  documentsGenerated      GeneratedDocument[]           @relation("GeneratedDocumentAuthor")
+  responsibleFor          ChildResponsibleAdmin[]       @relation("ResponsibleAdmin")
+  responsibleAssigned     ChildResponsibleAdmin[]       @relation("ResponsibleAssignedBy")
   workStatusesSet         ChildWorkStatus[]
-  contactsMade            ChildContact[]              @relation("ContactAdmin")
-  branchesAdministered    Branch[]                    @relation("BranchAdministrator")
-  branchesCreated         Branch[]                    @relation("BranchCreatedBy")
-  branchesUpdated         Branch[]                    @relation("BranchUpdatedBy")
-  branchProfilesCompleted BranchProfile[]             @relation("BranchProfileCompletedBy")
-  branchProfilesUpdated   BranchProfile[]             @relation("BranchProfileUpdatedBy")
+  contactsMade            ChildContact[]                @relation("ContactAdmin")
+  branchesAdministered    Branch[]                      @relation("BranchAdministrator")
+  branchesCreated         Branch[]                      @relation("BranchCreatedBy")
+  branchesUpdated         Branch[]                      @relation("BranchUpdatedBy")
+  branchProfilesCompleted BranchProfile[]               @relation("BranchProfileCompletedBy")
+  branchProfilesUpdated   BranchProfile[]               @relation("BranchProfileUpdatedBy")
   areaChanges             BranchAreaChange[]
   branchPhotos            BranchProfilePhoto[]
-  equipmentCreated        EquipmentItem[]             @relation("EquipmentCreatedBy")
-  equipmentUpdated        EquipmentItem[]             @relation("EquipmentUpdatedBy")
+  equipmentCreated        EquipmentItem[]               @relation("EquipmentCreatedBy")
+  equipmentUpdated        EquipmentItem[]               @relation("EquipmentUpdatedBy")
   equipmentMovements      EquipmentMovement[]
-  salesResponsible        ServiceSale[]               @relation("SaleResponsibleAdmin")
-  expulsionsCreated       ChildExpulsion[]            @relation("ExpulsionCreatedBy")
-  documentsReadied        GeneratedDocument[]         @relation("GeneratedDocumentReadyBy")
-  documentsSigned         GeneratedDocument[]         @relation("GeneratedDocumentSignedBy")
-  coachProfile            Coach?                      @relation("CoachUser")
-  lessonsCreated          Lesson[]                    @relation("LessonCreatedBy")
+  salesResponsible        ServiceSale[]                 @relation("SaleResponsibleAdmin")
+  expulsionsCreated       ChildExpulsion[]              @relation("ExpulsionCreatedBy")
+  documentsReadied        GeneratedDocument[]           @relation("GeneratedDocumentReadyBy")
+  documentsSigned         GeneratedDocument[]           @relation("GeneratedDocumentSignedBy")
+  coachProfile            Coach?                        @relation("CoachUser")
+  lessonsCreated          Lesson[]                      @relation("LessonCreatedBy")
   lessonEvents            LessonEvent[]
-  attendanceMarked        AttendanceMark[]            @relation("AttendanceMarkedBy")
-  attendanceUpdated       AttendanceMark[]            @relation("AttendanceUpdatedBy")
+  attendanceMarked        AttendanceMark[]              @relation("AttendanceMarkedBy")
+  attendanceUpdated       AttendanceMark[]              @relation("AttendanceUpdatedBy")
   attendanceChanges       AttendanceMarkChange[]
-  transferRequested       LessonTransferRequest[]     @relation("TransferRequestedBy")
-  transferDecided         LessonTransferRequest[]     @relation("TransferDecidedBy")
-  trialsResponsible       TrialBooking[]              @relation("TrialResponsible")
-  trialsCreated           TrialBooking[]              @relation("TrialCreatedBy")
+  transferRequested       LessonTransferRequest[]       @relation("TransferRequestedBy")
+  transferDecided         LessonTransferRequest[]       @relation("TransferDecidedBy")
+  trialsResponsible       TrialBooking[]                @relation("TrialResponsible")
+  trialsCreated           TrialBooking[]                @relation("TrialCreatedBy")
   trialFeedbackAuthored   TrialFeedback[]
   trialFeedbackRevisions  TrialFeedbackRevision[]
-  tariffOverridesCreated  GroupTariffOverride[]       @relation("OverrideCreatedBy")
-  tariffOverridesRevoked  GroupTariffOverride[]       @relation("OverrideRevokedBy")
+  tariffOverridesCreated  GroupTariffOverride[]         @relation("OverrideCreatedBy")
+  tariffOverridesRevoked  GroupTariffOverride[]         @relation("OverrideRevokedBy")
   holidaysCreated         SchoolHoliday[]
+  financeSettingsUpdated  OrganizationFinanceSettings[] @relation("FinanceSettingsUpdatedBy")
+  periodsClosed           FinancePeriod[]               @relation("PeriodClosedBy")
+  paymentMethodsCreated   PaymentMethod[]               @relation("PaymentMethodCreatedBy")
+  chargesCreated          Charge[]                      @relation("ChargeCreatedBy")
+  adjustmentsCreated      ChargeAdjustment[]            @relation("AdjustmentCreatedBy")
+  paymentsSold            Payment[]                     @relation("PaymentSeller")
+  paymentsCreated         Payment[]                     @relation("PaymentCreatedBy")
+  allocationsCreated      PaymentAllocation[]           @relation("AllocationCreatedBy")
+  allocationsRevoked      PaymentAllocation[]           @relation("AllocationRevokedBy")
+  accountAdjustments      AccountAdjustment[]           @relation("AccountAdjustmentCreatedBy")
+  refundsRequested        Refund[]                      @relation("RefundRequestedBy")
+  refundsCompleted        Refund[]                      @relation("RefundCompletedBy")
+  refundsCancelled        Refund[]                      @relation("RefundCancelledBy")
+  recalcsDecided          RecalculationRequest[]        @relation("RecalcDecidedBy")
+  recalcsCreated          RecalculationRequest[]        @relation("RecalcCreatedBy")
+  invoicesCreated         PaymentInvoice[]              @relation("InvoiceCreatedBy")
+  bankOperationsProcessed BankOperation[]               @relation("BankOperationProcessedBy")
+  bankOperationEvents     BankOperationEvent[]          @relation("BankOperationEventActor")
+  massRecalcsCreated      TariffMassRecalculation[]     @relation("MassRecalcCreatedBy")
 
   @@map("users")
 }
@@ -446,6 +473,8 @@ model StoredFile {
   generatedDocument GeneratedDocument?        @relation("GeneratedDocumentFile")
   branchPhoto       BranchProfilePhoto?
   equipmentPhoto    EquipmentItem?
+  paymentReceipt    Payment?                  @relation("PaymentReceipt")
+  refundApplication Refund?                   @relation("RefundApplication")
 
   @@index([organizationId])
   @@map("files")
@@ -499,6 +528,17 @@ model Child {
   lessons            Lesson[]
   attendanceMarks    AttendanceMark[]
   trialBookings      TrialBooking[]
+  charges            Charge[]
+  chargeAdjustments  ChargeAdjustment[]
+  payments           Payment[]
+  allocations        PaymentAllocation[]
+  accountAdjustments AccountAdjustment[]
+  refunds            Refund[]
+  recalculations     RecalculationRequest[]
+  debtSnapshots      DebtSnapshot[]
+  invoices           PaymentInvoice[]
+  bankSuggested      BankOperation[]          @relation("BankOperationSuggested")
+  bankOperations     BankOperation[]          @relation("BankOperationChild")
 
   @@unique([id, organizationId])
   @@unique([organizationId, iinHash])
@@ -642,11 +682,12 @@ model ChildDocument {
   createdAt           DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  child       Child            @relation(fields: [childId], references: [id], onDelete: Restrict)
-  file        StoredFile       @relation(fields: [fileId], references: [id], onDelete: Restrict)
-  uploadedBy  User?            @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
-  verifiedBy  User?            @relation("DocumentVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
-  attachments TaskAttachment[]
+  child          Child                  @relation(fields: [childId], references: [id], onDelete: Restrict)
+  file           StoredFile             @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  uploadedBy     User?                  @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  verifiedBy     User?                  @relation("DocumentVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+  attachments    TaskAttachment[]
+  recalculations RecalculationRequest[]
 
   @@index([childId, documentType])
   @@index([documentType, status, expiresAt])
@@ -944,12 +985,14 @@ model Tariff {
   createdAt             DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  direction      Direction?              @relation(fields: [directionId], references: [id], onDelete: Restrict)
+  direction      Direction?                @relation(fields: [directionId], references: [id], onDelete: Restrict)
   branches       TariffBranch[]
   priceVersions  TariffPriceVersion[]
   services       ChildService[]
-  conditions     ChildServiceCondition[] @relation("ConditionTariff")
+  conditions     ChildServiceCondition[]   @relation("ConditionTariff")
   groupOverrides GroupTariffOverride[]
+  charges        Charge[]
+  massRecalcs    TariffMassRecalculation[]
 
   @@index([category, status])
   @@map("tariffs")
@@ -991,6 +1034,8 @@ model TariffPriceVersion {
   coachCategory CoachCategory?             @relation(fields: [coachCategoryId], references: [id], onDelete: Restrict)
   branches      TariffPriceVersionBranch[]
   conditions    ChildServiceCondition[]
+  charges       Charge[]
+  massRecalcs   TariffMassRecalculation[]
 
   @@index([tariffId, effectiveFrom])
   @@map("tariff_price_versions")
@@ -1111,6 +1156,8 @@ model ChildService {
   transfers      ServiceTransfer[]
   changeRequests ServiceChangeRequest[]
   tasks          Task[]
+  charges        Charge[]
+  recalculations RecalculationRequest[]
 
   @@index([childId, status])
   @@index([branchId, status])
@@ -1164,6 +1211,7 @@ model ChildServiceCondition {
   transfersTo   ServiceTransfer[]           @relation("TransferToCondition")
   createdBy     User?                       @relation("ConditionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   slots         ChildServiceConditionSlot[]
+  charges       Charge[]
 
   @@unique([serviceId, version])
   @@index([serviceId, validFrom])
@@ -1240,10 +1288,11 @@ model ServiceTransfer {
   createdById     String?  @map("created_by_id") @db.Uuid
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  service       ChildService          @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  fromCondition ChildServiceCondition @relation("TransferFromCondition", fields: [fromConditionId], references: [id], onDelete: Restrict)
-  toCondition   ChildServiceCondition @relation("TransferToCondition", fields: [toConditionId], references: [id], onDelete: Restrict)
-  createdBy     User?                 @relation("TransferCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  service        ChildService           @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  fromCondition  ChildServiceCondition  @relation("TransferFromCondition", fields: [fromConditionId], references: [id], onDelete: Restrict)
+  toCondition    ChildServiceCondition  @relation("TransferToCondition", fields: [toConditionId], references: [id], onDelete: Restrict)
+  createdBy      User?                  @relation("TransferCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  recalculations RecalculationRequest[]
 
   @@unique([serviceId, requestKey])
   @@index([serviceId, transferDate])
@@ -1379,6 +1428,8 @@ enum TaskKind {
   ATTENDANCE_MISSING
   /// Обратная связь тренера после пробного (ТЗ 2.1.26).
   TRIAL_FEEDBACK
+  /// Обещанная дата оплаты должника наступила (ТЗ 2.2.13).
+  PAYMENT_PROMISE
 
   @@map("task_kind")
 }
@@ -1454,16 +1505,19 @@ model Task {
   createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  branch             Branch              @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  child              Child?              @relation(fields: [childId], references: [id], onDelete: Restrict)
-  service            ChildService?       @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  author             User?               @relation("TaskAuthor", fields: [authorId], references: [id], onDelete: SetNull)
-  assignee           User?               @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  branch             Branch                @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  child              Child?                @relation(fields: [childId], references: [id], onDelete: Restrict)
+  service            ChildService?         @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  author             User?                 @relation("TaskAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  assignee           User?                 @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
   events             TaskEvent[]
   attachments        TaskAttachment[]
   generatedDocuments GeneratedDocument[]
   workStatuses       ChildWorkStatus[]
-  lesson             Lesson?             @relation(fields: [lessonId], references: [id], onDelete: Restrict)
+  lesson             Lesson?               @relation(fields: [lessonId], references: [id], onDelete: Restrict)
+  recalculation      RecalculationRequest? @relation("RecalcTask")
+  adjustments        ChargeAdjustment[]    @relation("AdjustmentTask")
+  refunds            Refund[]              @relation("RefundTask")
 
   @@index([childId, status])
   @@index([lessonId])
@@ -1727,17 +1781,19 @@ enum ContactType {
 
 /// История контактов с семьёй ребёнка (ТЗ 2.4.2, 2.4.5). Телефония/CRM — отдельный этап.
 model ChildContact {
-  id           String      @id @default(uuid(7)) @db.Uuid
-  childId      String      @map("child_id") @db.Uuid
-  branchId     String?     @map("branch_id") @db.Uuid
-  adminUserId  String?     @map("admin_user_id") @db.Uuid
-  contactedAt  DateTime    @map("contacted_at") @db.Timestamptz(3)
-  type         ContactType
-  result       String      @db.VarChar(500)
-  comment      String?
-  nextAction   String?     @map("next_action") @db.VarChar(500)
-  nextActionAt DateTime?   @map("next_action_at") @db.Date
-  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  id                String      @id @default(uuid(7)) @db.Uuid
+  childId           String      @map("child_id") @db.Uuid
+  branchId          String?     @map("branch_id") @db.Uuid
+  adminUserId       String?     @map("admin_user_id") @db.Uuid
+  contactedAt       DateTime    @map("contacted_at") @db.Timestamptz(3)
+  type              ContactType
+  result            String      @db.VarChar(500)
+  comment           String?
+  nextAction        String?     @map("next_action") @db.VarChar(500)
+  nextActionAt      DateTime?   @map("next_action_at") @db.Date
+  /// Обещанная дата оплаты должника (ТЗ 2.2.13): на дату создаётся напоминание-задача.
+  promisedPaymentOn DateTime?   @map("promised_payment_on") @db.Date
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
 
   child Child @relation(fields: [childId], references: [id], onDelete: Restrict)
   admin User? @relation("ContactAdmin", fields: [adminUserId], references: [id], onDelete: SetNull)
@@ -2382,4 +2438,548 @@ model ScheduleOutboxEvent {
   @@index([kind, createdAt])
   @@index([consumedAt])
   @@map("schedule_outbox_events")
+}
+
+// ===========================================================================
+// Модуль «Тарифы, финансы и клиентский сервис» (ТЗ 2.2.1–2.2.21)
+// Журнальная модель: начисления, корректировки, платежи, распределения, возвраты — неизменяемые
+// записи. Остаток лицевого счёта и задолженность выводятся из проведённых операций (поля balance нет).
+// ===========================================================================
+
+enum FinancePeriodStatus {
+  OPEN
+  CLOSED
+
+  @@map("finance_period_status")
+}
+
+enum ChargeKind {
+  /// Ежемесячное начисление основного обучения (ТЗ 2.2.4).
+  MONTHLY
+  /// Разовая услуга — одно начисление.
+  ONE_TIME
+  /// Начисление сотрудником по услуге без автоначисления (Q-FIN-05).
+  MANUAL
+
+  @@map("charge_kind")
+}
+
+enum AdjustmentKind {
+  RECALC_SICK
+  RECALC_VACATION
+  RECALC_INDIVIDUAL
+  RECALC_TRANSFER
+  CORRECTION
+  /// Списание долга — отдельная операция, не перерасчёт (ТЗ 2.2.17).
+  WRITE_OFF
+
+  @@map("adjustment_kind")
+}
+
+enum PaymentSource {
+  MANUAL
+  BANK
+
+  @@map("payment_source")
+}
+
+enum AllocationSource {
+  PAYMENT
+  /// Зачёт остатка лицевого счёта (ТЗ 2.2.11).
+  BALANCE
+
+  @@map("allocation_source")
+}
+
+enum RefundBasis {
+  EXPULSION
+  RECALCULATION
+  ERRONEOUS_PAYMENT
+  OTHER
+
+  @@map("refund_basis")
+}
+
+enum RefundStatus {
+  /// Ожидает — сумма зарезервирована на лицевом счёте.
+  PENDING
+  DONE
+  CANCELLED
+
+  @@map("refund_status")
+}
+
+enum RecalcKind {
+  SICK
+  VACATION
+  INDIVIDUAL
+  TRANSFER
+
+  @@map("recalc_kind")
+}
+
+enum RecalcStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+
+  @@map("recalc_status")
+}
+
+enum RecalcBasisType {
+  APPLICATION
+  MEMO
+
+  @@map("recalc_basis_type")
+}
+
+enum BankOperationStatus {
+  UNMATCHED
+  MATCHED
+  REFUNDED
+
+  @@map("bank_operation_status")
+}
+
+enum MatchBasis {
+  INVOICE
+  CHILD_CODE
+  CHILD_IIN
+  PARENT_IIN
+  MANUAL
+
+  @@map("match_basis")
+}
+
+/// Технические настройки финансов организации. Автоначисление стартует с явно заданного месяца,
+/// чтобы перенос остатков из «Зеро» (Q-D2) не получил двойных начислений.
+model OrganizationFinanceSettings {
+  organizationId    String    @id @map("organization_id") @db.Uuid
+  accrualStartMonth DateTime? @map("accrual_start_month") @db.Date
+  updatedById       String?   @map("updated_by_id") @db.Uuid
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  updatedBy    User?        @relation("FinanceSettingsUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("organization_finance_settings")
+}
+
+/// Расчётный месяц организации (ТЗ 2.2.4). Нет строки — месяц открыт. Закрытие — ручное действие
+/// со сверкой; снимок показателей неизменяем.
+model FinancePeriod {
+  organizationId String              @map("organization_id") @db.Uuid
+  month          DateTime            @db.Date
+  status         FinancePeriodStatus @default(OPEN)
+  closedAt       DateTime?           @map("closed_at") @db.Timestamptz(3)
+  closedById     String?             @map("closed_by_id") @db.Uuid
+  closeReport    Json?               @map("close_report")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  closedBy     User?        @relation("PeriodClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
+
+  @@id([organizationId, month])
+  @@map("finance_periods")
+}
+
+/// Справочник способов оплаты (ТЗ 2.2.7). Архив не удаляет историю платежей.
+model PaymentMethod {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  name           String       @db.VarChar(120)
+  channel        String?      @db.VarChar(200)
+  status         RecordStatus @default(ACTIVE)
+  createdById    String?      @map("created_by_id") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy      User?           @relation("PaymentMethodCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  payments       Payment[]
+  bankOperations BankOperation[]
+
+  @@index([organizationId, status])
+  @@map("payment_methods")
+}
+
+/// Начисление (ТЗ 2.2.4–2.2.6): услуга × расчётный период. Неизменяемо (триггер); исправления —
+/// `charge_adjustments`. `source_key` исключает повторное начисление за период.
+model Charge {
+  id                   String         @id @default(uuid(7)) @db.Uuid
+  number               String         @unique @default(dbgenerated("('CH-'::text || lpad((nextval('charge_number_seq'::regclass))::text, 6, '0'::text))")) @db.VarChar(20)
+  organizationId       String         @map("organization_id") @db.Uuid
+  branchId             String         @map("branch_id") @db.Uuid
+  childId              String         @map("child_id") @db.Uuid
+  serviceId            String         @map("service_id") @db.Uuid
+  conditionId          String         @map("condition_id") @db.Uuid
+  tariffId             String         @map("tariff_id") @db.Uuid
+  priceVersionId       String         @map("price_version_id") @db.Uuid
+  category             TariffCategory
+  kind                 ChargeKind
+  /// Первый день расчётного месяца.
+  period               DateTime       @db.Date
+  accrualDate          DateTime       @map("accrual_date") @db.Date
+  /// Сумма к оплате родителем (образует задолженность).
+  amount               Decimal        @db.Decimal(14, 2)
+  /// Ваучерное финансирование — отдельный поток (ТЗ 2.1.13), в долг родителя не входит.
+  voucherFundingAmount Decimal        @default(0) @map("voucher_funding_amount") @db.Decimal(14, 2)
+  currency             String         @default("KZT") @db.Char(3)
+  /// Входные данные и результат расчёта (ТЗ 2.2.5): сумма восстанавливается.
+  calculation          Json
+  reason               String?
+  sourceKey            String         @unique @map("source_key") @db.VarChar(160)
+  createdById          String?        @map("created_by_id") @db.Uuid
+  createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  child          Child                  @relation(fields: [childId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  branch         Branch                 @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  service        ChildService           @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  condition      ChildServiceCondition  @relation(fields: [conditionId], references: [id], onDelete: Restrict)
+  tariff         Tariff                 @relation(fields: [tariffId], references: [id], onDelete: Restrict)
+  priceVersion   TariffPriceVersion     @relation(fields: [priceVersionId], references: [id], onDelete: Restrict)
+  createdBy      User?                  @relation("ChargeCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  adjustments    ChargeAdjustment[]
+  allocations    PaymentAllocation[]
+  recalculations RecalculationRequest[]
+  refunds        Refund[]               @relation("RefundSourceCharge")
+
+  @@index([childId, period])
+  @@index([branchId, period])
+  @@index([organizationId, period])
+  @@index([serviceId, period])
+  @@map("charges")
+}
+
+/// Перерасчёт, корректировка или списание долга по начислению (ТЗ 2.2.4, 2.2.15–2.2.17).
+/// Неизменяемо; исходное начисление сохраняется. Проводится в открытом периоде со ссылкой на исходный.
+model ChargeAdjustment {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  number          String         @unique @default(dbgenerated("('AD-'::text || lpad((nextval('adjustment_number_seq'::regclass))::text, 6, '0'::text))")) @db.VarChar(20)
+  organizationId  String         @map("organization_id") @db.Uuid
+  branchId        String         @map("branch_id") @db.Uuid
+  childId         String         @map("child_id") @db.Uuid
+  chargeId        String         @map("charge_id") @db.Uuid
+  kind            AdjustmentKind
+  /// Отрицательная — уменьшает начисление.
+  amount          Decimal        @db.Decimal(14, 2)
+  netBefore       Decimal        @map("net_before") @db.Decimal(14, 2)
+  netAfter        Decimal        @map("net_after") @db.Decimal(14, 2)
+  reason          String
+  postingPeriod   DateTime       @map("posting_period") @db.Date
+  /// Исходное начисление — в закрытом периоде (корректировка прошлого периода).
+  priorPeriod     Boolean        @default(false) @map("prior_period")
+  recalculationId String?        @unique @map("recalculation_id") @db.Uuid
+  taskId          String?        @map("task_id") @db.Uuid
+  sourceKey       String         @unique @map("source_key") @db.VarChar(160)
+  createdById     String?        @map("created_by_id") @db.Uuid
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  charge        Charge                @relation(fields: [chargeId], references: [id], onDelete: Restrict)
+  child         Child                 @relation(fields: [childId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  branch        Branch                @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  recalculation RecalculationRequest? @relation("AdjustmentRecalculation", fields: [recalculationId], references: [id], onDelete: Restrict)
+  task          Task?                 @relation("AdjustmentTask", fields: [taskId], references: [id], onDelete: Restrict)
+  createdBy     User?                 @relation("AdjustmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([chargeId])
+  @@index([childId, createdAt])
+  @@index([organizationId, createdAt])
+  @@map("charge_adjustments")
+}
+
+/// Платёж (ТЗ 2.2.8–2.2.9). Неизменяем: сумму нельзя исправить без истории; автор — вошедший пользователь.
+model Payment {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  number          String        @unique @default(dbgenerated("('PM-'::text || lpad((nextval('payment_number_seq'::regclass))::text, 6, '0'::text))")) @db.VarChar(20)
+  organizationId  String        @map("organization_id") @db.Uuid
+  branchId        String        @map("branch_id") @db.Uuid
+  childId         String        @map("child_id") @db.Uuid
+  methodId        String        @map("method_id") @db.Uuid
+  amount          Decimal       @db.Decimal(14, 2)
+  currency        String        @default("KZT") @db.Char(3)
+  paidOn          DateTime      @map("paid_on") @db.Date
+  purpose         String?
+  comment         String?
+  source          PaymentSource @default(MANUAL)
+  receiptFileId   String?       @unique @map("receipt_file_id") @db.Uuid
+  sellerId        String?       @map("seller_id") @db.Uuid
+  bankOperationId String?       @unique @map("bank_operation_id") @db.Uuid
+  /// Ключ повтора формы: повторная отправка не создаёт второй платёж.
+  requestKey      String?       @unique @map("request_key") @db.VarChar(80)
+  createdById     String?       @map("created_by_id") @db.Uuid
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  child         Child               @relation(fields: [childId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  branch        Branch              @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  method        PaymentMethod       @relation(fields: [methodId], references: [id], onDelete: Restrict)
+  receipt       StoredFile?         @relation("PaymentReceipt", fields: [receiptFileId], references: [id], onDelete: Restrict)
+  seller        User?               @relation("PaymentSeller", fields: [sellerId], references: [id], onDelete: SetNull)
+  createdBy     User?               @relation("PaymentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  bankOperation BankOperation?      @relation("BankOperationPayment", fields: [bankOperationId], references: [id], onDelete: Restrict)
+  allocations   PaymentAllocation[]
+  refunds       Refund[]            @relation("RefundSourcePayment")
+
+  @@index([childId, paidOn])
+  @@index([branchId, paidOn])
+  @@index([organizationId, paidOn])
+  @@index([methodId])
+  @@map("payments")
+}
+
+/// Распределение платежа или остатка лицевого счёта по начислению (ТЗ 2.2.10–2.2.11). Изменение
+/// распределения — отзыв строки (с причиной) и новые строки; прежнее распределение сохраняется.
+model PaymentAllocation {
+  id                String           @id @default(uuid(7)) @db.Uuid
+  organizationId    String           @map("organization_id") @db.Uuid
+  childId           String           @map("child_id") @db.Uuid
+  chargeId          String           @map("charge_id") @db.Uuid
+  paymentId         String?          @map("payment_id") @db.Uuid
+  source            AllocationSource
+  amount            Decimal          @db.Decimal(14, 2)
+  /// Явное назначение платежа на начисление (приоритет над порядком по умолчанию).
+  explicit          Boolean          @default(false)
+  /// Одно действие сотрудника/системы — одна операция (несколько строк).
+  operationId       String           @map("operation_id") @db.Uuid
+  createdById       String?          @map("created_by_id") @db.Uuid
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt         DateTime?        @map("revoked_at") @db.Timestamptz(3)
+  revokedById       String?          @map("revoked_by_id") @db.Uuid
+  revokeReason      String?          @map("revoke_reason")
+  revokeOperationId String?          @map("revoke_operation_id") @db.Uuid
+
+  charge    Charge   @relation(fields: [chargeId], references: [id], onDelete: Restrict)
+  payment   Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  child     Child    @relation(fields: [childId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy User?    @relation("AllocationCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  revokedBy User?    @relation("AllocationRevokedBy", fields: [revokedById], references: [id], onDelete: SetNull)
+
+  @@index([chargeId])
+  @@index([paymentId])
+  @@index([childId, createdAt])
+  @@index([operationId])
+  @@map("payment_allocations")
+}
+
+/// Ручная корректировка лицевого счёта ребёнка (ТЗ 2.2.11): автор и причина обязательны.
+model AccountAdjustment {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  number         String   @unique @default(dbgenerated("('AA-'::text || lpad((nextval('account_adjustment_number_seq'::regclass))::text, 6, '0'::text))")) @db.VarChar(20)
+  organizationId String   @map("organization_id") @db.Uuid
+  branchId       String?  @map("branch_id") @db.Uuid
+  childId        String   @map("child_id") @db.Uuid
+  amount         Decimal  @db.Decimal(14, 2)
+  reason         String
+  requestKey     String?  @unique @map("request_key") @db.VarChar(80)
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  child     Child @relation(fields: [childId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy User? @relation("AccountAdjustmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([childId, createdAt])
+  @@map("account_adjustments")
+}
+
+/// Возврат (ТЗ 2.2.12, 2.2.18): связан с исходной операцией и основанием. PENDING резервирует сумму
+/// на лицевом счёте; DONE — только после подтверждения фактического движения денег.
+model Refund {
+  id                String       @id @default(uuid(7)) @db.Uuid
+  number            String       @unique @default(dbgenerated("('RF-'::text || lpad((nextval('refund_number_seq'::regclass))::text, 6, '0'::text))")) @db.VarChar(20)
+  organizationId    String       @map("organization_id") @db.Uuid
+  branchId          String?      @map("branch_id") @db.Uuid
+  childId           String?      @map("child_id") @db.Uuid
+  bankOperationId   String?      @unique @map("bank_operation_id") @db.Uuid
+  amount            Decimal      @db.Decimal(14, 2)
+  basis             RefundBasis
+  reason            String
+  status            RefundStatus @default(PENDING)
+  sourcePaymentId   String?      @map("source_payment_id") @db.Uuid
+  sourceChargeId    String?      @map("source_charge_id") @db.Uuid
+  applicationFileId String?      @unique @map("application_file_id") @db.Uuid
+  requestKey        String?      @unique @map("request_key") @db.VarChar(80)
+  taskId            String?      @map("task_id") @db.Uuid
+  requestedById     String?      @map("requested_by_id") @db.Uuid
+  requestedAt       DateTime     @default(now()) @map("requested_at") @db.Timestamptz(3)
+  completedById     String?      @map("completed_by_id") @db.Uuid
+  completedAt       DateTime?    @map("completed_at") @db.Timestamptz(3)
+  completionNote    String?      @map("completion_note")
+  cancelledById     String?      @map("cancelled_by_id") @db.Uuid
+  cancelledAt       DateTime?    @map("cancelled_at") @db.Timestamptz(3)
+  cancelReason      String?      @map("cancel_reason")
+
+  child         Child?         @relation(fields: [childId], references: [id], onDelete: Restrict)
+  sourcePayment Payment?       @relation("RefundSourcePayment", fields: [sourcePaymentId], references: [id], onDelete: Restrict)
+  sourceCharge  Charge?        @relation("RefundSourceCharge", fields: [sourceChargeId], references: [id], onDelete: Restrict)
+  bankOperation BankOperation? @relation("BankOperationRefund", fields: [bankOperationId], references: [id], onDelete: Restrict)
+  application   StoredFile?    @relation("RefundApplication", fields: [applicationFileId], references: [id], onDelete: Restrict)
+  task          Task?          @relation("RefundTask", fields: [taskId], references: [id], onDelete: Restrict)
+  requestedBy   User?          @relation("RefundRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  completedBy   User?          @relation("RefundCompletedBy", fields: [completedById], references: [id], onDelete: SetNull)
+  cancelledBy   User?          @relation("RefundCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+
+  @@index([childId, status])
+  @@index([organizationId, status])
+  @@map("refunds")
+}
+
+/// Заявление на перерасчёт (ТЗ 2.2.15–2.2.17, 2.1.13): согласование и не более одной операции.
+model RecalculationRequest {
+  id              String           @id @default(uuid(7)) @db.Uuid
+  number          String           @unique @default(dbgenerated("('RC-'::text || lpad((nextval('recalc_number_seq'::regclass))::text, 6, '0'::text))")) @db.VarChar(20)
+  organizationId  String           @map("organization_id") @db.Uuid
+  branchId        String           @map("branch_id") @db.Uuid
+  childId         String           @map("child_id") @db.Uuid
+  serviceId       String           @map("service_id") @db.Uuid
+  chargeId        String?          @map("charge_id") @db.Uuid
+  kind            RecalcKind
+  status          RecalcStatus     @default(PENDING)
+  periodFrom      DateTime         @map("period_from") @db.Date
+  periodTo        DateTime         @map("period_to") @db.Date
+  days            Int              @db.SmallInt
+  basis           String
+  basisType       RecalcBasisType? @map("basis_type")
+  childDocumentId String?          @map("child_document_id") @db.Uuid
+  requestedAmount Decimal?         @map("requested_amount") @db.Decimal(14, 2)
+  /// Справочный расчёт (формула не утверждена) — не проводится автоматически.
+  estimate        Json?
+  warnings        Json
+  transferId      String?          @map("transfer_id") @db.Uuid
+  approvedAmount  Decimal?         @map("approved_amount") @db.Decimal(14, 2)
+  decidedById     String?          @map("decided_by_id") @db.Uuid
+  decidedAt       DateTime?        @map("decided_at") @db.Timestamptz(3)
+  decisionComment String?          @map("decision_comment")
+  taskId          String?          @unique @map("task_id") @db.Uuid
+  requestKey      String?          @unique @map("request_key") @db.VarChar(80)
+  createdById     String?          @map("created_by_id") @db.Uuid
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  child         Child             @relation(fields: [childId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  branch        Branch            @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  service       ChildService      @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  charge        Charge?           @relation(fields: [chargeId], references: [id], onDelete: Restrict)
+  childDocument ChildDocument?    @relation(fields: [childDocumentId], references: [id], onDelete: Restrict)
+  transfer      ServiceTransfer?  @relation(fields: [transferId], references: [id], onDelete: Restrict)
+  task          Task?             @relation("RecalcTask", fields: [taskId], references: [id], onDelete: Restrict)
+  decidedBy     User?             @relation("RecalcDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  createdBy     User?             @relation("RecalcCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  adjustment    ChargeAdjustment? @relation("AdjustmentRecalculation")
+
+  @@index([childId, kind, status])
+  @@index([organizationId, status])
+  @@map("recalculation_requests")
+}
+
+/// Месячный срез задолженности ребёнка на конец месяца (ТЗ 2.2.14). Рассчитывается из журнала.
+model DebtSnapshot {
+  childId          String    @map("child_id") @db.Uuid
+  month            DateTime  @db.Date
+  organizationId   String    @map("organization_id") @db.Uuid
+  branchId         String?   @map("branch_id") @db.Uuid
+  debt             Decimal   @db.Decimal(14, 2)
+  oldestChargeDate DateTime? @map("oldest_charge_date") @db.Date
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  child Child @relation(fields: [childId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@id([childId, month])
+  @@index([organizationId, month])
+  @@map("debt_snapshots")
+}
+
+/// Единый счёт к оплате по ребёнку (ТЗ 2.2.10): номер — ключ банковского сопоставления (ТЗ 2.2.21).
+model PaymentInvoice {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  number         String   @unique @default(dbgenerated("('INV-'::text || lpad((nextval('invoice_number_seq'::regclass))::text, 6, '0'::text))")) @db.VarChar(20)
+  organizationId String   @map("organization_id") @db.Uuid
+  childId        String   @map("child_id") @db.Uuid
+  amount         Decimal  @db.Decimal(14, 2)
+  lines          Json
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  child     Child @relation(fields: [childId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy User? @relation("InvoiceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([childId, createdAt])
+  @@map("payment_invoices")
+}
+
+/// Банковская операция, приведённая адаптером к общим полям (ТЗ 2.2.20–2.2.21). UNIQUE (источник,
+/// идентификатор банка) — повторный импорт не создаёт второй платёж.
+model BankOperation {
+  id               String              @id @default(uuid(7)) @db.Uuid
+  organizationId   String              @map("organization_id") @db.Uuid
+  source           String              @db.VarChar(32)
+  externalId       String              @map("external_id") @db.VarChar(120)
+  amount           Decimal             @db.Decimal(14, 2)
+  operationDate    DateTime            @map("operation_date") @db.Date
+  purpose          String?
+  payerName        String?             @map("payer_name") @db.VarChar(255)
+  /// ИИН из операции хранится только как HMAC (ADR-015).
+  payerIinHash     String?             @map("payer_iin_hash") @db.Char(64)
+  invoiceNumber    String?             @map("invoice_number") @db.VarChar(40)
+  methodId         String?             @map("method_id") @db.Uuid
+  /// Явно маркированная тестовая операция (проверка алгоритма без банка).
+  isTest           Boolean             @default(false) @map("is_test")
+  status           BankOperationStatus @default(UNMATCHED)
+  suggestedChildId String?             @map("suggested_child_id") @db.Uuid
+  childId          String?             @map("child_id") @db.Uuid
+  matchBasis       MatchBasis?         @map("match_basis")
+  matchNote        String?             @map("match_note")
+  processedById    String?             @map("processed_by_id") @db.Uuid
+  processedAt      DateTime?           @map("processed_at") @db.Timestamptz(3)
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  method         PaymentMethod?       @relation(fields: [methodId], references: [id], onDelete: Restrict)
+  suggestedChild Child?               @relation("BankOperationSuggested", fields: [suggestedChildId], references: [id], onDelete: Restrict)
+  child          Child?               @relation("BankOperationChild", fields: [childId], references: [id], onDelete: Restrict)
+  processedBy    User?                @relation("BankOperationProcessedBy", fields: [processedById], references: [id], onDelete: SetNull)
+  payment        Payment?             @relation("BankOperationPayment")
+  refund         Refund?              @relation("BankOperationRefund")
+  events         BankOperationEvent[]
+
+  @@unique([source, externalId])
+  @@index([organizationId, status])
+  @@map("bank_operations")
+}
+
+model BankOperationEvent {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  operationId String   @map("operation_id") @db.Uuid
+  action      String   @db.VarChar(32)
+  comment     String?
+  actorId     String?  @map("actor_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  operation BankOperation @relation(fields: [operationId], references: [id], onDelete: Restrict)
+  actor     User?         @relation("BankOperationEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([operationId, createdAt])
+  @@map("bank_operation_events")
+}
+
+/// Массовый перерасчёт действующих привязок тарифа (ТЗ 2.2.1): журнал решения и затронутых услуг.
+model TariffMassRecalculation {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  tariffId       String   @map("tariff_id") @db.Uuid
+  priceVersionId String   @map("price_version_id") @db.Uuid
+  effectiveFrom  DateTime @map("effective_from") @db.Date
+  reason         String
+  services       Int
+  children       Int
+  /// Изменённые условия: услуга, прежняя и новая версии условий, цены.
+  details        Json
+  requestKey     String   @unique @map("request_key") @db.VarChar(80)
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tariff       Tariff             @relation(fields: [tariffId], references: [id], onDelete: Restrict)
+  priceVersion TariffPriceVersion @relation(fields: [priceVersionId], references: [id], onDelete: Restrict)
+  createdBy    User?              @relation("MassRecalcCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([tariffId, createdAt])
+  @@map("tariff_mass_recalculations")
 }

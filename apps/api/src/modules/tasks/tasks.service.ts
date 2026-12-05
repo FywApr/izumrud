@@ -100,7 +100,11 @@ const DEFAULT_SETTINGS = {
 };
 
 /** Системные задачи модуля «Группы и залы»: создаются и закрываются фоновыми проверками. */
-const SYSTEM_TASK_KINDS: readonly string[] = ['ATTENDANCE_MISSING', 'TRIAL_FEEDBACK'];
+const SYSTEM_TASK_KINDS: readonly string[] = [
+  'ATTENDANCE_MISSING',
+  'TRIAL_FEEDBACK',
+  'PAYMENT_PROMISE',
+];
 
 /** Действия, требующие проведённой финансовой операции для запросов в отдел учёта. */
 const FINAL_ACTIONS: readonly TaskAction[] = ['approve', 'complete'];
@@ -809,7 +813,7 @@ export class TasksService {
     // или обратной связи — вручную их нельзя выполнить без обязательных данных.
     if (SYSTEM_TASK_KINDS.includes(task.kind) && rule.to === 'DONE')
       throw AppException.conflict(
-        'Задача закроется автоматически после заполнения посещаемости или обратной связи',
+        'Системная задача закроется автоматически: после заполнения посещаемости, обратной связи или погашения долга',
       );
     if (
       rule.commentRequired &&

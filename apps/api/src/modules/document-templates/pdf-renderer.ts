@@ -107,3 +107,53 @@ export async function renderPdf(blocks: DocumentBlock[], options: PdfOptions): P
     })
     .getBuffer();
 }
+
+export interface TablePdf {
+  title: string;
+  lines: string[];
+  header: string[];
+  rows: string[][];
+  /** Индексы колонок с суммами — выравнивание вправо. */
+  numeric: number[];
+  footer: string;
+}
+
+/** Табличный документ (выписка по лицевому счёту, ТЗ 2.2.11) тем же pdfmake без внешних ресурсов. */
+export async function renderTablePdf(doc: TablePdf): Promise<Buffer> {
+  const cell = (text: string, i: number, bold = false) => ({
+    text,
+    bold,
+    alignment: doc.numeric.includes(i) ? 'right' : 'left',
+    fontSize: 9,
+  });
+  return pdfmake()
+    .createPdf({
+      info: { title: doc.title, creator: 'IZUMRUD' },
+      pageSize: 'A4',
+      pageMargins: [40, 48, 40, 56],
+      defaultStyle: { font: 'Roboto', fontSize: 10, lineHeight: 1.2 },
+      content: [
+        { text: doc.title, fontSize: 14, bold: true, margin: [0, 0, 0, 8] },
+        ...doc.lines.map((text) => ({ text, margin: [0, 0, 0, 2] })),
+        {
+          margin: [0, 10, 0, 0],
+          table: {
+            headerRows: 1,
+            widths: doc.header.map((_, i) => (i === 0 ? '*' : 'auto')),
+            body: [
+              doc.header.map((h, i) => cell(h, i, true)),
+              ...doc.rows.map((r) => r.map((t, i) => cell(t, i))),
+            ],
+          },
+          layout: 'lightHorizontalLines',
+        },
+      ],
+      footer: (current: number, total: number) => ({
+        text: `${doc.footer} · стр. ${current} из ${total}`,
+        fontSize: 8,
+        color: '#777777',
+        margin: [40, 20, 40, 0],
+      }),
+    })
+    .getBuffer();
+}

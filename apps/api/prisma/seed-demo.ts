@@ -71,6 +71,12 @@ const OPERATOR: PermissionCode[] = [
   PERMISSIONS.TRIALS_READ,
   PERMISSIONS.TRIALS_MANAGE,
   PERMISSIONS.TRIALS_FEEDBACK,
+  // «Финансы» (демо-роль филиала): просмотр, ручная оплата и заявление на перерасчёт; без
+  // согласования, возвратов, списаний, перераспределения, закрытия месяца и массовых операций.
+  PERMISSIONS.FINANCE_READ,
+  PERMISSIONS.FINANCE_CHARGES_READ,
+  PERMISSIONS.FINANCE_PAYMENTS_CREATE,
+  PERMISSIONS.FINANCE_RECALC_REQUEST,
 ];
 /** Демо-тренер: только свои занятия (права «*.own») и заявка на перенос. */
 const COACH_ROLE_CODE = 'demo_coach';
@@ -101,6 +107,17 @@ async function main(): Promise<void> {
       (await prisma.branch.create({ data: { organizationId: org.id, name } }));
     const b1 = await branch(BRANCH_1);
     const b2 = await branch(BRANCH_2);
+    // Справочник способов оплаты демо-стенда (ТЗ 2.2.7) — не денежные операции, помечены «демо».
+    for (const [name, channel] of [
+      ['Наличные (демо)', 'Касса филиала'],
+      ['Карта через терминал (демо)', 'Терминал филиала'],
+    ] as const) {
+      const exists = await prisma.paymentMethod.findFirst({
+        where: { organizationId: org.id, name },
+      });
+      if (!exists)
+        await prisma.paymentMethod.create({ data: { organizationId: org.id, name, channel } });
+    }
 
     const role = await prisma.role.upsert({
       where: { code: ROLE_CODE },

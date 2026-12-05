@@ -127,6 +127,12 @@ export class ChildrenService {
         },
       });
     if (query.search) and.push(...this.searchWhere(ctx, query.search));
+    // ТЗ 2.1.1: фильтр «Задолженность» — по реальным начислениям модуля «Финансы».
+    if (query.debt) {
+      const ids = await this.integrations.finance?.debtorIds(ctx);
+      if (!ids) return empty;
+      and.push({ id: { in: ids } });
+    }
 
     const direction = query.sortOrder;
     const orderBy: Prisma.ChildOrderByWithRelationInput[] = [

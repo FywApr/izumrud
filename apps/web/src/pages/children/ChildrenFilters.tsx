@@ -19,6 +19,7 @@ export interface ChildrenFilterState {
   medical?: MedicalFilter;
   /** ТЗ 2.1.25: «Пробное занятие» — записанные на пробное (виден МОПу с момента записи). */
   trial?: 'UPCOMING' | 'ANY';
+  debt?: 'WITH_DEBT';
   sortBy: 'name' | 'birthDate' | 'createdAt' | 'code' | 'status';
   sortOrder: 'asc' | 'desc';
 }
@@ -46,7 +47,8 @@ export function ChildrenFilters({ value, onChange, onReset }: ChildrenFiltersPro
     value.ageFrom !== undefined ||
     value.ageTo !== undefined ||
     value.medical ||
-    value.trial,
+    value.trial ||
+    value.debt,
   );
   const toAge = (raw: string) => {
     if (raw === '') return undefined;
@@ -63,6 +65,7 @@ export function ChildrenFilters({ value, onChange, onReset }: ChildrenFiltersPro
     value.ageTo,
     value.medical,
     value.trial,
+    value.debt,
   ].filter((v) => v !== undefined).length;
 
   return (
@@ -182,10 +185,14 @@ export function ChildrenFilters({ value, onChange, onReset }: ChildrenFiltersPro
             valueLabel={m.cp.notConnected.noData}
             hint={unavailable(m.cp.notConnected.modules.enrollments)}
           />
-          <UnavailableFilter
+          <FilterSelect
             label={f.debt}
-            valueLabel={m.cp.notConnected.noData}
-            hint={unavailable(m.cp.notConnected.modules.finance)}
+            value={value.debt ?? ALL}
+            onChange={(v) => onChange({ debt: v === ALL ? undefined : 'WITH_DEBT' })}
+            options={[
+              { value: ALL, label: 'Задолженность: все' },
+              { value: 'WITH_DEBT', label: 'С задолженностью' },
+            ]}
           />
           <UnavailableFilter
             label={f.tags}

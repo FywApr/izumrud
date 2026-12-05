@@ -85,11 +85,9 @@ describe('Реестр детей', () => {
     expect(within(row).queryByText(/0\s?₸/)).not.toBeInTheDocument();
   });
 
-  it('вкладка «Должники» не выдумывает долги без финансового модуля', async () => {
+  it('вкладка «Должники» без права на финансы не раскрывает и не выдумывает долги', async () => {
     renderWithAuth('/children?tab=debtors', { status: 'authenticated', user });
-    expect(
-      await screen.findByText(/Данные появятся после подключения модуля «Финансы»/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Нет права на это действие')).toBeInTheDocument();
     // Запрашиваются только количества для KPI (pageSize=1); реестр должников не формируется.
     await waitFor(() => expect(listMock).toHaveBeenCalled());
     expect(

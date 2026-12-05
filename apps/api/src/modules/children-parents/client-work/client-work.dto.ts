@@ -52,6 +52,11 @@ export class ContactDto {
   @ApiPropertyOptional() @OptionalText(2000) comment?: string;
   @ApiPropertyOptional() @OptionalText(500) nextAction?: string;
   @ApiPropertyOptional({ example: '2026-11-28' }) @IsOptional() @DateOnly() nextActionAt?: string;
+  /** Обещанная дата оплаты должника (ТЗ 2.2.13): на дату создаётся напоминание-задача. */
+  @ApiPropertyOptional({ example: '2026-12-10' })
+  @IsOptional()
+  @DateOnly()
+  promisedPaymentOn?: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() branchId?: string;
 }
 

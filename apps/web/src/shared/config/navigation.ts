@@ -9,6 +9,7 @@ import {
   Settings,
   Sparkles,
   Users,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react';
 import type { Messages } from '../i18n';
@@ -65,6 +66,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
       PERMISSIONS.TRIALS_ANALYTICS_READ,
     ],
   },
+  { key: 'finance', path: '/finance', icon: Wallet, permission: PERMISSIONS.FINANCE_READ },
   { key: 'settings', path: '/settings', icon: Settings },
 ];
 

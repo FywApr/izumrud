@@ -60,9 +60,9 @@ test('Вход → Дети → Добавить ребёнка с новым р
   await expect(page).toHaveURL(/\/children\/[0-9a-f-]{36}$/);
   await expect(page.getByRole('heading', { name: `${lastName} Арман` })).toBeVisible();
   await expect(page.getByText('Пробное занятие').first()).toBeVisible();
-  // Финансы будущего модуля — «Нет данных», а не 0 ₸
+  // Данные неподключённых модулей — «Нет данных», а не ноль; задолженность — реальная из «Финансов».
   await expect(page.getByText('Нет данных').first()).toBeVisible();
-  await expect(page.getByText(/0\s?₸/)).toHaveCount(0);
+  await expect(page.getByText(/0\s?₸/).first()).toBeVisible();
   await page.getByRole('tab', { name: 'Родители' }).click();
   await expect(page.getByRole('link', { name: `${lastName} Алия`, exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'История' }).click();

@@ -517,17 +517,20 @@ describe('Доработка «Дети и родители» (ТЗ 2.1.28–2.1
     await ok(
       as('acc').post(`/api/v1/tasks/${draft.id}/transition`).send({ action: 'send_to_approval' }),
     );
-    // Финансовый запрос нельзя выполнить без проведённой операции модуля «Финансы».
+    // Финансовый запрос нельзя выполнить без проведённой операции модуля «Финансы» (подключён):
+    // несуществующая операция отклоняется.
     const approve = await as('acc')
       .post(`/api/v1/tasks/${draft.id}/transition`)
       .send({ action: 'approve', financialOperationId: 'fake-op-1' });
-    expect(approve.status).toBe(409);
+    expect(approve.status).toBe(400);
     const detail = await ok<{
       actions: string[];
       financeDependency: { required: boolean; connected: boolean };
     }>(as('acc').get(`/api/v1/tasks/${draft.id}`));
-    expect(detail.actions).not.toContain('approve');
-    expect(detail.financeDependency).toMatchObject({ required: true, connected: false });
+    expect(detail.financeDependency).toMatchObject({ required: true, connected: true });
+    expect((await t.prisma.task.findUniqueOrThrow({ where: { id: draft.id } })).status).toBe(
+      'ON_APPROVAL',
+    );
     // На уровне БД: финансовый запрос не может стать «Выполнен» без операции.
     await expect(
       t.prisma.task.update({ where: { id: draft.id }, data: { status: 'DONE' } }),
@@ -872,11 +875,9 @@ describe('Доработка «Дети и родители» (ТЗ 2.1.28–2.1
       'NO_MEDICAL_CLEARANCE',
       'OVERDUE_TASK',
     ]);
-    expect(view.risk.notConnected.map((r) => r.reason).sort()).toEqual([
-      'LOW_ATTENDANCE',
-      'OVERDUE_PROMISED_PAYMENT',
-      'UNPAID_CHARGES',
-    ]);
+    // Источники «Финансов» подключены (ТЗ 2.4.2): долга и обещаний нет — причин нет;
+    // не подключён только источник посещаемости зоны риска.
+    expect(view.risk.notConnected.map((r) => r.reason).sort()).toEqual(['LOW_ATTENDANCE']);
     expect(view.workStatus).toMatchObject({ status: 'ACCOUNTING_REQUEST', task: { id: task.id } });
     expect(view.contacts).toHaveLength(1);
     // Риск снимается автоматически после устранения причины.

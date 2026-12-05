@@ -252,6 +252,15 @@ export class ChildListQueryDto {
   @IsIn(['UPCOMING', 'ANY'])
   trial?: 'UPCOMING' | 'ANY';
 
+  @ApiPropertyOptional({
+    enum: ['WITH_DEBT'],
+    description:
+      'Фильтр «Задолженность» (ТЗ 2.1.1): дети с неоплаченными начислениями (модуль «Финансы»)',
+  })
+  @IsOptional()
+  @IsIn(['WITH_DEBT'])
+  debt?: 'WITH_DEBT';
+
   @ApiPropertyOptional({ enum: CHILD_SORT_FIELDS, default: 'name' })
   @IsOptional()
   @IsIn(CHILD_SORT_FIELDS)

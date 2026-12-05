@@ -1,3 +1,4 @@
+import { TransferRecalcBlock } from '@/components/finance/TransferRecalcBlock';
 import {
   CHILD_STATUS_LABELS,
   CONDITION_KIND_LABELS,
@@ -515,6 +516,7 @@ export function ServiceDetailPage() {
                 >
                   {t.financeDecisionRequired ? m.v2.financeDecision : m.v2.noFinanceDecision}
                 </span>
+                <TransferRecalcBlock transferId={t.id} />
               </li>
             ))}
             <li className="text-xs text-muted-foreground">{m.detail.split}</li>

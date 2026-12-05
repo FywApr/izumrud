@@ -33,6 +33,8 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { accessBranchesApi, childrenApi } from '@/shared/api/children-api';
+import { financeApi } from '@/shared/api/finance-api';
+import { useAuth } from '@/shared/auth/auth-context';
 import { enrollmentsApi } from '@/shared/api/enrollments-api';
 import { toApiError } from '@/shared/api/errors';
 import { useMessages } from '@/shared/i18n';
@@ -72,6 +74,7 @@ function Step({
  * условия проверяются повторно.
  */
 export function EnrollmentCreatePage() {
+  const { can } = useAuth();
   const m = useMessages().en;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -171,11 +174,26 @@ export function EnrollmentCreatePage() {
         ...(voucherNumber.trim() ? { voucherApplicationNumber: voucherNumber.trim() } : {}),
         ...(comment.trim() ? { comment: comment.trim() } : {}),
       }),
-    onSuccess: (service) => {
+    onSuccess: async (service) => {
       toast.success(m.form.success);
       void queryClient.invalidateQueries({ queryKey: ['children'] });
       void queryClient.invalidateQueries({ queryKey: ['child-services'] });
-      void navigate(`/children/${service.childId}?tab=services`);
+      // ТЗ 2.2.11: начисление по новой услуге формируется сразу (идемпотентно), и при остатке на
+      // лицевом счёте сотруднику предлагается зачесть его — только с явным подтверждением.
+      let offer = false;
+      if (can(PERMISSIONS.FINANCE_READ)) {
+        try {
+          await financeApi.accrueService(service.id);
+          const account = await financeApi.account(service.childId);
+          offer =
+            account.available !== '0.00' &&
+            account.openCharges.length > 0 &&
+            can(PERMISSIONS.FINANCE_PAYMENTS_REALLOCATE);
+        } catch {
+          offer = false;
+        }
+      }
+      void navigate(`/children/${service.childId}?tab=${offer ? 'finance&offset=1' : 'services'}`);
     },
     onError: (error) => toast.error(toApiError(error).message),
   });

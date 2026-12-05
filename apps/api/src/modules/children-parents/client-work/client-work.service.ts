@@ -55,7 +55,7 @@ const person = { select: { id: true, fullName: true } } as const;
  */
 @Injectable()
 export class ClientWorkService {
-  private readonly sources: RiskSource[];
+  private sources: RiskSource[];
 
   constructor(
     private readonly prisma: PrismaService,
@@ -107,6 +107,16 @@ export class ClientWorkService {
       { reason: 'LOW_ATTENDANCE', module: 'attendance', evaluate: async () => null },
       { reason: 'OVERDUE_PROMISED_PAYMENT', module: 'finance', evaluate: async () => null },
     ];
+  }
+
+  /**
+   * Подключение источника риска модулем-владельцем данных (ТЗ 2.4.2): заменяет заглушку
+   * «не подключено» той же причины. Вызывается модулем «Финансы» при старте.
+   */
+  registerRiskSource(reason: RiskReason, evaluate: RiskSource['evaluate']) {
+    this.sources = this.sources.map((s) =>
+      s.reason === reason ? { reason, module: null, evaluate } : s,
+    );
   }
 
   async riskSettings(organizationId: string) {
@@ -197,6 +207,7 @@ export class ClientWorkService {
       comment: c.comment,
       nextAction: c.nextAction,
       nextActionAt: c.nextActionAt ? dateOnly(c.nextActionAt) : null,
+      promisedPaymentOn: c.promisedPaymentOn ? dateOnly(c.promisedPaymentOn) : null,
       admin: c.admin,
       createdAt: c.createdAt.toISOString(),
     }));
@@ -426,6 +437,8 @@ export class ClientWorkService {
     const contactedAt = new Date(dto.contactedAt);
     if (Number.isNaN(contactedAt.getTime()) || contactedAt.getTime() > Date.now() + 60_000)
       throw AppException.badRequest('Дата контакта не может быть в будущем');
+    if (dto.promisedPaymentOn && dto.promisedPaymentOn < todayIso())
+      throw AppException.badRequest('Обещанная дата оплаты не может быть в прошлом');
     await this.prisma.$transaction(async (tx) => {
       const row = await tx.childContact.create({
         data: {
@@ -438,6 +451,7 @@ export class ClientWorkService {
           comment: dto.comment?.trim() || null,
           nextAction: dto.nextAction?.trim() || null,
           nextActionAt: dto.nextActionAt ? parseDateOnly(dto.nextActionAt) : null,
+          promisedPaymentOn: dto.promisedPaymentOn ? parseDateOnly(dto.promisedPaymentOn) : null,
         },
       });
       await this.audit.record(
@@ -448,7 +462,12 @@ export class ClientWorkService {
           entityId: childId,
           organizationId: scope.organizationId,
           branchId: dto.branchId ?? scope.branchIds[0] ?? null,
-          data: { contactId: row.id, type: dto.type, nextActionAt: dto.nextActionAt ?? null },
+          data: {
+            contactId: row.id,
+            type: dto.type,
+            nextActionAt: dto.nextActionAt ?? null,
+            promisedPaymentOn: dto.promisedPaymentOn ?? null,
+          },
           client,
         },
         tx,

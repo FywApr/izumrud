@@ -1,0 +1,223 @@
+import { PERMISSIONS, type PermissionCode } from '@izumrud/shared';
+import { useQuery } from '@tanstack/react-query';
+import { Banknote, Landmark, Receipt, Wallet } from 'lucide-react';
+import { useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { FilterSelect } from '@/components/common/FilterSelect';
+import { KpiCard } from '@/components/common/KpiCard';
+import { PageHeader } from '@/components/common/PageHeader';
+import { AddPaymentDialog } from '@/components/finance/AddPaymentDialog';
+import { useFinanceBranches, useFinanceMessages } from '@/components/finance/finance-utils';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useAuth } from '@/shared/auth/auth-context';
+import { financeApi } from '@/shared/api/finance-api';
+import { todayInAlmaty } from '@/shared/lib/files';
+import { formatMoney } from '@/shared/lib/format';
+import { AccountsPanel, ObligationsPanel } from './AccountsPanels';
+import { ChargesPanel } from './ChargesPanel';
+import { DebtorsPanel } from './DebtorsPanel';
+import { MethodsPanel } from './MethodsPanel';
+import { PaymentsPanel } from './PaymentsPanel';
+import { RecalcsPanel } from './RecalcsPanel';
+import { ReconciliationPanel, ReportsPanel } from './ReportsPanels';
+import { RefundsPanel, UnmatchedPanel } from './RefundsPanels';
+
+const ALL = '__all__';
+
+type TabKey =
+  | 'payments'
+  | 'charges'
+  | 'debtors'
+  | 'accounts'
+  | 'refunds'
+  | 'obligations'
+  | 'unmatched'
+  | 'recalcs'
+  | 'reports'
+  | 'reconciliation'
+  | 'methods';
+
+const TAB_PERMISSION: Record<TabKey, PermissionCode> = {
+  payments: PERMISSIONS.FINANCE_READ,
+  charges: PERMISSIONS.FINANCE_CHARGES_READ,
+  debtors: PERMISSIONS.FINANCE_READ,
+  accounts: PERMISSIONS.FINANCE_READ,
+  refunds: PERMISSIONS.FINANCE_READ,
+  obligations: PERMISSIONS.FINANCE_READ,
+  unmatched: PERMISSIONS.FINANCE_READ,
+  recalcs: PERMISSIONS.FINANCE_READ,
+  reports: PERMISSIONS.FINANCE_REPORTS_READ,
+  reconciliation: PERMISSIONS.FINANCE_REPORTS_READ,
+  methods: PERMISSIONS.FINANCE_READ,
+};
+
+/**
+ * «Финансы и оплаты» (ТЗ 2.2.4–2.2.21). Сводка разделяет доход (начисления), деньги (поступления),
+ * задолженность клиентов и обязательства школы. Права проверяет сервер; вкладки скрываются для удобства.
+ */
+export function FinancePage() {
+  const t = useFinanceMessages();
+  const { can } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const today = todayInAlmaty();
+  const [from, setFrom] = useState(`${today.slice(0, 7)}-01`);
+  const [to, setTo] = useState(today);
+  const [branchId, setBranchId] = useState(params.get('branchId') ?? ALL);
+  const [payOpen, setPayOpen] = useState(false);
+  const { branches } = useFinanceBranches(PERMISSIONS.FINANCE_READ);
+  const visible = (Object.keys(TAB_PERMISSION) as TabKey[]).filter((k) => can(TAB_PERMISSION[k]));
+  const requested = params.get('tab') as TabKey | null;
+  const tab: TabKey =
+    requested && visible.includes(requested) ? requested : (visible[0] ?? 'payments');
+  const branch = branchId === ALL ? undefined : branchId;
+  const summary = useQuery({
+    queryKey: ['finance', 'summary', from, to, branch],
+    queryFn: () => financeApi.summary({ from, to, branchId: branch }),
+  });
+  const s = summary.data;
+  const filters = { from, to, branchId: branch };
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title={t.title}
+        description={t.subtitle}
+        actions={
+          can(PERMISSIONS.FINANCE_PAYMENTS_CREATE) ? (
+            <Button onClick={() => setPayOpen(true)} data-testid="add-payment">
+              <Banknote className="size-4" aria-hidden />
+              {t.payments.add}
+            </Button>
+          ) : null
+        }
+      />
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
+        <FilterSelect
+          label={t.common.branch}
+          value={branchId}
+          onChange={setBranchId}
+          options={[
+            { value: ALL, label: t.common.allBranches },
+            ...branches.map((b) => ({ value: b.id, label: b.name })),
+          ]}
+          className="lg:w-full lg:max-w-none"
+        />
+        <div className="space-y-1.5">
+          <Label htmlFor="fin-from">{t.common.from}</Label>
+          <Input
+            id="fin-from"
+            type="date"
+            value={from}
+            max={to}
+            onChange={(e) => e.target.value && setFrom(e.target.value)}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="fin-to">{t.common.to}</Label>
+          <Input
+            id="fin-to"
+            type="date"
+            value={to}
+            min={from}
+            onChange={(e) => e.target.value && setTo(e.target.value)}
+          />
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4" data-testid="finance-kpi">
+        <KpiCard
+          title={t.kpi.payments}
+          value={s ? formatMoney(s.payments.amount) : null}
+          hint={s ? t.kpi.paymentsHint(s.payments.count) : undefined}
+          icon={Banknote}
+          loading={summary.isLoading}
+        />
+        <KpiCard
+          title={t.kpi.charges}
+          value={s ? formatMoney(s.charges.amount) : null}
+          hint={s ? t.kpi.chargesHint(formatMoney(s.charges.net)) : undefined}
+          icon={Receipt}
+          tone="teal"
+          loading={summary.isLoading}
+        />
+        <KpiCard
+          title={t.kpi.debt}
+          value={s ? formatMoney(s.debt.amount) : null}
+          hint={s ? t.kpi.debtHint(s.debt.debtors) : undefined}
+          icon={Landmark}
+          tone="rose"
+          loading={summary.isLoading}
+        />
+        <KpiCard
+          title={t.kpi.accounts}
+          value={s ? formatMoney(s.accounts.balance) : null}
+          hint={
+            s
+              ? t.kpi.accountsHint(formatMoney(s.accounts.reserved), s.accounts.children)
+              : undefined
+          }
+          icon={Wallet}
+          tone="sky"
+          loading={summary.isLoading}
+        />
+      </div>
+      <Tabs
+        value={tab}
+        onValueChange={(v) => {
+          const next = new URLSearchParams(params);
+          next.set('tab', v);
+          setParams(next, { replace: true });
+        }}
+      >
+        <div className="-mx-1 overflow-x-auto px-1">
+          <TabsList variant="line" className="h-10 w-max border-b border-border/70 [&>button]:px-3">
+            {visible.map((k) => (
+              <TabsTrigger key={k} value={k} className="data-active:text-primary after:!bg-primary">
+                {t.tabs[k]}
+                {k === 'unmatched' && s?.unmatched ? ` (${s.unmatched})` : ''}
+                {k === 'recalcs' && s?.pendingRecalcs ? ` (${s.pendingRecalcs})` : ''}
+                {k === 'refunds' && s?.pendingRefunds ? ` (${s.pendingRefunds})` : ''}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
+        <TabsContent value="payments">
+          <PaymentsPanel {...filters} />
+        </TabsContent>
+        <TabsContent value="charges">
+          <ChargesPanel branchId={branch} />
+        </TabsContent>
+        <TabsContent value="debtors">
+          <DebtorsPanel branchId={branch} />
+        </TabsContent>
+        <TabsContent value="accounts">
+          <AccountsPanel branchId={branch} />
+        </TabsContent>
+        <TabsContent value="refunds">
+          <RefundsPanel branchId={branch} />
+        </TabsContent>
+        <TabsContent value="obligations">
+          <ObligationsPanel branchId={branch} />
+        </TabsContent>
+        <TabsContent value="unmatched">
+          <UnmatchedPanel bank={s?.bank ?? null} />
+        </TabsContent>
+        <TabsContent value="recalcs">
+          <RecalcsPanel branchId={branch} />
+        </TabsContent>
+        <TabsContent value="reports">
+          <ReportsPanel {...filters} />
+        </TabsContent>
+        <TabsContent value="reconciliation">
+          <ReconciliationPanel {...filters} />
+        </TabsContent>
+        <TabsContent value="methods">
+          <MethodsPanel />
+        </TabsContent>
+      </Tabs>
+      <AddPaymentDialog open={payOpen} onOpenChange={setPayOpen} />
+    </div>
+  );
+}

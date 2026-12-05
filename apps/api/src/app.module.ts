@@ -14,6 +14,7 @@ import { ChildrenParentsModule } from './modules/children-parents/children-paren
 import { EnrollmentsServicesModule } from './modules/enrollments-services/enrollments-services.module.js';
 import { GroupsHallsModule } from './modules/groups-halls/groups-halls.module.js';
 import { BranchesModule } from './modules/branches/branches.module.js';
+import { FinanceModule } from './modules/finance/finance.module.js';
 import { DocumentTemplatesModule } from './modules/document-templates/document-templates.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { ScheduleModule } from './modules/schedule/schedule.module.js';
@@ -48,6 +49,7 @@ import { UsersModule } from './modules/users/users.module.js';
     DocumentTemplatesModule,
     BranchesModule,
     ScheduleModule,
+    FinanceModule,
     SchedulerModule,
   ],
   providers: [

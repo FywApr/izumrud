@@ -109,5 +109,5 @@ test('Отчисление: закрываемые услуги, докумен�
   await expect(page.getByText('Ребёнок отчислен')).toBeVisible();
   const expulsion = page.getByTestId('expulsion').first();
   await expect(expulsion.getByText('Требуется шаблон заказчика').first()).toBeVisible();
-  await expect(expulsion.getByText(/модуль «Финансы»/)).toBeVisible();
+  await expect(expulsion.getByText(/модул\S* «Финансы»/)).toBeVisible();
 });

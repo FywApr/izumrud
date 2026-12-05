@@ -8,6 +8,11 @@ import { AttendanceService } from '../schedule/attendance.service.js';
 import { LessonGeneratorService } from '../schedule/lesson-generator.service.js';
 import { ScheduleModule } from '../schedule/schedule.module.js';
 import { TrialsService } from '../schedule/trials.service.js';
+import { AccountsService } from '../finance/accounts.service.js';
+import { BankPaymentsService } from '../finance/bank/bank-payments.service.js';
+import { ChargesService } from '../finance/charges.service.js';
+import { DebtorsService } from '../finance/debtors.service.js';
+import { FinanceModule } from '../finance/finance.module.js';
 import { TasksModule } from '../tasks/tasks.module.js';
 import { TasksService } from '../tasks/tasks.service.js';
 
@@ -21,6 +26,16 @@ export const JOBS = {
   ATTENDANCE_CONTROL: 'attendance-control',
   /** ТЗ 2.1.26: обратная связь после пробного — задача, 24 ч / 48 ч. */
   TRIAL_FEEDBACK_CONTROL: 'trial-feedback-control',
+  /** ТЗ 2.2.4: начисления 1-го числа + ежечасный идемпотентный повтор (новые услуги, сбои). */
+  FINANCE_ACCRUAL: 'finance-accrual',
+  /** ТЗ 2.2.14: срезы задолженности на конец завершённых месяцев. */
+  DEBT_SNAPSHOTS: 'debt-snapshots',
+  /** ТЗ 2.2.13: задача на обещанную дату оплаты, автозакрытие после погашения. */
+  PAYMENT_PROMISES: 'payment-promises',
+  /** ТЗ 2.1.8, 2.2.12: обработка отчислений модулем «Финансы». */
+  FINANCE_EXPULSIONS: 'finance-expulsions',
+  /** ТЗ 2.2.20: опрос подключённых банковских адаптеров (сейчас адаптеров нет). */
+  BANK_POLL: 'bank-poll',
 } as const;
 
 /**
@@ -67,6 +82,39 @@ export class SchedulerRegistrar implements OnApplicationBootstrap {
         { every: 15 * 60_000 },
         { name: JOBS.TRIAL_FEEDBACK_CONTROL },
       );
+      // ТЗ 2.2.4: 1-го числа в 00:05 по Алматы; ежечасный повтор не создаёт дублей (source_key).
+      await this.queue.upsertJobScheduler(
+        `${JOBS.FINANCE_ACCRUAL}-monthly`,
+        { pattern: '5 0 1 * *', tz: 'Asia/Almaty' },
+        { name: JOBS.FINANCE_ACCRUAL },
+      );
+      await this.queue.upsertJobScheduler(
+        JOBS.FINANCE_ACCRUAL,
+        { pattern: '15 * * * *', tz: 'Asia/Almaty' },
+        { name: JOBS.FINANCE_ACCRUAL },
+      );
+      await this.queue.upsertJobScheduler(
+        JOBS.DEBT_SNAPSHOTS,
+        { pattern: '30 0 * * *', tz: 'Asia/Almaty' },
+        { name: JOBS.DEBT_SNAPSHOTS },
+      );
+      await this.queue.upsertJobScheduler(
+        JOBS.PAYMENT_PROMISES,
+        { every: 60 * 60_000 },
+        { name: JOBS.PAYMENT_PROMISES },
+      );
+      await this.queue.upsertJobScheduler(
+        JOBS.FINANCE_EXPULSIONS,
+        { every: 15 * 60_000 },
+        { name: JOBS.FINANCE_EXPULSIONS },
+      );
+      await this.queue.upsertJobScheduler(
+        JOBS.BANK_POLL,
+        { every: 15 * 60_000 },
+        { name: JOBS.BANK_POLL },
+      );
+      await this.queue.add(JOBS.FINANCE_ACCRUAL, {}, { removeOnComplete: 100, removeOnFail: 100 });
+      await this.queue.add(JOBS.DEBT_SNAPSHOTS, {}, { removeOnComplete: 100, removeOnFail: 100 });
       // Первый запуск после старта: календарь формируется, не дожидаясь ночи (идемпотентно).
       await this.queue.add(JOBS.LESSONS_GENERATE, {}, { removeOnComplete: 100, removeOnFail: 100 });
     } catch (error) {
@@ -84,6 +132,10 @@ export class SchedulerProcessor extends WorkerHost {
     private readonly generator: LessonGeneratorService,
     private readonly attendance: AttendanceService,
     private readonly trials: TrialsService,
+    private readonly charges: ChargesService,
+    private readonly debtors: DebtorsService,
+    private readonly accounts: AccountsService,
+    private readonly bank: BankPaymentsService,
   ) {
     super();
   }
@@ -100,6 +152,16 @@ export class SchedulerProcessor extends WorkerHost {
         return this.attendance.runControl();
       case JOBS.TRIAL_FEEDBACK_CONTROL:
         return this.trials.runControl();
+      case JOBS.FINANCE_ACCRUAL:
+        return this.charges.runAccrual();
+      case JOBS.DEBT_SNAPSHOTS:
+        return this.debtors.runSnapshots();
+      case JOBS.PAYMENT_PROMISES:
+        return this.debtors.runPromises();
+      case JOBS.FINANCE_EXPULSIONS:
+        return this.accounts.processExpulsions();
+      case JOBS.BANK_POLL:
+        return this.bank.poll();
       default:
         return null;
     }
@@ -114,6 +176,7 @@ const jobsEnabled = process.env.JOBS_ENABLED !== 'false' && process.env.JOBS_ENA
     ChildrenParentsModule,
     TasksModule,
     ScheduleModule,
+    FinanceModule,
   ],
   // Воркер не поднимается, если фоновые задания выключены (интеграционные тесты).
   providers: jobsEnabled ? [SchedulerRegistrar, SchedulerProcessor] : [SchedulerRegistrar],

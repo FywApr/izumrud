@@ -1,0 +1,55 @@
+import { Module } from '@nestjs/common';
+import { BranchesModule } from '../branches/branches.module.js';
+import { ChildrenParentsModule } from '../children-parents/children-parents.module.js';
+import { TasksModule } from '../tasks/tasks.module.js';
+import { AccountsService } from './accounts.service.js';
+import { BANK_ADAPTERS } from './bank/bank-adapter.js';
+import { BankPaymentsService } from './bank/bank-payments.service.js';
+import { ChargesService } from './charges.service.js';
+import { DebtorsService } from './debtors.service.js';
+import { FinanceController, TariffMassRecalcController } from './finance.controller.js';
+import { FinanceCore } from './finance-core.js';
+import { FinanceFiles } from './finance-files.js';
+import { FinanceIntegrations } from './finance-integrations.js';
+import { FinanceOps } from './finance-ops.js';
+import { FinanceSettingsService } from './finance-settings.service.js';
+import { InvoicesService } from './invoices.service.js';
+import { MassRecalcService } from './mass-recalc.service.js';
+import { PaymentMethodsService } from './payment-methods.service.js';
+import { PaymentsService } from './payments.service.js';
+import { RecalculationsService } from './recalculations.service.js';
+import { ReconciliationService } from './reconciliation.service.js';
+import { RefundsService } from './refunds.service.js';
+import { ReportsService } from './reports.service.js';
+
+/**
+ * «Тарифы, финансы и клиентский сервис» (ТЗ 2.2.1–2.2.21). Журнальная модель денег, интеграции
+ * с «Дети и родители», «Зачисление», «Филиалы», «Группы и залы», «Задачи».
+ */
+@Module({
+  imports: [ChildrenParentsModule, TasksModule, BranchesModule],
+  controllers: [FinanceController, TariffMassRecalcController],
+  providers: [
+    FinanceCore,
+    FinanceOps,
+    FinanceFiles,
+    FinanceSettingsService,
+    ChargesService,
+    PaymentMethodsService,
+    PaymentsService,
+    AccountsService,
+    InvoicesService,
+    RefundsService,
+    RecalculationsService,
+    DebtorsService,
+    ReconciliationService,
+    ReportsService,
+    MassRecalcService,
+    BankPaymentsService,
+    // Банковские адаптеры (Kaspi/Halyk) не подключены: ожидают доступов заказчика (Q-FIN-07).
+    { provide: BANK_ADAPTERS, useValue: [] },
+    FinanceIntegrations,
+  ],
+  exports: [ChargesService, DebtorsService, AccountsService, BankPaymentsService, PaymentsService],
+})
+export class FinanceModule {}

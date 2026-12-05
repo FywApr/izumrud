@@ -11,6 +11,7 @@ import { useParams } from 'react-router';
 import { toast } from 'sonner';
 import { ErrorState } from '@/components/common/ErrorState';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
+import { MassRecalcSection } from '@/components/finance/MassRecalcSection';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { TariffCategoryBadge } from '@/components/enrollments/badges';
@@ -172,6 +173,7 @@ export function TariffDetailPage() {
         </div>
         <p className="mt-3 text-xs text-muted-foreground">{m.tariffs.historyText}</p>
       </PanelCard>
+      <MassRecalcSection tariff={t} />
       {editOpen ? <TariffFormDialog open={editOpen} onOpenChange={setEditOpen} tariff={t} /> : null}
       {versionOpen ? (
         <PriceVersionDialog open={versionOpen} onOpenChange={setVersionOpen} tariff={t} />

@@ -1,0 +1,384 @@
+import { PERMISSIONS } from '@izumrud/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Banknote, FileDown, FileText, Receipt } from 'lucide-react';
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { toast } from 'sonner';
+import { ChargesPanel } from '@/pages/finance/ChargesPanel';
+import { RecalcsPanel } from '@/pages/finance/RecalcsPanel';
+import { RefundsPanel } from '@/pages/finance/RefundsPanels';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useAuth } from '@/shared/auth/auth-context';
+import { toApiError } from '@/shared/api/errors';
+import { financeApi } from '@/shared/api/finance-api';
+import { saveBlob } from '@/shared/lib/files';
+import { formatDateTime, formatMoney } from '@/shared/lib/format';
+import { AddPaymentDialog } from './AddPaymentDialog';
+import { Field, Money, MoneyInput } from './finance-ui';
+import { isMoney, monthLabel, useFinanceMessages } from './finance-utils';
+import { RecalcDialog } from './RecalcDialog';
+
+/** Финансы ребёнка (ТЗ 2.1.2, 2.2.6, 2.2.11): единый лицевой счёт, история, выписка, операции. */
+export function ChildFinancePanel({ child }: { child: { id: string; fullName: string } }) {
+  const t = useFinanceMessages();
+  const { can } = useAuth();
+  const qc = useQueryClient();
+  const [payOpen, setPayOpen] = useState(false);
+  const [recalcOpen, setRecalcOpen] = useState(false);
+  const [params, setParams] = useSearchParams();
+  // После оформления услуги: «Использовать остаток лицевого счёта?» (ТЗ 2.2.11).
+  const [offsetOpen, setOffsetOpen] = useState(params.get('offset') === '1');
+  const closeOffset = (o: boolean) => {
+    setOffsetOpen(o);
+    if (!o && params.has('offset')) {
+      const next = new URLSearchParams(params);
+      next.delete('offset');
+      setParams(next, { replace: true });
+    }
+  };
+  const account = useQuery({
+    queryKey: ['finance', 'account', child.id],
+    queryFn: () => financeApi.account(child.id),
+  });
+  const history = useQuery({
+    queryKey: ['finance', 'history', child.id],
+    queryFn: () => financeApi.history(child.id),
+  });
+  const statement = useQuery({
+    queryKey: ['finance', 'statement', child.id],
+    queryFn: () => financeApi.statement(child.id),
+  });
+  const invoice = useMutation({
+    mutationFn: () => financeApi.createInvoice(child.id),
+    onSuccess: (inv) => {
+      toast.success(t.accounts.invoiceCreated(inv.number));
+      void qc.invalidateQueries({ queryKey: ['finance'] });
+    },
+    onError: (e) => toast.error(toApiError(e).message),
+  });
+  const a = account.data;
+  return (
+    <div className="space-y-4" data-testid="child-finance">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[
+          [t.accounts.debt, a?.debt],
+          [t.accounts.balance, a?.balance],
+          [t.accounts.reserved, a?.reserved],
+          [t.accounts.available, a?.available],
+        ].map(([label, value]) => (
+          <div key={label} className="surface p-3">
+            <p className="text-xs text-muted-foreground">{label}</p>
+            <p className="text-lg font-semibold">
+              <Money value={value} />
+            </p>
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {can(PERMISSIONS.FINANCE_PAYMENTS_CREATE) ? (
+          <Button onClick={() => setPayOpen(true)}>
+            <Banknote className="size-4" aria-hidden />
+            {t.payments.add}
+          </Button>
+        ) : null}
+        {can(PERMISSIONS.FINANCE_PAYMENTS_REALLOCATE) &&
+        a &&
+        Number(a.available) > 0 &&
+        a.openCharges.length ? (
+          <Button variant="outline" onClick={() => setOffsetOpen(true)}>
+            {t.accounts.offset}
+          </Button>
+        ) : null}
+        {can(PERMISSIONS.FINANCE_RECALC_REQUEST) ? (
+          <Button variant="outline" onClick={() => setRecalcOpen(true)}>
+            <FileText className="size-4" aria-hidden />
+            {t.recalcs.add}
+          </Button>
+        ) : null}
+        {can(PERMISSIONS.FINANCE_PAYMENTS_CREATE) && a && Number(a.debt) > 0 ? (
+          <Button variant="outline" disabled={invoice.isPending} onClick={() => invoice.mutate()}>
+            <Receipt className="size-4" aria-hidden />
+            {t.accounts.invoice}
+          </Button>
+        ) : null}
+        <Button
+          variant="outline"
+          onClick={async () => {
+            try {
+              saveBlob(
+                await financeApi.statementPdf(child.id),
+                `vypiska-${child.id.slice(0, 8)}.pdf`,
+              );
+            } catch (e) {
+              toast.error(toApiError(e).message);
+            }
+          }}
+        >
+          <FileDown className="size-4" aria-hidden />
+          {t.common.pdf}
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {t.accounts.single} {t.accounts.statementText}
+      </p>
+      <Tabs defaultValue="history">
+        <div className="-mx-1 overflow-x-auto px-1">
+          <TabsList className="w-max">
+            <TabsTrigger value="history">{t.accounts.history}</TabsTrigger>
+            <TabsTrigger value="statement">{t.accounts.statement}</TabsTrigger>
+            {can(PERMISSIONS.FINANCE_CHARGES_READ) ? (
+              <TabsTrigger value="charges">{t.childTab.charges}</TabsTrigger>
+            ) : null}
+            <TabsTrigger value="recalcs">{t.childTab.recalcs}</TabsTrigger>
+            <TabsTrigger value="refunds">{t.childTab.refunds}</TabsTrigger>
+          </TabsList>
+        </div>
+        <TabsContent value="history">
+          <Card className="surface">
+            <CardContent className="overflow-x-auto pt-4">
+              {history.data?.length ? (
+                <table className="w-full min-w-[640px] text-sm" data-testid="finance-history">
+                  <thead className="text-left text-xs text-muted-foreground">
+                    <tr>
+                      <th className="py-1 pr-2">{t.common.date}</th>
+                      <th className="py-1 pr-2">Операция</th>
+                      <th className="py-1 pr-2 text-right">{t.accounts.debtAfter}</th>
+                      <th className="py-1 pr-2 text-right">{t.accounts.balanceAfter}</th>
+                      <th className="py-1">{t.common.author}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {[...history.data].reverse().map((e, i) => (
+                      <tr key={`${e.ref.id}-${e.kind}-${i}`}>
+                        <td className="py-1.5 pr-2 whitespace-nowrap tabular-nums">
+                          {formatDateTime(e.at)}
+                        </td>
+                        <td className="py-1.5 pr-2">
+                          {e.ref.type === 'charge' ? (
+                            <Link className="hover:underline" to={`/finance/charges/${e.ref.id}`}>
+                              {e.description}
+                            </Link>
+                          ) : (
+                            e.description
+                          )}
+                        </td>
+                        <td className="py-1.5 pr-2 text-right">
+                          <Money value={e.debtAfter} />
+                        </td>
+                        <td className="py-1.5 pr-2 text-right">
+                          <Money value={e.balanceAfter} />
+                        </td>
+                        <td className="py-1.5 text-xs">{e.author?.fullName ?? 'Система'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <p className="text-sm text-muted-foreground">{t.common.none}</p>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+        <TabsContent value="statement">
+          <Card className="surface">
+            <CardHeader>
+              <CardTitle className="text-base">{t.accounts.statement}</CardTitle>
+            </CardHeader>
+            <CardContent className="overflow-x-auto">
+              {statement.data?.months.length ? (
+                <table className="w-full min-w-[560px] text-sm">
+                  <thead className="text-left text-xs text-muted-foreground">
+                    <tr>
+                      <th className="py-1">{t.accounts.month}</th>
+                      <th className="py-1 text-right">{t.accounts.charged}</th>
+                      <th className="py-1 text-right">{t.accounts.recalculated}</th>
+                      <th className="py-1 text-right">{t.accounts.paid}</th>
+                      <th className="py-1 text-right">{t.accounts.refunded}</th>
+                      <th className="py-1 text-right">{t.accounts.closingDebt}</th>
+                      <th className="py-1 text-right">{t.accounts.closingBalance}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {statement.data.months.map((m) => (
+                      <tr key={m.month}>
+                        <td className="py-1.5 capitalize">{monthLabel(m.month)}</td>
+                        {[
+                          m.charged,
+                          m.recalculated,
+                          m.paid,
+                          m.refunded,
+                          m.closingDebt,
+                          m.closingBalance,
+                        ].map((v, i) => (
+                          <td key={i} className="py-1.5 text-right">
+                            <Money value={v} />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <p className="text-sm text-muted-foreground">{t.common.none}</p>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+        {can(PERMISSIONS.FINANCE_CHARGES_READ) ? (
+          <TabsContent value="charges">
+            <ChargesPanel childId={child.id} />
+          </TabsContent>
+        ) : null}
+        <TabsContent value="recalcs">
+          <RecalcsPanel childId={child.id} />
+        </TabsContent>
+        <TabsContent value="refunds">
+          <RefundsPanel childId={child.id} child={child} />
+        </TabsContent>
+      </Tabs>
+      <AddPaymentDialog open={payOpen} onOpenChange={setPayOpen} child={child} />
+      <RecalcDialog open={recalcOpen} onOpenChange={setRecalcOpen} child={child} />
+      <OffsetDialog childId={child.id} open={offsetOpen} onOpenChange={closeOffset} />
+    </div>
+  );
+}
+
+/**
+ * Зачёт остатка лицевого счёта (ТЗ 2.2.11): только после подтверждения; используется и после
+ * оформления новой услуги («Использовать остаток лицевого счёта»).
+ */
+export function OffsetDialog({
+  childId,
+  open,
+  onOpenChange,
+  onlyChargeIds,
+}: {
+  childId: string;
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  onlyChargeIds?: string[];
+}) {
+  const t = useFinanceMessages();
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t.accounts.offsetTitle}</DialogTitle>
+          <DialogDescription>{t.accounts.offsetText}</DialogDescription>
+          <OfferLine childId={childId} />
+        </DialogHeader>
+        {open ? (
+          <OffsetForm
+            childId={childId}
+            onlyChargeIds={onlyChargeIds}
+            onDone={() => onOpenChange(false)}
+          />
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function OffsetForm({
+  childId,
+  onlyChargeIds,
+  onDone,
+}: {
+  childId: string;
+  onlyChargeIds?: string[];
+  onDone: () => void;
+}) {
+  const t = useFinanceMessages();
+  const qc = useQueryClient();
+  const account = useQuery({
+    queryKey: ['finance', 'account', childId],
+    queryFn: () => financeApi.account(childId),
+  });
+  const open = (account.data?.openCharges ?? []).filter(
+    (c) => !onlyChargeIds || onlyChargeIds.includes(c.id),
+  );
+  const [selected, setSelected] = useState<string[] | null>(null);
+  const chosen = selected ?? open.map((c) => c.id);
+  // По умолчанию — весь доступный остаток: сервер зачтёт не больше долга выбранных начислений,
+  // незачтённое останется на счёте (денежная арифметика — только на сервере).
+  const [amount, setAmount] = useState<string | null>(null);
+  const value = amount ?? account.data?.available ?? '';
+  const save = useMutation({
+    mutationFn: () =>
+      financeApi.offset({
+        childId,
+        amount: value,
+        chargeIds: chosen,
+        expectedVersion: account.data!.version,
+        confirm: true,
+      }),
+    onSuccess: (r) => {
+      toast.success(t.accounts.offsetDone(r.used));
+      void qc.invalidateQueries({ queryKey: ['finance'] });
+      onDone();
+    },
+    onError: (e) => toast.error(toApiError(e).message),
+  });
+  return (
+    <>
+      <div className="space-y-3 text-sm">
+        <p>
+          {t.accounts.available}: <Money value={account.data?.available} strong />
+        </p>
+        {open.map((c) => (
+          <label key={c.id} className="flex items-center gap-2">
+            <Checkbox
+              checked={chosen.includes(c.id)}
+              onCheckedChange={(v) =>
+                setSelected(v ? [...chosen, c.id] : chosen.filter((x) => x !== c.id))
+              }
+            />
+            <span className="min-w-0 flex-1 truncate">
+              {c.number} · {c.title} · {c.period}
+            </span>
+            <Money value={c.remaining} />
+          </label>
+        ))}
+        <Field id="offset-amount" label={`${t.common.amount}, ₸`}>
+          <MoneyInput id="offset-amount" value={value} onChange={setAmount} />
+        </Field>
+      </div>
+      <DialogFooter>
+        <Button variant="outline" onClick={onDone}>
+          {t.common.cancel}
+        </Button>
+        <Button
+          disabled={!account.data || !chosen.length || !isMoney(value) || save.isPending}
+          onClick={() => save.mutate()}
+          data-testid="offset-confirm"
+        >
+          {t.common.confirm}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+function OfferLine({ childId }: { childId: string }) {
+  const t = useFinanceMessages();
+  const account = useQuery({
+    queryKey: ['finance', 'account', childId],
+    queryFn: () => financeApi.account(childId),
+  });
+  return account.data ? (
+    <p className="text-sm font-medium">
+      {t.accounts.offsetOffer(formatMoney(account.data.available))}
+    </p>
+  ) : null;
+}

@@ -239,6 +239,8 @@ export const clientWorkApi = {
       comment?: string;
       nextAction?: string;
       nextActionAt?: string;
+      /** Обещанная дата оплаты (ТЗ 2.2.13). */
+      promisedPaymentOn?: string;
     },
   ) {
     return (await http.post<ChildClientWorkView>(`/children/${childId}/contacts`, body)).data;

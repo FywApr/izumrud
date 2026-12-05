@@ -91,6 +91,23 @@ export const PERMISSIONS = {
   TRIALS_FEEDBACK: 'trials.feedback',
   TRIALS_FEEDBACK_OWN: 'trials.feedback.own',
   TRIALS_ANALYTICS_READ: 'trials.analytics.read',
+
+  // Модуль «Тарифы, финансы и клиентский сервис» (ТЗ 2.2.1–2.2.21). Каждое действие с деньгами —
+  // отдельное право; область (организация → филиал) проверяется на сервере для каждой операции.
+  FINANCE_READ: 'finance.read',
+  FINANCE_CHARGES_READ: 'finance.charges.read',
+  FINANCE_CHARGES_MANAGE: 'finance.charges.manage',
+  FINANCE_PAYMENTS_CREATE: 'finance.payments.create',
+  FINANCE_PAYMENTS_REALLOCATE: 'finance.payments.reallocate',
+  FINANCE_RECALC_REQUEST: 'finance.recalc.request',
+  FINANCE_RECALC_APPROVE: 'finance.recalc.approve',
+  FINANCE_REFUNDS_MANAGE: 'finance.refunds.manage',
+  FINANCE_DEBT_WRITE_OFF: 'finance.debt.write_off',
+  FINANCE_TARIFFS_MASS_RECALC: 'finance.tariffs.mass_recalc',
+  FINANCE_PERIOD_CLOSE: 'finance.period.close',
+  FINANCE_REPORTS_READ: 'finance.reports.read',
+  FINANCE_PAYMENT_METHODS_MANAGE: 'finance.payment_methods.manage',
+  FINANCE_BANK_MATCH: 'finance.bank.match',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -433,6 +450,76 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
     code: PERMISSIONS.TRIALS_ANALYTICS_READ,
     module: 'trials',
     description: 'Аналитика пробных занятий и конверсии в первую продажу',
+  },
+  {
+    code: PERMISSIONS.FINANCE_READ,
+    module: 'finance',
+    description: 'Финансы и оплаты: оплаты, лицевые счета, должники, обязательства, возвраты',
+  },
+  {
+    code: PERMISSIONS.FINANCE_CHARGES_READ,
+    module: 'finance',
+    description: 'Реестр и карточки начислений с расчётом',
+  },
+  {
+    code: PERMISSIONS.FINANCE_CHARGES_MANAGE,
+    module: 'finance',
+    description: 'Ручное начисление по услуге без автоначисления и запуск начислений',
+  },
+  {
+    code: PERMISSIONS.FINANCE_PAYMENTS_CREATE,
+    module: 'finance',
+    description: 'Внесение ручной оплаты',
+  },
+  {
+    code: PERMISSIONS.FINANCE_PAYMENTS_REALLOCATE,
+    module: 'finance',
+    description: 'Изменение распределения оплаты и зачёт остатка лицевого счёта',
+  },
+  {
+    code: PERMISSIONS.FINANCE_RECALC_REQUEST,
+    module: 'finance',
+    description: 'Заявления на перерасчёт (справка, отпуск, индивидуальный)',
+  },
+  {
+    code: PERMISSIONS.FINANCE_RECALC_APPROVE,
+    module: 'finance',
+    description: 'Согласование перерасчётов и корректировок начислений',
+  },
+  {
+    code: PERMISSIONS.FINANCE_REFUNDS_MANAGE,
+    module: 'finance',
+    description: 'Оформление и подтверждение возвратов',
+  },
+  {
+    code: PERMISSIONS.FINANCE_DEBT_WRITE_OFF,
+    module: 'finance',
+    description: 'Списание задолженности (отдельная операция)',
+  },
+  {
+    code: PERMISSIONS.FINANCE_TARIFFS_MASS_RECALC,
+    module: 'finance',
+    description: 'Массовый перерасчёт действующих привязок тарифа',
+  },
+  {
+    code: PERMISSIONS.FINANCE_PERIOD_CLOSE,
+    module: 'finance',
+    description: 'Закрытие расчётного месяца',
+  },
+  {
+    code: PERMISSIONS.FINANCE_REPORTS_READ,
+    module: 'finance',
+    description: 'Финансовые отчёты, сверка и выгрузка в Excel',
+  },
+  {
+    code: PERMISSIONS.FINANCE_PAYMENT_METHODS_MANAGE,
+    module: 'finance',
+    description: 'Справочник способов оплаты',
+  },
+  {
+    code: PERMISSIONS.FINANCE_BANK_MATCH,
+    module: 'finance',
+    description: 'Разбор нераспознанных оплат: привязка к ребёнку и возврат',
   },
 ];
 

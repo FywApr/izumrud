@@ -10,7 +10,21 @@ export interface SystemTaskInput {
   sourceKey: string;
   organizationId: string;
   branchId: string;
-  kind: 'ATTENDANCE_MISSING' | 'TRIAL_FEEDBACK';
+  kind: 'ATTENDANCE_MISSING' | 'TRIAL_FEEDBACK' | 'PAYMENT_PROMISE' | 'ACCOUNTING_REQUEST';
+  /** Запрос в отдел учёта, созданный финансовым заявлением (ТЗ 2.1.29, 2.2.15–2.2.17). */
+  requestType?:
+    | 'SICK_RECALC'
+    | 'VACATION_RECALC'
+    | 'INDIVIDUAL_RECALC'
+    | 'REFUND'
+    | 'DEBT_WRITE_OFF'
+    | 'CHARGE_CORRECTION'
+    | null;
+  serviceId?: string | null;
+  periodFrom?: Date | null;
+  periodTo?: Date | null;
+  amount?: Prisma.Decimal | null;
+  authorId?: string | null;
   title: string;
   basis: string;
   description?: string;
@@ -54,6 +68,12 @@ export class SystemTasksService {
           dueAt: input.dueAt,
           childId: input.childId ?? null,
           lessonId: input.lessonId ?? null,
+          requestType: input.requestType ?? null,
+          serviceId: input.serviceId ?? null,
+          periodFrom: input.periodFrom ?? null,
+          periodTo: input.periodTo ?? null,
+          amount: input.amount ?? null,
+          authorId: input.authorId ?? null,
           sourceKey: input.sourceKey,
         },
       ],

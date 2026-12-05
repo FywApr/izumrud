@@ -1,4 +1,6 @@
-import { CHILD_STATUS_LABELS, type ChildDetail } from '@izumrud/shared';
+import { CHILD_STATUS_LABELS, PERMISSIONS, type ChildDetail } from '@izumrud/shared';
+import { ChildFinancePanel } from '@/components/finance/ChildFinancePanel';
+import { useAuth } from '@/shared/auth/auth-context';
 import { useQuery } from '@tanstack/react-query';
 import { NotConnectedPanel } from '@/components/children-parents/NotConnected';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -15,11 +17,15 @@ export function ChildAttendanceTab({ child }: { child: ChildDetail }) {
 }
 
 export function ChildFinanceTab({ child }: { child: ChildDetail }) {
-  const m = useMessages().cp.notConnected;
+  const messages = useMessages();
+  const { can } = useAuth();
+  // Без права на финансы данные не раскрываются — это не «модуль не подключён».
+  if (!can(PERMISSIONS.FINANCE_READ))
+    return <p className="text-sm text-muted-foreground">{messages.fin.common.noAccess}</p>;
   if (child.integrations.finance.status === 'NOT_CONNECTED') {
-    return <NotConnectedPanel module="finance" text={m.financeText} />;
+    return <NotConnectedPanel module="finance" text={messages.cp.notConnected.financeText} />;
   }
-  return null;
+  return <ChildFinancePanel child={{ id: child.id, fullName: child.fullName }} />;
 }
 
 /** Дополнительные сведения и история статусов (ТЗ 2.1.5). */

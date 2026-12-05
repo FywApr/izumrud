@@ -55,6 +55,8 @@ import { PiiCryptoService } from './shared/pii-crypto.service.js';
     ParentsService,
     ChildDocumentsService,
     MedicalService,
+    PiiCryptoService,
+    ClientWorkService,
   ],
 })
 export class ChildrenParentsModule {}
