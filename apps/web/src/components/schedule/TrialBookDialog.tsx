@@ -1,4 +1,4 @@
-import type { LessonView, TrialBookingInput } from '@izumrud/shared';
+import { PERMISSIONS, type LessonView, type TrialBookingInput } from '@izumrud/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -18,14 +18,21 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { accessBranchesApi, childrenApi } from '@/shared/api/children-api';
-import { catalogApi } from '@/shared/api/enrollments-api';
+import { catalogApi, tariffsApi } from '@/shared/api/enrollments-api';
+import { useAuth } from '@/shared/auth/auth-context';
 import { toApiError } from '@/shared/api/errors';
 import { scheduleApi, trialsApi } from '@/shared/api/schedule-api';
 import { useMessages } from '@/shared/i18n';
+import { formatMoney } from '@/shared/lib/format';
 import { todayInAlmaty } from '@/shared/lib/files';
 import { FieldSelect } from './FieldSelect';
 import { ConflictList } from './schedule-ui';
 import { addDaysIso, ruDate } from './schedule-dates';
+
+function priceLabel(price: string | null, t: { priceFree: string; priceUnset: string }): string {
+  if (price === null || price === '') return t.priceUnset;
+  return /^0+(\.0+)?$/.test(price) ? t.priceFree : formatMoney(price);
+}
 
 /**
  * Запись на пробное (ТЗ 2.1.25). Ребёнок — существующая карточка (поиск по базе, без дублей);
@@ -58,6 +65,22 @@ export function TrialBookDialog({
   const [start, setStart] = useState('17:00');
   const [end, setEnd] = useState('18:00');
   const [comment, setComment] = useState('');
+  const [tariffId, setTariffId] = useState('');
+  const { can } = useAuth();
+
+  // Тариф пробного (Замечания 30.11.2026, 1.5): один подходящий выбирается сервером по умолчанию;
+  // если их несколько — сотрудник выбирает явно. Без права tariffs.read выбор остаётся за сервером.
+  const trialTariffs = useQuery({
+    queryKey: ['tariffs', 'list', 'TRIAL'],
+    queryFn: () => tariffsApi.list({ tab: 'TRIAL' }),
+    enabled: open && can(PERMISSIONS.TARIFFS_READ),
+  });
+  const activeTariffs = (trialTariffs.data ?? []).filter((x) => x.status === 'ACTIVE');
+  const pickedTariff =
+    activeTariffs.length === 1 ? activeTariffs[0] : activeTariffs.find((x) => x.id === tariffId);
+  const tariffChoiceMissing = activeTariffs.length > 1 && !pickedTariff;
+  const tariffField: Pick<TrialBookingInput, 'tariffId'> =
+    activeTariffs.length > 1 && pickedTariff ? { tariffId: pickedTariff.id } : {};
 
   const children = useQuery({
     queryKey: ['children', 'search-trial', search],
@@ -95,7 +118,7 @@ export function TrialBookDialog({
     ? null
     : lesson || mode === 'group'
       ? lessonId
-        ? { childId: child.id, lessonId, comment: comment || null }
+        ? { childId: child.id, lessonId, comment: comment || null, ...tariffField }
         : null
       : branchId && coachId && hallId
         ? {
@@ -107,7 +130,16 @@ export function TrialBookDialog({
             startTime: start,
             endTime: end,
             comment: comment || null,
+            ...tariffField,
           }
+        : null;
+
+  const blockedHint = !child
+    ? t.blockedChild
+    : !body
+      ? t.blockedTarget
+      : tariffChoiceMissing
+        ? t.blockedTariff
         : null;
 
   const book = useMutation({
@@ -189,6 +221,7 @@ export function TrialBookDialog({
               </div>
               <FieldSelect
                 label={m.create.branch}
+                placeholder={t.pickBranch}
                 value={branchId}
                 onChange={(v) => {
                   setBranchId(v);
@@ -201,6 +234,7 @@ export function TrialBookDialog({
                 <>
                   <FieldSelect
                     label={m.calendar.group}
+                    placeholder={t.pickGroup}
                     value={groupId}
                     onChange={(v) => {
                       setGroupId(v);
@@ -210,6 +244,7 @@ export function TrialBookDialog({
                   />
                   <FieldSelect
                     label={t.lesson}
+                    placeholder={t.pickLesson}
                     value={lessonId}
                     onChange={setLessonId}
                     options={(lessons.data?.items ?? [])
@@ -224,12 +259,14 @@ export function TrialBookDialog({
                 <>
                   <FieldSelect
                     label={m.create.coach}
+                    placeholder={t.pickCoach}
                     value={coachId}
                     onChange={setCoachId}
                     options={(coaches.data ?? []).map((c) => ({ value: c.id, label: c.fullName }))}
                   />
                   <FieldSelect
                     label={m.create.hall}
+                    placeholder={t.pickHall}
                     value={hallId}
                     onChange={setHallId}
                     options={(halls.data ?? []).map((h) => ({ value: h.id, label: h.name }))}
@@ -268,6 +305,46 @@ export function TrialBookDialog({
               )}
             </>
           ) : null}
+          {can(PERMISSIONS.TARIFFS_READ) ? (
+            <div className="space-y-1.5" data-testid="trial-tariff">
+              {trialTariffs.isError ? (
+                <p className="text-sm text-destructive" role="alert">
+                  {t.tariffLoadError}
+                </p>
+              ) : trialTariffs.isSuccess && activeTariffs.length === 0 ? (
+                <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900" role="status">
+                  {t.tariffNone}
+                </p>
+              ) : activeTariffs.length > 1 ? (
+                <>
+                  <FieldSelect
+                    label={t.tariff}
+                    placeholder={t.tariffSelect}
+                    value={tariffId}
+                    onChange={setTariffId}
+                    options={activeTariffs.map((x) => ({
+                      value: x.id,
+                      label: `${x.name} · ${priceLabel(x.currentNetworkPrice, t)}`,
+                    }))}
+                  />
+                  {tariffChoiceMissing ? (
+                    <p className="text-xs text-muted-foreground">{t.tariffRequired}</p>
+                  ) : null}
+                </>
+              ) : null}
+              {pickedTariff ? (
+                <p className="text-xs text-muted-foreground" data-testid="trial-price">
+                  {pickedTariff.name}
+                  {` · ${
+                    pickedTariff.currentNetworkPrice === null
+                      ? t.priceUnset
+                      : t.tariffPrice(priceLabel(pickedTariff.currentNetworkPrice, t))
+                  }`}
+                  . {t.tariffPriceByScope}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           <div className="space-y-1.5">
             <Label htmlFor="trial-comment">{m.comment}</Label>
             <Textarea
@@ -282,8 +359,13 @@ export function TrialBookDialog({
           <Button variant="outline" onClick={onClose}>
             {m.cancel}
           </Button>
+          {blockedHint ? (
+            <p className="mr-auto self-center text-xs text-muted-foreground" role="status">
+              {blockedHint}
+            </p>
+          ) : null}
           <Button
-            disabled={!body || book.isPending}
+            disabled={!body || tariffChoiceMissing || book.isPending}
             onClick={() => book.mutate()}
             data-testid="trial-submit"
           >

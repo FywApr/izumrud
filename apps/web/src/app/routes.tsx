@@ -24,6 +24,9 @@ import { TrialsPage } from '@/pages/trials/TrialsPage';
 import { ChargeDetailPage } from '@/pages/finance/ChargeDetailPage';
 import { FinancePage } from '@/pages/finance/FinancePage';
 import { ServiceDetailPage } from '@/pages/services/ServiceDetailPage';
+import { RiskSettingsPage } from '@/pages/settings/RiskSettingsPage';
+import { TaskSettingsPage } from '@/pages/settings/TaskSettingsPage';
+import { WorkStatusesSettingsPage } from '@/pages/settings/WorkStatusesSettingsPage';
 import { TemplatesSettingsPage } from '@/pages/settings/TemplatesSettingsPage';
 import { TaskDetailPage } from '@/pages/tasks/TaskDetailPage';
 import { TasksPage } from '@/pages/tasks/TasksPage';
@@ -331,6 +334,33 @@ export const routes: RouteObject[] = [
                   </RequirePermission>
                 ),
                 handle: crumb((m) => m.settings.templates),
+              },
+              {
+                path: 'work-statuses',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.CHILDREN_READ}>
+                    <WorkStatusesSettingsPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.care.workStatuses.tab),
+              },
+              {
+                path: 'risk',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.CHILDREN_READ}>
+                    <RiskSettingsPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.care.riskSettings.tab),
+              },
+              {
+                path: 'task-settings',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.TASKS_CONFIGURE}>
+                    <TaskSettingsPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.care.taskSettings.tab),
               },
               {
                 path: 'audit',

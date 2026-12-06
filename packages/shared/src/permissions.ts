@@ -108,6 +108,9 @@ export const PERMISSIONS = {
   FINANCE_REPORTS_READ: 'finance.reports.read',
   FINANCE_PAYMENT_METHODS_MANAGE: 'finance.payment_methods.manage',
   FINANCE_BANK_MATCH: 'finance.bank.match',
+  // Замечания заказчика 30.11.2026
+  FINANCE_PRICE_RETROACTIVE: 'finance.tariffs.price_retroactive',
+  FINANCE_TRIAL_OFFSET_LATE: 'finance.trial_offset.late',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -520,6 +523,17 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
     code: PERMISSIONS.FINANCE_BANK_MATCH,
     module: 'finance',
     description: 'Разбор нераспознанных оплат: привязка к ребёнку и возврат',
+  },
+  {
+    code: PERMISSIONS.FINANCE_PRICE_RETROACTIVE,
+    module: 'finance',
+    description:
+      'Изменение цены тарифа с текущего или прошлого месяца (перерасчёт и корректировки)',
+  },
+  {
+    code: PERMISSIONS.FINANCE_TRIAL_OFFSET_LATE,
+    module: 'finance',
+    description: 'Зачёт оплаты пробного после срока (решение руководителя с причиной)',
   },
 ];
 

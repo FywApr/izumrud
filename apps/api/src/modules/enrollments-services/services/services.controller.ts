@@ -122,6 +122,16 @@ export class ServicesController {
     return this.expulsions.retryDocuments(await this.ctx(req), user, childId, expulsionId, client);
   }
 
+  @Get('services/calendar-mismatch')
+  @RequirePermissions(PERMISSIONS.SERVICES_READ)
+  @ApiOperation({
+    summary:
+      'Отчёт Q-CF-01: действующие услуги, плановая дата окончания которых не последний день месяца',
+  })
+  async calendarMismatch(@Req() req: Request) {
+    return this.enrollments.calendarMismatch(await this.ctx(req));
+  }
+
   @Get('services/:id')
   @RequirePermissions(PERMISSIONS.SERVICES_READ)
   @ApiOperation({ summary: 'Карточка услуги: версии условий, переводы, заявки, продажа' })

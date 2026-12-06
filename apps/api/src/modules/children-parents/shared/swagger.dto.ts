@@ -103,6 +103,11 @@ export class ChildListItemDto implements ChildListItem {
   primaryParent: ChildParentLink | null;
   @ApiProperty() parentsCount: number;
   @ApiProperty({ type: MedicalDto }) medical: ChildMedicalSummary;
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Текущий рабочий статус {id,name,color}; null — не назначался',
+  })
+  workStatus: { id: string; name: string; color: string } | null;
   @ApiProperty({
     ...INTEGRATION_SCHEMA,
     description: 'groups, coaches, services, finance — контракт IntegrationData',
@@ -142,6 +147,11 @@ export class ChildDetailDto implements ChildDetail {
   @ApiProperty({ type: RefDto, isArray: true }) branches: RefDto[];
   @ApiProperty() parentsCount: number;
   @ApiProperty({ type: MedicalDto }) medical: ChildMedicalSummary;
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Текущий рабочий статус {id,name,color}; null — не назначался',
+  })
+  workStatus: { id: string; name: string; color: string } | null;
   @ApiProperty({ type: RefDto }) organization: RefDto;
   @ApiPropertyOptional({ type: String, nullable: true }) notes: string | null;
   @ApiProperty() hasPhoto: boolean;

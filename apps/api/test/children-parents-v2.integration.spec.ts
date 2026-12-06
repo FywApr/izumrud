@@ -826,9 +826,12 @@ describe('Доработка «Дети и родители» (ТЗ 2.1.28–2.1
       (
         await as('adm')
           .post(`/api/v1/children/${child.id}/work-status`)
-          .send({ status: 'ACCOUNTING_REQUEST' })
+          .send({ statusId: '00000000-0000-4000-8000-000000000000' })
       ).status,
     ).toBe(400);
+    const walks = await t.prisma.workStatusDefinition.findFirstOrThrow({
+      where: { name: 'Ходит' },
+    });
     const task = await ok<{ id: string }>(
       as('adm').post('/api/v1/tasks').send({
         kind: 'GENERAL',
@@ -843,7 +846,7 @@ describe('Доработка «Дети и родители» (ТЗ 2.1.28–2.1
     await ok(
       as('adm')
         .post(`/api/v1/children/${child.id}/work-status`)
-        .send({ status: 'ACCOUNTING_REQUEST', taskId: task.id }),
+        .send({ statusId: walks.id, taskId: task.id }),
     );
     await ok(
       as('adm')
@@ -861,26 +864,31 @@ describe('Доработка «Дети и родители» (ТЗ 2.1.28–2.1
       statusBefore,
     );
 
-    // Причины риска: нет допуска + просроченная задача — одновременно.
+    // Причины риска: просроченная задача (отсутствие допуска в зону риска не входит —
+    // Замечания 30.11, 1.7; это отдельное предупреждение медицинского статуса).
     await t.prisma.task.update({
       where: { id: task.id },
       data: { dueAt: new Date(Date.now() - 3600_000) },
     });
     const view = await ok<{
-      risk: { reasons: { reason: string }[]; notConnected: { reason: string }[] };
-      workStatus: { status: string; task: { id: string } };
+      risk: {
+        reasons: { reason: string }[];
+        notConnected: { reason: string }[];
+        disabled: { reason: string }[];
+      };
+      workStatus: { definition: { name: string }; task: { id: string } };
       contacts: unknown[];
     }>(as('adm').get(`/api/v1/children/${child.id}/client-work`));
-    expect(view.risk.reasons.map((r) => r.reason).sort()).toEqual([
-      'NO_MEDICAL_CLEARANCE',
-      'OVERDUE_TASK',
+    expect(view.risk.reasons.map((r) => r.reason)).toEqual(['OVERDUE_TASK']);
+    // Источники «Финансов» подключены; пороги посещаемости не заданы — правила выключены.
+    expect(view.risk.notConnected).toEqual([]);
+    expect(view.risk.disabled.map((r) => r.reason).sort()).toEqual([
+      'CONSECUTIVE_ABSENCES',
+      'NO_ATTENDANCE_DAYS',
     ]);
-    // Источники «Финансов» подключены (ТЗ 2.4.2): долга и обещаний нет — причин нет;
-    // не подключён только источник посещаемости зоны риска.
-    expect(view.risk.notConnected.map((r) => r.reason).sort()).toEqual(['LOW_ATTENDANCE']);
-    expect(view.workStatus).toMatchObject({ status: 'ACCOUNTING_REQUEST', task: { id: task.id } });
+    expect(view.workStatus).toMatchObject({ definition: { name: 'Ходит' }, task: { id: task.id } });
     expect(view.contacts).toHaveLength(1);
-    // Риск снимается автоматически после устранения причины.
+    // Загрузка допуска на риск не влияет.
     await uploadDoc(child.id, {
       documentType: 'MEDICAL_CERTIFICATE',
       expiresAt: addDays(today, 365),
@@ -889,5 +897,11 @@ describe('Доработка «Дети и родители» (ТЗ 2.1.28–2.1
       as('adm').get(`/api/v1/children/${child.id}/client-work`),
     );
     expect(after.risk.reasons.map((r) => r.reason)).toEqual(['OVERDUE_TASK']);
+    // Риск снимается автоматически после устранения причины.
+    await t.prisma.task.update({ where: { id: task.id }, data: { status: 'CANCELLED' } });
+    const cleared = await ok<{ risk: { reasons: unknown[] } }>(
+      as('adm').get(`/api/v1/children/${child.id}/client-work`),
+    );
+    expect(cleared.risk.reasons).toEqual([]);
   });
 });

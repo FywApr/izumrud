@@ -231,9 +231,40 @@ export interface TaskListItem {
   createdAt: string;
 }
 
+/**
+ * Подписи событий истории задачи (Замечания 30.11, 1.9). Это ЕДИНСТВЕННАЯ формулировка события:
+ * статус рядом не дописывается («Отправлено», а не «Отправлена → Отправлен»). Нейтральный род, чтобы
+ * подходить и задаче, и запросу. Сервер отдаёт готовую подпись в `TaskEventView.label`.
+ */
+export const TASK_EVENT_LABELS: Record<string, string> = {
+  created: 'Создано',
+  submit: 'Отправлено',
+  take: 'Взято в работу',
+  request_info: 'Запрошены данные',
+  answer: 'Получен ответ',
+  send_to_approval: 'Передано на согласование',
+  approve: 'Согласовано и выполнено',
+  return: 'Возвращено в работу',
+  complete: 'Выполнено',
+  reject: 'Отклонено',
+  cancel: 'Отменено',
+  comment: 'Комментарий',
+  attachment: 'Добавлено вложение',
+  system_created: 'Создано автоматически',
+  auto_closed: 'Закрыто автоматически',
+  finance_operation: 'Проведена финансовая операция',
+};
+
+/** Одна подпись события: своя формулировка действия, иначе название статуса, иначе код действия. */
+export function taskEventLabel(action: string, toStatus: TaskStatus | null): string {
+  return TASK_EVENT_LABELS[action] ?? (toStatus ? TASK_STATUS_LABELS[toStatus] : action);
+}
+
 export interface TaskEventView {
   id: string;
   action: string;
+  /** Готовая единственная подпись события (см. TASK_EVENT_LABELS); статус рядом не показывать. */
+  label: string;
   fromStatus: TaskStatus | null;
   toStatus: TaskStatus | null;
   comment: string | null;
@@ -254,6 +285,43 @@ export interface TaskAttachmentView {
   restricted: boolean;
   addedBy: { id: string; fullName: string } | null;
   createdAt: string;
+}
+
+/**
+ * Подсказка «Выполнить из запроса» (Замечания 30.11, 1.9): какое действие модуля «Финансы» применимо
+ * и чем предзаполнить его окно. Задачи деньги не проводят — окно финансов проводит операцию и
+ * само закрывает задачу.
+ */
+export type TaskOperationKind =
+  'RECALCULATION' | 'REFUND' | 'DEBT_WRITE_OFF' | 'CHARGE_CORRECTION' | 'PAYMENT';
+export interface TaskOperationHint {
+  operation: TaskOperationKind;
+  label: string;
+  /** Вид корректировки/перерасчёта модуля «Финансы» (RECALC_SICK и т.п.); null — не применимо. */
+  adjustmentKind:
+    'RECALC_SICK' | 'RECALC_VACATION' | 'RECALC_INDIVIDUAL' | 'CORRECTION' | 'WRITE_OFF' | null;
+  /** Передавать в операцию как `taskId` — она закроет задачу при проведении. */
+  taskId: string;
+  childId: string;
+  serviceId: string | null;
+  periodFrom: string | null;
+  periodTo: string | null;
+  /** Строка с 2 знаками либо null. */
+  amount: string | null;
+  paymentRef: string | null;
+  debtRef: string | null;
+  /** Можно ли выполнить сейчас (задача открыта и пользователь — обработчик/согласующий). */
+  available: boolean;
+}
+
+/** Предложение ответственного за запрос (Замечания 30.11, 1.9; Q-CF-13). */
+export interface SuggestedAssignee {
+  user: { id: string; fullName: string } | null;
+  source: 'VOUCHER_ACCOUNTANT' | 'COACH_ASSIGNMENT' | null;
+  /** Почему не подставлен (user = null). */
+  reason:
+    'NO_VOUCHER_ACCOUNTANT' | 'NO_COACH' | 'NO_ASSIGNMENT' | 'AMBIGUOUS' | 'NOT_ELIGIBLE' | null;
+  message: string | null;
 }
 
 export interface TaskDetail extends TaskListItem {
@@ -278,6 +346,8 @@ export interface TaskDetail extends TaskListItem {
   financeDependency: { required: boolean; connected: boolean; message: string | null };
   canComment: boolean;
   canAttach: boolean;
+  /** Только для запросов в отдел учёта. */
+  operationHint: TaskOperationHint | null;
 }
 
 export interface TaskStats {
@@ -297,7 +367,10 @@ export interface CreateTaskInput {
   title?: string;
   basis: string;
   description?: string;
-  assigneeId: string;
+  /** Не указан — подставляется автоматически (GET /tasks/suggested-assignee); иначе ошибка. */
+  assigneeId?: string;
+  /** Справка из медицинских документов ребёнка (SUPPORTING_DOCUMENT, без повторной загрузки). */
+  supportingChildDocumentId?: string;
   periodFrom?: string;
   periodTo?: string;
   amount?: string;

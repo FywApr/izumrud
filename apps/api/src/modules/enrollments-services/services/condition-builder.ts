@@ -8,6 +8,7 @@ import {
   type DiscountInput,
   type QuoteResult,
   type SaleType,
+  type ServicePaymentType,
 } from '@izumrud/shared';
 import { AppException } from '../../../common/errors/app.exception.js';
 import { PrismaService } from '../../../database/prisma.service.js';
@@ -27,6 +28,8 @@ import {
   tariffAvailableInBranch,
   validateSelectedSlots,
   versionsForCoachCategory,
+  type ChildTimeInput,
+  type PaymentInput,
   type PriceBreakdown,
   type ResolvedDiscount,
   type SaleClassification,
@@ -60,6 +63,13 @@ export interface BuildInput {
     surchargeAmount: Prisma.Decimal;
   } | null;
   canGrantSpecial: boolean;
+  /** Время ребёнка по дням (Замечания 1.4); по умолчанию — начало занятия группы. */
+  childTimes?: ChildTimeInput[];
+  /**
+   * Тип оплаты (Замечания 1.6): только групповые тарифы. `carried` — тип и доплата переносятся из
+   * действующих условий (изменение/перевод): архивная доплата допускается.
+   */
+  payment?: { type: ServicePaymentType; surchargeOptionId?: string | null; carried?: boolean };
   /** Перевод (ТЗ 2.1.13): действующая скидка переносится как есть, без повторного расчёта сроков. */
   carriedDiscount?: ResolvedDiscount;
 }
@@ -80,6 +90,8 @@ export interface BuiltCondition {
   notes: string[];
   /** Категория тренера на дату расчёта (ТЗ 2.2.3). */
   coachCategory: { id: string; name: string } | null;
+  paymentType: ServicePaymentType;
+  surchargeOption: { id: string; name: string; amount: Prisma.Decimal } | null;
   /** Меддопуск — только предупреждение (ТЗ 2.1.28: не блокирует оформление). */
   medical: { status: MedicalStatus; validUntil: string | null };
   /** Текущий ответственный администратор ребёнка в филиале (атрибуция продажи, ТЗ 2.1.10). */
@@ -108,7 +120,21 @@ export function toQuote(built: BuiltCondition): QuoteResult {
     responsibleAdmin: built.responsible
       ? { id: built.responsible.userId, fullName: built.responsible.fullName }
       : null,
-    coachCategory: built.coachCategory,
+    // Замечания, раздел 2: категория тренера относится только к тарифам с ценой по категории.
+    coachCategory: built.tariff.priceByCoachCategory ? built.coachCategory : null,
+    paymentType: built.paymentType,
+    slots: built.slots.map(slotView),
+  };
+}
+
+export function slotView(s: SlotShape) {
+  return {
+    slotId: s.id,
+    dayOfWeek: s.dayOfWeek,
+    startMinute: s.startMinute,
+    endMinute: s.endMinute,
+    childStartMinute: s.childStartMinute ?? null,
+    childEndMinute: s.childEndMinute ?? null,
   };
 }
 
@@ -145,6 +171,8 @@ export function conditionData(
     discountRelativeChildId: built.discount.relativeChildId,
     discountReason: built.discount.reason,
     surchargeAmount: built.price.surchargeAmount,
+    paymentType: built.paymentType,
+    surchargeOptionId: built.surchargeOption?.id ?? null,
     finalPrice: built.price.finalPrice,
     voucherFundingAmount: built.price.voucherFundingAmount,
     parentAmount: built.price.parentAmount,
@@ -156,6 +184,8 @@ export function conditionData(
         dayOfWeek: s.dayOfWeek,
         startMinute: s.startMinute,
         endMinute: s.endMinute,
+        childStartMinute: s.childStartMinute ?? null,
+        childEndMinute: s.childEndMinute ?? null,
       })),
     },
   };
@@ -238,7 +268,7 @@ export class ConditionBuilder {
         throw new RuleViolation('Группу ведёт другой тренер');
       const reason = groupTariffAvailability(tariff, row);
       if (reason) throw new RuleViolation(`Тариф несовместим с группой: ${reason}`);
-      slots = validateSelectedSlots(tariff, row.slots, input.slotIds);
+      slots = validateSelectedSlots(tariff, row.slots, input.slotIds, input.childTimes);
       group = { id: row.id, name: row.name };
       coachId = row.coachId;
       const occupied = await db.childService.count({
@@ -264,7 +294,7 @@ export class ConditionBuilder {
       });
       if (!coach) throw new RuleViolation('Тренер не работает в выбранном филиале');
       coachId = coach.id;
-      slots = validateSelectedSlots(tariff, [], input.slotIds);
+      slots = validateSelectedSlots(tariff, [], input.slotIds, input.childTimes);
     }
 
     // ТЗ 2.2.3: категория тренера определяет цену индивидуального/дополнительного занятия.
@@ -275,6 +305,38 @@ export class ConditionBuilder {
         })
       : null;
     const coachCategory = coachRow?.category ?? null;
+
+    // Тип оплаты (Замечания 1.6; ADR-050). Прежние ваучерные категории тарифов считаются по
+    // категории (история сохраняется), их тип оплаты выводится из категории.
+    const legacyVoucher = VOUCHER_CATEGORIES.includes(tariff.category);
+    const paymentType: ServicePaymentType = legacyVoucher
+      ? (tariff.category as ServicePaymentType)
+      : (input.payment?.type ?? 'REGULAR');
+    let surchargeOption: BuiltCondition['surchargeOption'] = null;
+    if (!legacyVoucher && paymentType !== 'REGULAR') {
+      if (tariff.category !== 'GROUP')
+        throw new RuleViolation('Ваучер возможен только для группового тарифа');
+      if (paymentType === 'VOUCHER_WITH_SURCHARGE') {
+        if (!input.payment?.surchargeOptionId)
+          throw new RuleViolation('Выберите сумму доплаты из справочника');
+        const option = await db.voucherSurchargeOption.findUnique({
+          where: { id: input.payment.surchargeOptionId },
+        });
+        if (!option || (option.status !== 'ACTIVE' && !input.payment.carried))
+          throw new RuleViolation('Сумма доплаты не найдена в справочнике или в архиве');
+        surchargeOption = { id: option.id, name: option.name, amount: option.amount };
+      } else if (input.payment?.surchargeOptionId)
+        throw new RuleViolation('Доплата выбирается только для типа «Ваучер с доплатой»');
+    } else if (legacyVoucher) {
+      if (input.payment && input.payment.type !== 'REGULAR' && input.payment.type !== paymentType)
+        throw new RuleViolation('Тип оплаты прежнего ваучерного тарифа не меняется');
+    }
+    if (input.payment?.surchargeOptionId && paymentType === 'REGULAR')
+      throw new RuleViolation('Доплата выбирается только для типа «Ваучер с доплатой»');
+    const paymentInput: PaymentInput | undefined =
+      !legacyVoucher && paymentType !== 'REGULAR'
+        ? { type: paymentType, surchargeAmount: surchargeOption?.amount ?? null }
+        : undefined;
 
     // Цена (ТЗ 2.2.1): зафиксированная или действующая на дату оформления для филиала.
     let priceVersionId: string;
@@ -346,6 +408,7 @@ export class ConditionBuilder {
         durationMonths: input.durationMonths,
         startDate: input.validFrom,
         canGrantSpecial: input.canGrantSpecial,
+        paymentType,
       });
     if (discount.relativeChildId && !input.carriedDiscount) {
       // ТЗ 2.1.11: родственник — ребёнок того же родителя.
@@ -361,8 +424,14 @@ export class ConditionBuilder {
         throw new RuleViolation('Родственник должен быть ребёнком того же родителя');
     }
 
-    const price = computePrice(tariff.category, basePrice, surcharge, discount.percent);
-    if (VOUCHER_CATEGORIES.includes(tariff.category))
+    const price = computePrice(
+      tariff.category,
+      basePrice,
+      surcharge,
+      discount.percent,
+      paymentInput,
+    );
+    if (legacyVoucher || paymentType !== 'REGULAR')
       notes.push('Ваучерное финансирование и доплата родителя учитываются раздельно');
 
     // ТЗ 2.1.28 (пометка заказчика): меддопуск — предупреждение, сохранение не запрещается.
@@ -420,8 +489,42 @@ export class ConditionBuilder {
       plannedEndDate: plannedEndDate(input.validFrom, input.durationMonths),
       notes,
       coachCategory,
+      paymentType,
+      surchargeOption,
       medical,
       responsible,
     };
   }
+}
+
+/**
+ * Копирование выбранных дней при создании новой версии условий (перерасчёт, перевод): сохраняет
+ * время ребёнка (Замечания 1.4). Использовать вместо ручного маппинга слотов.
+ */
+export function copyConditionSlots(
+  slots: readonly {
+    slotId: string;
+    dayOfWeek: number;
+    startMinute: number;
+    endMinute: number;
+    childStartMinute: number | null;
+    childEndMinute: number | null;
+  }[],
+) {
+  return slots.map((s) => ({
+    slotId: s.slotId,
+    dayOfWeek: s.dayOfWeek,
+    startMinute: s.startMinute,
+    endMinute: s.endMinute,
+    childStartMinute: s.childStartMinute,
+    childEndMinute: s.childEndMinute,
+  }));
+}
+
+/** Поля типа оплаты версии условий, которые переносятся в копию (Замечания 1.6). */
+export function copyPaymentFields(c: {
+  paymentType: ServicePaymentType;
+  surchargeOptionId: string | null;
+}) {
+  return { paymentType: c.paymentType, surchargeOptionId: c.surchargeOptionId };
 }

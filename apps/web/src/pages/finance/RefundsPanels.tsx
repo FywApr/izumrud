@@ -215,11 +215,36 @@ export function RefundsPanel({
   );
 }
 
+/** Окно возврата с предзаполнением из запроса отдела учёта (taskId закрывает запрос). */
+export function RefundDialog({
+  open,
+  onOpenChange,
+  child,
+  preset,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  child: { id: string; fullName: string };
+  preset?: { amount?: string; taskId?: string };
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90vh] min-w-0 overflow-y-auto">
+        {open ? (
+          <RefundForm child={child} preset={preset} onDone={() => onOpenChange(false)} />
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function RefundForm({
   child,
+  preset,
   onDone,
 }: {
   child: { id: string; fullName: string } | null;
+  preset?: { amount?: string; taskId?: string };
   onDone: () => void;
 }) {
   const t = useFinanceMessages();
@@ -228,7 +253,7 @@ function RefundForm({
   const [picked, setPicked] = useState<PickedEntity | null>(
     child ? { id: child.id, label: child.fullName } : null,
   );
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(preset?.amount ?? '');
   const [basis, setBasis] = useState<RefundBasis>('EXPULSION');
   const [reason, setReason] = useState('');
   const [paymentId, setPaymentId] = useState('');
@@ -247,7 +272,15 @@ function RefundForm({
   const save = useMutation({
     mutationFn: () =>
       financeApi.createRefund(
-        { childId: childId!, amount, basis, reason, sourcePaymentId: paymentId, requestKey },
+        {
+          childId: childId!,
+          amount,
+          basis,
+          reason,
+          sourcePaymentId: paymentId,
+          requestKey,
+          ...(preset?.taskId ? { taskId: preset.taskId } : {}),
+        },
         file,
       ),
     onSuccess: () => {

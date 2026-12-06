@@ -96,7 +96,10 @@ export class ClientWorkController {
   @Post('children/:id/work-status')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(PERMISSIONS.CLIENT_WORK_MANAGE)
-  @ApiOperation({ summary: 'Рабочий статус (не меняет статус ребёнка)' })
+  @ApiOperation({
+    summary:
+      'Назначить рабочий статус из справочника (не меняет статус ребёнка; причина/комментарий — по справочнику)',
+  })
   async workStatus(
     @Req() req: Request,
     @Param('id', ParseUUIDPipe) id: string,
@@ -123,8 +126,11 @@ export class ClientWorkController {
   @Get('organizations/:organizationId/risk-settings')
   @RequirePermissions(PERMISSIONS.CHILDREN_READ)
   @ApiOperation({ summary: 'Пороги зоны риска организации' })
-  async riskSettings(@Param('organizationId', ParseUUIDPipe) organizationId: string) {
-    return this.work.riskSettings(organizationId);
+  async riskSettings(
+    @Req() req: Request,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+  ) {
+    return this.work.riskSettingsFor(await this.ctx(req), organizationId);
   }
 
   @Put('organizations/:organizationId/risk-settings')

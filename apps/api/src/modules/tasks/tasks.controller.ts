@@ -13,15 +13,17 @@ import {
   Req,
   Res,
   UploadedFile,
+  UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileFieldsInterceptor, FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   ACCOUNTING_REQUEST_TYPES,
   MAX_UPLOAD_BYTES,
   PERMISSIONS,
   type AccountingRequestType,
+  type TaskAttachmentKind,
 } from '@izumrud/shared';
 import type { Request, Response } from 'express';
 import { AppException } from '../../common/errors/app.exception.js';
@@ -35,11 +37,13 @@ import { AccessControlService } from '../access-control/access-control.service.j
 import { RequirePermissions } from '../access-control/require-permissions.decorator.js';
 import type { UploadedFileLike } from '../children-parents/shared/file-validation.js';
 import {
+  AccountingAssignmentDto,
   AssigneesQueryDto,
   AttachDto,
   CalendarDayDto,
   CommentDto,
   CreateTaskDto,
+  SuggestedAssigneeQueryDto,
   TaskSettingsDto,
   TasksQueryDto,
   TransitionDto,
@@ -81,6 +85,16 @@ export class TasksController {
   @ApiOperation({ summary: 'Кому можно назначить задачу в филиале' })
   async assignees(@Req() req: Request, @Query() query: AssigneesQueryDto) {
     return this.tasks.assignees(await this.ctx(req), query.branchId, query.kind);
+  }
+
+  @Get('tasks/suggested-assignee')
+  @RequirePermissions(PERMISSIONS.TASKS_CREATE)
+  @ApiOperation({
+    summary:
+      'Предлагаемый ответственный за запрос: ваучерный ребёнок — ответственный по ваучерам, иначе по закреплению тренеров; null с причиной',
+  })
+  async suggestedAssignee(@Req() req: Request, @Query() query: SuggestedAssigneeQueryDto) {
+    return this.tasks.suggestAssignee(await this.ctx(req), query);
   }
 
   @Get('tasks/request-types')
@@ -130,6 +144,62 @@ export class TasksController {
     return this.tasks.updateSettings(await this.ctx(req), user, organizationId, dto, client);
   }
 
+  @Get('organizations/:organizationId/accounting-assignments')
+  @RequirePermissions(PERMISSIONS.TASKS_CONFIGURE)
+  @ApiOperation({ summary: 'Закрепления «сотрудник учёта ↔ тренер» (history=true — с историей)' })
+  async assignments(
+    @Req() req: Request,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Query('history') history?: string,
+  ) {
+    return this.tasks.accountingAssignments(
+      await this.ctx(req),
+      organizationId,
+      history === 'true',
+    );
+  }
+
+  @Put('organizations/:organizationId/accounting-assignments')
+  @RequirePermissions(PERMISSIONS.TASKS_CONFIGURE)
+  @ApiOperation({
+    summary: 'Закрепить сотрудника учёта за тренером (прежнее закрепление закрывается)',
+  })
+  async setAssignment(
+    @Req() req: Request,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Body() dto: AccountingAssignmentDto,
+    @CurrentUser() user: RequestUser,
+    @Client() client: ClientInfo,
+  ) {
+    return this.tasks.setAccountingAssignment(
+      await this.ctx(req),
+      user,
+      organizationId,
+      dto,
+      client,
+    );
+  }
+
+  @Post('organizations/:organizationId/accounting-assignments/:id/close')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(PERMISSIONS.TASKS_CONFIGURE)
+  @ApiOperation({ summary: 'Снять закрепление (строка закрывается, история сохраняется)' })
+  async closeAssignment(
+    @Req() req: Request,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: RequestUser,
+    @Client() client: ClientInfo,
+  ) {
+    return this.tasks.closeAccountingAssignment(
+      await this.ctx(req),
+      user,
+      organizationId,
+      id,
+      client,
+    );
+  }
+
   @Get('organizations/:organizationId/work-calendar')
   @ApiOperation({ summary: 'Исключения рабочего календаря (по умолчанию пн–пт)' })
   calendar(@Param('organizationId', ParseUUIDPipe) organizationId: string) {
@@ -151,14 +221,30 @@ export class TasksController {
 
   @Post('tasks')
   @RequirePermissions(PERMISSIONS.TASKS_CREATE)
-  @ApiOperation({ summary: 'Создать задачу / запрос в отдел учёта (черновик или сразу отправить)' })
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      Object.keys(TasksService.FILE_FIELDS).map((name) => ({ name, maxCount: 5 })),
+      { limits: { fileSize: MAX_UPLOAD_BYTES, files: 10 } },
+    ),
+  )
+  @ApiConsumes('multipart/form-data', 'application/json')
+  @ApiOperation({
+    summary:
+      'Создать задачу / запрос в отдел учёта (JSON или multipart с файлами в полях supportingDocument, receipt, application, decision, other); submit=true — сразу отправить',
+  })
   async create(
     @Req() req: Request,
     @Body() dto: CreateTaskDto,
+    @UploadedFiles() uploaded: Record<string, UploadedFileLike[]> | undefined,
     @CurrentUser() user: RequestUser,
     @Client() client: ClientInfo,
   ) {
-    return this.tasks.create(await this.ctx(req), user, dto, client);
+    const files: Partial<Record<TaskAttachmentKind, UploadedFileLike[]>> = {};
+    for (const [field, list] of Object.entries(uploaded ?? {})) {
+      const kind = TasksService.FILE_FIELDS[field];
+      if (kind) files[kind] = list;
+    }
+    return this.tasks.create(await this.ctx(req), user, dto, client, files);
   }
 
   @Get('tasks/:id')

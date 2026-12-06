@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { BranchesModule } from '../branches/branches.module.js';
 import { ChildrenParentsModule } from '../children-parents/children-parents.module.js';
+import { EnrollmentsServicesModule } from '../enrollments-services/enrollments-services.module.js';
+import { ScheduleModule } from '../schedule/schedule.module.js';
 import { TasksModule } from '../tasks/tasks.module.js';
 import { AccountsService } from './accounts.service.js';
 import { BANK_ADAPTERS } from './bank/bank-adapter.js';
@@ -21,13 +23,20 @@ import { RecalculationsService } from './recalculations.service.js';
 import { ReconciliationService } from './reconciliation.service.js';
 import { RefundsService } from './refunds.service.js';
 import { ReportsService } from './reports.service.js';
+import { TrialBillingService } from './trial-billing.service.js';
 
 /**
  * «Тарифы, финансы и клиентский сервис» (ТЗ 2.2.1–2.2.21). Журнальная модель денег, интеграции
  * с «Дети и родители», «Зачисление», «Филиалы», «Группы и залы», «Задачи».
  */
 @Module({
-  imports: [ChildrenParentsModule, TasksModule, BranchesModule],
+  imports: [
+    ChildrenParentsModule,
+    TasksModule,
+    BranchesModule,
+    ScheduleModule,
+    EnrollmentsServicesModule,
+  ],
   controllers: [FinanceController, TariffMassRecalcController],
   providers: [
     FinanceCore,
@@ -45,6 +54,7 @@ import { ReportsService } from './reports.service.js';
     ReconciliationService,
     ReportsService,
     MassRecalcService,
+    TrialBillingService,
     BankPaymentsService,
     // Банковские адаптеры (Kaspi/Halyk) не подключены: ожидают доступов заказчика (Q-FIN-07).
     { provide: BANK_ADAPTERS, useValue: [] },

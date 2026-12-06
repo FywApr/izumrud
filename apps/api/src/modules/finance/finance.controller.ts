@@ -68,6 +68,8 @@ import {
   ReportKindParam,
   ReportQueryDto,
   StatementQueryDto,
+  TrialOffsetCandidateQueryDto,
+  TrialOffsetDto,
 } from './finance.dto.js';
 import { InvoicesService } from './invoices.service.js';
 import { MassRecalcService } from './mass-recalc.service.js';
@@ -77,6 +79,7 @@ import { RecalculationsService } from './recalculations.service.js';
 import { ReconciliationService } from './reconciliation.service.js';
 import { RefundsService } from './refunds.service.js';
 import { ReportsService } from './reports.service.js';
+import { TrialBillingService } from './trial-billing.service.js';
 
 const upload = FileInterceptor('file', { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } });
 
@@ -127,6 +130,7 @@ export class FinanceController {
     private readonly reports: ReportsService,
     private readonly bank: BankPaymentsService,
     private readonly settings: FinanceSettingsService,
+    private readonly trials: TrialBillingService,
   ) {}
 
   private ctx(req: Request) {
@@ -186,6 +190,37 @@ export class FinanceController {
     @CurrentUser() user: RequestUser,
   ) {
     return this.charges.accrueAfterEnrollment(await this.ctx(req), user, id);
+  }
+
+  @Get('services/:id/payable')
+  @ApiOperation({
+    summary:
+      'К оплате при оформлении: полная цена, начисление месяца по занятиям, ожидаемый остаток на счёте',
+  })
+  async payable(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string) {
+    return this.charges.payable(await this.ctx(req), id);
+  }
+
+  @Get('trial-offsets/candidate')
+  @ApiOperation({
+    summary: 'Оплаченное пробное, доступное к зачёту в абонемент (один раз на ребёнка)',
+  })
+  async trialCandidate(@Req() req: Request, @Query() q: TrialOffsetCandidateQueryDto) {
+    return { candidate: await this.trials.candidate(await this.ctx(req), q.childId) };
+  }
+
+  @Post('trial-offsets')
+  @RequirePermissions(PERMISSIONS.FINANCE_PAYMENTS_CREATE)
+  @ApiOperation({
+    summary: 'Зачесть оплату пробного в начисление абонемента (один раз на ребёнка)',
+  })
+  async trialOffset(
+    @Req() req: Request,
+    @Body() dto: TrialOffsetDto,
+    @CurrentUser() user: RequestUser,
+    @Client() client: ClientInfo,
+  ) {
+    return this.trials.offset(await this.ctx(req), user, dto, client);
   }
 
   @Get('charges')

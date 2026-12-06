@@ -8,6 +8,8 @@ import {
   TASK_KINDS,
   type ManualTaskKind,
   TASK_STATUSES,
+  MEDICAL_DOCUMENT_TYPES,
+  type ChildDocumentType,
   type AccountingRequestType,
   type RequestField,
   type TaskAction,
@@ -35,6 +37,10 @@ import { DateOnly, OptionalText, trim } from '../children-parents/shared/validat
 
 const MONEY = /^\d{1,12}(\.\d{1,2})?$/;
 
+const toBool = Transform(({ value }: { value: unknown }) =>
+  value === 'true' ? true : value === 'false' ? false : value,
+);
+
 export class CreateTaskDto {
   @ApiProperty({ enum: MANUAL_TASK_KINDS }) @IsIn(MANUAL_TASK_KINDS) kind: ManualTaskKind;
   @ApiPropertyOptional({ enum: ACCOUNTING_REQUEST_TYPES })
@@ -52,7 +58,51 @@ export class CreateTaskDto {
   @MaxLength(2000)
   basis: string;
   @ApiPropertyOptional() @OptionalText(5000) description?: string;
-  @ApiProperty({ description: 'Ответственный' }) @IsUUID() assigneeId: string;
+  @ApiPropertyOptional({
+    description:
+      'Ответственный. Не указан — подставляется по закреплению «учёт ↔ тренеры» (ваучерные дети — ' +
+      'ответственный по ваучерам); если определить нельзя — ошибка «выберите ответственного».',
+  })
+  @IsOptional()
+  @IsUUID()
+  assigneeId?: string;
+  @ApiPropertyOptional({
+    description:
+      'Справка из медицинских документов ребёнка: существующий документ прикладывается как ' +
+      'подтверждающий без повторной загрузки',
+  })
+  @IsOptional()
+  @IsUUID()
+  supportingChildDocumentId?: string;
+  @ApiPropertyOptional({
+    description:
+      'multipart: файл поля supportingDocument сохранить также в медицинские документы ребёнка ' +
+      '(кнопка «Загрузить новую»); нужны права documents.upload и documents.medical.read',
+  })
+  @IsOptional()
+  @toBool
+  @IsBoolean()
+  saveToMedicalDocuments?: boolean;
+  @ApiPropertyOptional({
+    enum: MEDICAL_DOCUMENT_TYPES,
+    default: 'SICK_NOTE',
+    description: 'Тип медицинского документа при saveToMedicalDocuments',
+  })
+  @IsOptional()
+  @IsIn(MEDICAL_DOCUMENT_TYPES)
+  medicalDocumentType?: ChildDocumentType;
+  @ApiPropertyOptional({ description: 'Период освобождения справки, начало' })
+  @IsOptional()
+  @DateOnly()
+  exemptionFrom?: string;
+  @ApiPropertyOptional({ description: 'Период освобождения справки, окончание' })
+  @IsOptional()
+  @DateOnly()
+  exemptionTo?: string;
+  @ApiPropertyOptional({ description: 'Дата выдачи справки' })
+  @IsOptional()
+  @DateOnly()
+  issuedAt?: string;
   @ApiPropertyOptional() @IsOptional() @DateOnly() periodFrom?: string;
   @ApiPropertyOptional() @IsOptional() @DateOnly() periodTo?: string;
   @ApiPropertyOptional({ example: '12000.00' })
@@ -67,6 +117,7 @@ export class CreateTaskDto {
   debtRef?: string;
   @ApiPropertyOptional({ description: 'Сразу отправить (иначе — черновик)' })
   @IsOptional()
+  @toBool
   @IsBoolean()
   submit?: boolean;
 }
@@ -116,10 +167,6 @@ export class AttachDto {
   @IsUUID()
   generatedDocumentId?: string;
 }
-
-const toBool = Transform(({ value }: { value: unknown }) =>
-  value === 'true' ? true : value === 'false' ? false : value,
-);
 
 export class TasksQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsUUID() childId?: string;
@@ -181,6 +228,49 @@ export class TaskSettingsDto {
   @IsOptional()
   @IsUUID()
   accountingHeadUserId?: string | null;
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Ответственный по ваучерам для запросов в отдел учёта; не передано — не меняется',
+  })
+  @IsOptional()
+  @IsUUID()
+  voucherAccountantUserId?: string | null;
+  @ApiPropertyOptional({
+    description: 'Окно зачёта оплаты пробного, календарных дней после дня пробного (Q-CF-07)',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(60)
+  trialOffsetWindowDays?: number;
+  @ApiPropertyOptional({
+    description: 'Перевод в «Холодную базу» через N дней после пробного без абонемента (Q-CF-07)',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(365)
+  trialColdAfterDays?: number;
+}
+
+export class AccountingAssignmentDto {
+  @ApiProperty({ description: 'Тренер организации' }) @IsUUID() coachId: string;
+  @ApiProperty({ description: 'Сотрудник отдела учёта' }) @IsUUID() userId: string;
+}
+
+export class SuggestedAssigneeQueryDto {
+  @ApiProperty() @IsUUID() childId: string;
+  @ApiProperty() @IsUUID() branchId: string;
+  @ApiPropertyOptional({ enum: ACCOUNTING_REQUEST_TYPES })
+  @IsOptional()
+  @IsIn(ACCOUNTING_REQUEST_TYPES)
+  requestType?: AccountingRequestType;
+  @ApiPropertyOptional({ description: 'Услуга запроса; иначе — все действующие услуги в филиале' })
+  @IsOptional()
+  @IsUUID()
+  serviceId?: string;
 }
 
 export class CalendarDayDto {

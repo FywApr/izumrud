@@ -3,6 +3,7 @@ import {
   ENROLLABLE_CATEGORIES,
   PERMISSIONS,
   VOUCHER_CATEGORIES,
+  type CalendarMismatchItem,
   type ChangeRequestView,
   type ChildServicesView,
   type EnrollmentOptions,
@@ -26,13 +27,21 @@ import { GROUP_INCLUDE, toGroupView } from '../../groups-halls/groups-catalog.se
 import {
   RuleViolation,
   groupTariffAvailability,
+  isMonthEnd,
+  monthEnd,
   requiresGroup,
   selectPriceVersion,
   tariffAvailableInBranch,
   transferSplit,
+  validateSelectedSlots,
   versionsForCoachCategory,
 } from '../domain/enrollment-rules.js';
-import { TARIFF_INCLUDE, toPriceCandidates, toTariffListItem } from '../tariffs/tariffs.service.js';
+import {
+  TARIFF_INCLUDE,
+  toPriceCandidates,
+  toSurchargeOptionView,
+  toTariffListItem,
+} from '../tariffs/tariffs.service.js';
 import {
   ConditionBuilder,
   conditionData,
@@ -152,14 +161,30 @@ export class EnrollmentsService {
           let reason: string | null = priceReason(t);
           if (reason) {
             // цена недоступна — причина уже определена
-          } else if (selectedGroup) reason = groupTariffAvailability(t, selectedGroup);
-          else if (requiresGroup(t.category)) reason = 'Выберите группу';
+          } else if (selectedGroup) {
+            reason = groupTariffAvailability(t, selectedGroup);
+            // Замечания 1.3: порядок «филиал → тренер → группа → дни → тариф» — при выбранных днях
+            // подходят только тарифы с таким числом занятий в неделю и длительностью ≤ занятия.
+            if (!reason && query.slotIds !== undefined && requiresGroup(t.category)) {
+              try {
+                validateSelectedSlots(t, selectedGroup.slots, query.slotIds);
+              } catch (error) {
+                reason = error instanceof RuleViolation ? error.message : 'Дни недопустимы';
+              }
+            }
+          } else if (requiresGroup(t.category)) reason = 'Выберите группу';
           return {
             ...toTariffListItem(t, today),
             compatible: reason === null,
             incompatibilityReason: reason,
           };
         }),
+      surchargeOptions: (
+        await this.prisma.voucherSurchargeOption.findMany({
+          where: { status: 'ACTIVE' },
+          orderBy: { amount: 'asc' },
+        })
+      ).map(toSurchargeOptionView),
     };
   }
 
@@ -190,6 +215,12 @@ export class EnrollmentsService {
       priceDate: todayIso(),
       durationMonths: dto.durationMonths,
       discount: dto.discount,
+      childTimes: dto.childTimes,
+      payment: dto.paymentType
+        ? { type: dto.paymentType, surchargeOptionId: dto.surchargeOptionId ?? null }
+        : dto.surchargeOptionId
+          ? { type: 'REGULAR', surchargeOptionId: dto.surchargeOptionId }
+          : undefined,
       canGrantSpecial: ctx.canAccess(PERMISSIONS.SERVICES_DISCOUNT_SPECIAL, branchScope),
     };
   }
@@ -203,7 +234,27 @@ export class EnrollmentsService {
         branchId: dto.branchId,
       }),
     );
-    return toQuote(built);
+    const quote = toQuote(built);
+    const trialNote = await this.trialStartWarning(this.prisma, child.id, dto.startDate);
+    if (trialNote) quote.notes.push(trialNote);
+    return quote;
+  }
+
+  /**
+   * Замечания 1.5: «Абонемент начинается со следующего занятия после пробного». Предупреждение,
+   * если дата начала не позже даты занятия по записи на пробное (не отменённой).
+   */
+  private async trialStartWarning(db: Db, childId: string, startDate: string) {
+    const booking = await db.trialBooking.findFirst({
+      where: { childId, status: { not: 'CANCELLED' } },
+      orderBy: { lesson: { date: 'desc' } },
+      select: { lesson: { select: { date: true } } },
+    });
+    if (!booking) return null;
+    const lessonDate = dateOnly(booking.lesson.date);
+    return startDate <= lessonDate
+      ? `Абонемент начинается со следующего занятия после пробного (пробное ${lessonDate.split('-').reverse().join('.')}): дата начала должна быть позже.`
+      : null;
   }
 
   async create(
@@ -222,11 +273,12 @@ export class EnrollmentsService {
       // Сериализация по ребёнку: классификация продажи и статус считаются без гонок.
       await this.support.lockChild(tx, child.id);
       const built = await this.builder.build(tx, input);
-      const voucher = VOUCHER_CATEGORIES.includes(built.tariff.category);
+      const voucher =
+        built.paymentType !== 'REGULAR' || VOUCHER_CATEGORIES.includes(built.tariff.category);
       if (voucher && !dto.voucherApplicationNumber)
-        throw AppException.badRequest('Для ваучерного тарифа укажите номер заявки');
+        throw AppException.badRequest('Для ваучера укажите номер заявки');
       if (!voucher && dto.voucherApplicationNumber)
-        throw AppException.badRequest('Номер заявки указывается только для ваучерных тарифов');
+        throw AppException.badRequest('Номер заявки указывается только для ваучерной оплаты');
       if (built.group) {
         const duplicate = await tx.childService.count({
           where: { childId: child.id, groupId: built.group.id, status: 'ACTIVE' },
@@ -249,6 +301,7 @@ export class EnrollmentsService {
           plannedEndDate: parseDateOnly(built.plannedEndDate),
           saleType: built.sale.saleType,
           voucherApplicationNumber: dto.voucherApplicationNumber ?? null,
+          paymentType: built.paymentType,
           comment: dto.comment ?? null,
           createdById: user.id,
           conditions: {
@@ -322,6 +375,9 @@ export class EnrollmentsService {
                 : null,
             finalPrice: built.price.finalPrice.toFixed(2),
             discountType: built.discount.type,
+            paymentType: built.paymentType,
+            surchargeOptionId: built.surchargeOption?.id ?? null,
+            plannedEndDate: built.plannedEndDate,
           },
           client,
         },
@@ -378,6 +434,7 @@ export class EnrollmentsService {
     proposed: {
       tariffId: string;
       slotIds: string[];
+      childTimes?: BuildInput['childTimes'];
       durationMonths: number;
       discount: BuildInput['discount'];
     },
@@ -393,6 +450,13 @@ export class EnrollmentsService {
       coachId: current.coachId,
       tariffId: proposed.tariffId,
       slotIds: proposed.slotIds,
+      childTimes: proposed.childTimes,
+      // Тип оплаты и доплата переносятся из действующих условий (Замечания 1.6).
+      payment: {
+        type: current.paymentType,
+        surchargeOptionId: current.surchargeOptionId,
+        carried: true,
+      },
       validFrom: effectiveFrom,
       priceDate: effectiveFrom,
       durationMonths: proposed.durationMonths,
@@ -543,6 +607,24 @@ export class EnrollmentsService {
       organizationId: row.organizationId,
       child: { id: row.child.id, fullName: fullName(row.child), status: row.child.status },
       voucherApplicationNumber: row.voucherApplicationNumber,
+      voucherInfo:
+        row.paymentType === 'REGULAR'
+          ? null
+          : (() => {
+              const cur = conditions.find((c) => c.validTo === null) ?? conditions[0];
+              return {
+                paymentType: row.paymentType,
+                applicationNumber: row.voucherApplicationNumber,
+                createdAt: row.createdAt.toISOString(),
+                surchargeAmount:
+                  (row.paymentType === 'VOUCHER_WITH_SURCHARGE' && cur?.surchargeOption
+                    ? cur.parentAmount
+                    : cur?.surchargeAmount
+                  )?.toFixed(2) ?? '0.00',
+                surchargeOptionName: cur?.surchargeOption?.name ?? null,
+                fundingAmount: cur?.voucherFundingAmount.toFixed(2) ?? '0.00',
+              };
+            })(),
       comment: row.comment,
       endComment: row.endComment,
       createdBy: row.createdBy,
@@ -639,6 +721,51 @@ export class EnrollmentsService {
       },
       financeDecisionRequired: split.financeDecisionRequired,
     };
+  }
+
+  /**
+   * Отчёт Q-CF-01 (Замечания 1.1): действующие услуги, плановая дата окончания которых не конец
+   * месяца (созданы по прежнему правилу «+N мес. − 1 день»). Только чтение, данные не меняются.
+   */
+  async calendarMismatch(ctx: AccessContext): Promise<CalendarMismatchItem[]> {
+    const scope = ctx.scopeFilter(PERMISSIONS.SERVICES_READ);
+    if (scope.kind === 'none') throw AppException.forbidden();
+    const rows = await this.prisma.childService.findMany({
+      where: {
+        status: 'ACTIVE',
+        plannedEndDate: { not: null },
+        ...(scope.kind === 'scoped'
+          ? {
+              OR: [
+                { organizationId: { in: scope.organizationIds } },
+                { branchId: { in: scope.branchIds } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: { plannedEndDate: 'asc' },
+      select: {
+        id: true,
+        childId: true,
+        startDate: true,
+        plannedEndDate: true,
+        branch: { select: { id: true, name: true } },
+        tariff: { select: { name: true } },
+        child: { select: { lastName: true, firstName: true, middleName: true } },
+      },
+    });
+    return rows
+      .filter((r) => !isMonthEnd(dateOnly(r.plannedEndDate as Date)))
+      .map((r) => ({
+        serviceId: r.id,
+        childId: r.childId,
+        childName: fullName(r.child),
+        branch: r.branch,
+        tariffName: r.tariff.name,
+        startDate: dateOnly(r.startDate),
+        plannedEndDate: dateOnly(r.plannedEndDate as Date),
+        monthEnd: monthEnd(dateOnly(r.plannedEndDate as Date)),
+      }));
   }
 
   /** Журнал аудита по услуге (история изменений, ТЗ 2.1.12). */

@@ -227,19 +227,33 @@ describe('«Зачисление и услуги» по ТЗ ред. 1.1 (integr
       priceByCoachCategory: true,
       price: price('3000', { coachCategoryId: catFirst.id }),
     });
-    await ok(
-      as('admin')
-        .post(`/api/v1/tariffs/${tInd.id}/price-versions`)
-        .send(price('5000', { coachCategoryId: catHigh.id, effectiveFrom: today })),
-      201,
-    );
-    const tVoucher = await post<{ id: string }>('/api/v1/tariffs', {
-      ...base,
-      level: 'BEGINNER',
-      category: 'VOUCHER_WITH_SURCHARGE',
-      name: 'Ваучер с доплатой',
-      lessonsPerWeek: 2,
-      price: price('5000', { surchargeAmount: '800' }),
+    await t.prisma.tariffPriceVersion.create({
+      data: {
+        tariffId: tInd.id,
+        amount: '5000',
+        effectiveFrom: new Date(today),
+        scope: 'NETWORK',
+        coachCategoryId: catHigh.id,
+      },
+    });
+    const tVoucher = await t.prisma.tariff.create({
+      data: {
+        name: 'Ваучер с доплатой',
+        category: 'VOUCHER_WITH_SURCHARGE',
+        directionId: (base as { directionId: string }).directionId,
+        level: 'BEGINNER',
+        lessonDurationMinutes:
+          (base as { lessonDurationMinutes?: number }).lessonDurationMinutes ?? 60,
+        lessonsPerWeek: 2,
+        priceVersions: {
+          create: {
+            amount: '5000',
+            surchargeAmount: '800',
+            effectiveFrom: new Date('2026-01-01'),
+            scope: 'NETWORK',
+          },
+        },
+      },
     });
     f = {
       orgA: orgA.id,

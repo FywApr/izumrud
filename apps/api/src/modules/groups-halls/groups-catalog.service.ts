@@ -858,7 +858,7 @@ export class GroupsCatalogService {
     });
     if (used > 0)
       throw AppException.conflict(
-        `Этот день выбран в ${used} действующих услугах: сначала измените их условия`,
+        `Этот день выбран в ${used} действующих услугах: сначала измените их условия (список детей — GET /groups/${groupId}/slots/${slotId}/impact)`,
       );
     const branch = await this.prisma.branch.findUniqueOrThrow({
       where: { id: group.branchId },

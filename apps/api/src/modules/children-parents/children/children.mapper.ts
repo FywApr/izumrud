@@ -49,6 +49,7 @@ export function toChildListItem(
     primaryParent: primary ? toParentLink(primary, contactsVisible) : null,
     parentsCount: row.parents.length,
     medical: computeMedicalStatus(row.documents, row.suspensions, today),
+    workStatus: null,
     integrations: {
       groups: integrations.groups,
       coaches: integrations.coaches,

@@ -22,6 +22,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { FieldSelect } from '@/components/schedule/FieldSelect';
 import { LessonSheet } from '@/components/schedule/LessonSheet';
+import { SlotImpactDialog } from '@/components/schedule/SlotImpactDialog';
 import { TrialBookDialog } from '@/components/schedule/TrialBookDialog';
 import { ConflictList, LessonStatusBadge, SlotsSummary } from '@/components/schedule/schedule-ui';
 import { addDaysIso, clockOf, ruDate, shortDate } from '@/components/schedule/schedule-dates';
@@ -393,11 +394,6 @@ function ScheduleTab({
     queryFn: () =>
       scheduleApi.lessons({ from: addDaysIso(today, -7), to: addDaysIso(today, 27), groupId }),
   });
-  const impact = useQuery({
-    queryKey: ['groups', 'impact', groupId, impactSlot],
-    queryFn: () => groupsRegistryApi.slotImpact(groupId, impactSlot!),
-    enabled: impactSlot !== null,
-  });
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: ['groups'] });
     void qc.invalidateQueries({ queryKey: ['schedule'] });
@@ -508,48 +504,13 @@ function ScheduleTab({
         </ul>
       </section>
       <LessonSheet lessonId={openId} onClose={() => setOpenId(null)} />
-      <Dialog open={impactSlot !== null} onOpenChange={(o) => !o && setImpactSlot(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{g.impactTitle}</DialogTitle>
-            <DialogDescription>{g.templateHint}</DialogDescription>
-          </DialogHeader>
-          {impact.data ? (
-            impact.data.blocked ? (
-              <div className="space-y-1 text-sm" data-testid="slot-impact">
-                <p className="text-rose-700">{g.impactBlocked}</p>
-                <ul className="list-disc pl-5">
-                  {impact.data.services.map((s) => (
-                    <li key={s.serviceId}>
-                      <Link
-                        to={`/services/${s.serviceId}`}
-                        className="text-primary hover:underline"
-                      >
-                        {s.child.fullName}
-                      </Link>{' '}
-                      · {s.tariffName}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : (
-              <p className="text-sm">{g.impactFree(impact.data.futureLessons)}</p>
-            )
-          ) : null}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setImpactSlot(null)}>
-              {m.cancel}
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={!impact.data || impact.data.blocked || remove.isPending}
-              onClick={() => impactSlot && remove.mutate(impactSlot)}
-            >
-              {g.removeSlot}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <SlotImpactDialog
+        groupId={groupId}
+        slotId={impactSlot}
+        onClose={() => setImpactSlot(null)}
+        onConfirm={(slotId) => remove.mutate(slotId)}
+        confirming={remove.isPending}
+      />
     </div>
   );
 }

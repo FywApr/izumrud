@@ -46,6 +46,8 @@ export interface ChildListQuery {
   trial?: 'UPCOMING' | 'ANY';
   /** ТЗ 2.1.1: фильтр «Задолженность» (модуль «Финансы»). */
   debt?: 'WITH_DEBT';
+  /** Фильтр по текущему рабочему статусу (id из справочника). */
+  workStatusId?: string;
   sortBy?: 'name' | 'birthDate' | 'createdAt' | 'code' | 'status';
   sortOrder?: 'asc' | 'desc';
 }

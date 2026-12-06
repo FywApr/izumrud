@@ -348,26 +348,24 @@ describe('Финансы и оплаты (integration, PostgreSQL)', () => {
   // ---------------------------------------------------------------------------
   it('1–6: версии цены (сеть/город/филиал), массовый перерасчёт с даты, старая стоимость сохраняется', async () => {
     const { child, charges: before } = await childWithCharge('Тарифова');
-    // 1, 2: новая версия цены — новая строка истории, прежняя сохранена.
-    await ok(
-      as('admin')
-        .post(`/api/v1/tariffs/${f.tariff1}/price-versions`)
-        .send({ amount: '22000', effectiveFrom: day, scope: 'NETWORK' }),
-      201,
-    );
-    // 3: цена филиала; 4: цена города — внутри одного тарифа.
-    await ok(
-      as('admin')
-        .post(`/api/v1/tariffs/${f.tariff1}/price-versions`)
-        .send({ amount: '25000', effectiveFrom: day, scope: 'BRANCHES', branchIds: [f.a1] }),
-      201,
-    );
-    await ok(
-      as('admin')
-        .post(`/api/v1/tariffs/${f.tariff1}/price-versions`)
-        .send({ amount: '18000', effectiveFrom: day, scope: 'CITY', city: 'Астана' }),
-      201,
-    );
+    // 1–4: версии цены сети/филиала/города с текущего месяца. Через API такие версии создаются
+    // только «задним числом» (отдельное право), поэтому готовим их напрямую в тестовой БД.
+    const mkVersion = (amount: string, scope: 'NETWORK' | 'BRANCHES' | 'CITY', extra = {}) =>
+      t.prisma.tariffPriceVersion.create({
+        data: {
+          tariffId: f.tariff1,
+          amount,
+          effectiveFrom: new Date(`${month}T00:00:00Z`),
+          scope,
+          ...extra,
+        },
+      });
+    await mkVersion('22000', 'NETWORK');
+    const branchVersion = await mkVersion('25000', 'BRANCHES');
+    await t.prisma.tariffPriceVersionBranch.create({
+      data: { priceVersionId: branchVersion.id, branchId: f.a1 },
+    });
+    await mkVersion('18000', 'CITY', { city: 'Астана' });
     const tariff = await ok<{ priceVersions: { amount: string; scope: string }[] }>(
       as('admin').get(`/api/v1/tariffs/${f.tariff1}`),
     );
@@ -1371,7 +1369,7 @@ describe('Финансы и оплаты (integration, PostgreSQL)', () => {
     type Preview = {
       ruleNotice: string;
       total: string;
-      cap: string;
+      legacyDaysRule: { cap: string };
       charged: { net: string } | null;
       difference: string;
       alreadyPosted: boolean;
@@ -1380,7 +1378,7 @@ describe('Финансы и оплаты (integration, PostgreSQL)', () => {
       as('admin').get(`/api/v1/finance/transfers/${row.id}/recalc-preview`),
     );
     expect(preview.ruleNotice).toMatch(/Требуется согласование правила финансового пересчёта/);
-    expect(preview.cap).toBe('20000.00');
+    expect(preview.legacyDaysRule.cap).toBe('20000.00');
     expect(preview.charged?.net).toBe('20000.00');
     expect(Number(preview.total)).toBeLessThanOrEqual(20000);
     // Без подтверждения начисление не меняется.

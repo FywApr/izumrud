@@ -261,6 +261,16 @@ export class ChildListQueryDto {
   @IsIn(['WITH_DEBT'])
   debt?: 'WITH_DEBT';
 
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'Фильтр по текущему рабочему статусу (последняя запись истории), id из GET /work-statuses',
+  })
+  @emptyToUndefined
+  @IsOptional()
+  @IsUUID()
+  workStatusId?: string;
+
   @ApiPropertyOptional({ enum: CHILD_SORT_FIELDS, default: 'name' })
   @IsOptional()
   @IsIn(CHILD_SORT_FIELDS)

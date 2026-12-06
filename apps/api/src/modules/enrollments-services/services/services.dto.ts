@@ -1,6 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { DISCOUNT_TYPES, MAX_DURATION_MONTHS, type DiscountType } from '@izumrud/shared';
-import { Type } from 'class-transformer';
+import {
+  DISCOUNT_TYPES,
+  MAX_DURATION_MONTHS,
+  SERVICE_PAYMENT_TYPES,
+  type DiscountType,
+  type ServicePaymentType,
+} from '@izumrud/shared';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
@@ -29,6 +35,19 @@ export class DiscountDto {
   @ApiPropertyOptional() @OptionalText(500) reason?: string;
 }
 
+export class ChildTimeDto {
+  @ApiProperty() @IsUUID() slotId: string;
+  @ApiProperty({
+    example: 1050,
+    description: 'Начало занятия ребёнка, минуты от полуночи; шаг 15 мин от начала занятия группы',
+  })
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(1439)
+  childStartMinute: number;
+}
+
 class ConditionCoreDto {
   @ApiProperty() @IsUUID() tariffId: string;
   @ApiProperty({ type: [String], description: 'Слоты расписания группы (дни занятий)' })
@@ -36,6 +55,18 @@ class ConditionCoreDto {
   @ArrayMaxSize(7)
   @IsUUID('all', { each: true })
   slotIds: string[];
+  @ApiPropertyOptional({
+    type: [ChildTimeDto],
+    description:
+      'Время ребёнка по дням (Замечания 1.4); день без записи — с начала занятия группы. ' +
+      'Общее время для всех дней и правка отдельного дня собираются клиентом в этот список.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(7)
+  @ValidateNested({ each: true })
+  @Type(() => ChildTimeDto)
+  childTimes?: ChildTimeDto[];
   @ApiProperty({ minimum: 1, maximum: MAX_DURATION_MONTHS })
   @Type(() => Number)
   @IsInt()
@@ -49,6 +80,20 @@ class ConditionCoreDto {
 }
 
 export class QuoteDto extends ConditionCoreDto {
+  @ApiPropertyOptional({
+    enum: SERVICE_PAYMENT_TYPES,
+    default: 'REGULAR',
+    description: 'Тип оплаты; ваучер — только для групповых тарифов (Замечания 1.6)',
+  })
+  @IsOptional()
+  @IsIn(SERVICE_PAYMENT_TYPES)
+  paymentType?: ServicePaymentType;
+  @ApiPropertyOptional({
+    description: 'Сумма доплаты из справочника — обязательна для «Ваучер с доплатой»',
+  })
+  @IsOptional()
+  @IsUUID()
+  surchargeOptionId?: string;
   @ApiProperty() @IsUUID() childId: string;
   @ApiProperty() @IsUUID() branchId: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() groupId?: string;
@@ -57,7 +102,7 @@ export class QuoteDto extends ConditionCoreDto {
 }
 
 export class CreateEnrollmentDto extends QuoteDto {
-  @ApiPropertyOptional({ description: 'Номер заявки (ваучерные тарифы)' })
+  @ApiPropertyOptional({ description: 'Номер заявки — обязателен для ваучерных типов оплаты' })
   @OptionalText(64)
   voucherApplicationNumber?: string;
   @ApiPropertyOptional() @OptionalText(2000) comment?: string;
@@ -67,6 +112,19 @@ export class OptionsQueryDto {
   @ApiProperty() @IsUUID() branchId: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() coachId?: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() groupId?: string;
+  @ApiPropertyOptional({
+    type: [String],
+    description:
+      'Выбранные дни (через запятую): тарифы, не подходящие по числу дней и длительности, получат compatible=false',
+  })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? (value === '' ? [] : value.split(',')) : value,
+  )
+  @IsArray()
+  @ArrayMaxSize(7)
+  @IsUUID('all', { each: true })
+  slotIds?: string[];
 }
 
 export class ChangeConditionsDto extends ConditionCoreDto {
@@ -118,6 +176,13 @@ export class TransferDto {
   @ArrayMaxSize(7)
   @IsUUID('all', { each: true })
   slotIds: string[];
+  @ApiPropertyOptional({ type: [ChildTimeDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(7)
+  @ValidateNested({ each: true })
+  @Type(() => ChildTimeDto)
+  childTimes?: ChildTimeDto[];
   @ApiProperty({ example: '2026-12-15' }) @DateOnly() transferDate: string;
   @ApiProperty()
   @trim

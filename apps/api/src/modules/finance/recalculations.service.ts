@@ -7,6 +7,7 @@ import {
   type RecalcStatus,
   type RecalcView,
   type RecalcWarnings,
+  type TransferRecalcPart,
   type TransferRecalcPreview,
 } from '@izumrud/shared';
 import { AppException } from '../../common/errors/app.exception.js';
@@ -19,6 +20,7 @@ import { SystemTasksService } from '../tasks/system-tasks.service.js';
 import { ChargesService } from './charges.service.js';
 import {
   addDays,
+  computeSegmentedMonth,
   countLessons,
   daysInclusive,
   monthEnd,
@@ -26,6 +28,7 @@ import {
   recalcEstimate,
   sickDays,
   transferMonthTotal,
+  type MonthSegmentInput,
   vacationUsage,
   vacationWarning,
 } from './domain/billing.js';
@@ -65,7 +68,7 @@ const RULE_NOTICE: Record<RecalcKind, string | null> = {
     'Финансовое правило отпуска не утверждено (Q-FIN-04): сумму указывает согласующий; при превышении лимита — «по правилам школы»',
   INDIVIDUAL: null,
   TRANSFER:
-    'Требуется согласование правила финансового пересчёта (Q-FIN-02): расчёт по редакции ТЗ 2.1.13 в Google Docs, проводится только подтверждением сотрудника',
+    'Требуется согласование правила финансового пересчёта (Q-FIN-02): расчёт по занятиям месяца (Замечания заказчика 30.11.2026, п. 1.1; Q-CF-03), проводится только подтверждением сотрудника',
 };
 
 /**
@@ -98,6 +101,8 @@ export class RecalculationsService {
       basisType?: 'APPLICATION' | 'MEMO' | null;
       requestedAmount?: string | null;
       chargeId?: string | null;
+      /** Запрос учёта, из которого проводится операция (Замечания 1.9): привязывается вместо новой задачи. */
+      taskId?: string | null;
       requestKey: string;
     },
     client: ClientInfo,
@@ -245,18 +250,24 @@ export class RecalculationsService {
           createdById: user.id,
         },
       });
-      await this.attachTask(
-        tx,
-        row.id,
-        dto.kind,
-        child.id,
-        service,
-        from,
-        to,
-        requestedAmount,
-        basis,
-        user.id,
-      );
+      if (dto.taskId) {
+        const task = await this.charges.linkableTask(tx, dto.taskId, child.id, 'RECALC', [
+          REQUEST_TYPE[dto.kind],
+        ]);
+        await tx.recalculationRequest.update({ where: { id: row.id }, data: { taskId: task.id } });
+      } else
+        await this.attachTask(
+          tx,
+          row.id,
+          dto.kind,
+          child.id,
+          service,
+          from,
+          to,
+          requestedAmount,
+          basis,
+          user.id,
+        );
       await this.audit.record(
         {
           actorUserId: user.id,
@@ -474,7 +485,12 @@ export class RecalculationsService {
         taskId: r.taskId,
         client,
         auditAction: 'finance.recalc_posted',
-        auditData: { recalculationId: id },
+        auditData: {
+          recalculationId: id,
+          ...(r.kind === 'TRANSFER' && (r.estimate as { segments?: unknown } | null)?.segments
+            ? { segments: (r.estimate as { segments: unknown }).segments }
+            : {}),
+        },
       });
       await tx.recalculationRequest.update({
         where: { id },
@@ -767,12 +783,21 @@ export class RecalculationsService {
   }
 
   private loadTransfer(id: string) {
+    const cond = {
+      id: true,
+      validFrom: true,
+      validTo: true,
+      parentAmount: true,
+      tariffId: true,
+      coachId: true,
+      slots: { select: { dayOfWeek: true } },
+    } as const;
     return this.prisma.serviceTransfer
       .findUnique({
         where: { id },
         include: {
-          fromCondition: { select: { validFrom: true, parentAmount: true } },
-          toCondition: { select: { validFrom: true, validTo: true, parentAmount: true } },
+          fromCondition: { select: cond },
+          toCondition: { select: cond },
           service: { select: { id: true, childId: true, organizationId: true, branchId: true } },
         },
       })
@@ -782,6 +807,11 @@ export class RecalculationsService {
       });
   }
 
+  /**
+   * Перевод по занятиям месяца (Замечания 30.11, 1.1; Q-CF-03/04): часть = цена части ÷ все
+   * занятия месяца по расписанию части × занятия части; неизменный тариф — ровно цена. Прежнее
+   * правило (календарные дни, предел) сохраняется только как справка `legacyDaysRule`.
+   */
   private async computeTransfer(
     t: Awaited<ReturnType<RecalculationsService['loadTransfer']>>,
   ): Promise<TransferRecalcPreview> {
@@ -790,12 +820,41 @@ export class RecalculationsService {
     const end = monthEnd(month);
     const beforeFrom =
       dateOnly(t.fromCondition.validFrom) > month ? dateOnly(t.fromCondition.validFrom) : month;
-    const before =
-      date > month && beforeFrom < date
-        ? { from: beforeFrom, to: addDays(date, -1), monthlyPrice: t.fromCondition.parentAmount }
-        : null;
-    const after = { from: date, to: end, monthlyPrice: t.toCondition.parentAmount };
-    const r = transferMonthTotal(month, before, after);
+    const hasBefore = date > month && beforeFrom < date;
+    const days = (a: string, b: string) => daysInclusive(a, b);
+    const toValidTo = t.toCondition.validTo ? dateOnly(t.toCondition.validTo) : null;
+    const afterTo = toValidTo && toValidTo < end ? toValidTo : end;
+    const segInputs: MonthSegmentInput[] = [];
+    const input = (c: typeof t.fromCondition, from: string, to: string): MonthSegmentInput => ({
+      conditionId: c.id,
+      coachId: c.coachId,
+      tariffId: c.tariffId,
+      from,
+      to,
+      weekdays: [...new Set(c.slots.map((x) => x.dayOfWeek))],
+      monthlyPrice: c.parentAmount,
+    });
+    if (hasBefore) segInputs.push(input(t.fromCondition, beforeFrom, addDays(date, -1)));
+    segInputs.push(input(t.toCondition, date, afterTo));
+    const r = computeSegmentedMonth(month, segInputs);
+    const part = (i: number): TransferRecalcPart => {
+      const seg = r.segments[i]!;
+      return { ...seg, days: days(seg.from, seg.to) };
+    };
+    const before = hasBefore ? part(0) : null;
+    const after = part(hasBefore ? 1 : 0);
+    // Справка: прежнее правило Google Docs (не применяется).
+    const legacy = transferMonthTotal(
+      month,
+      hasBefore
+        ? {
+            from: beforeFrom,
+            to: addDays(date, -1),
+            monthlyPrice: t.fromCondition.parentAmount,
+          }
+        : null,
+      { from: date, to: end, monthlyPrice: t.toCondition.parentAmount },
+    );
     const charge = await this.prisma.charge.findUnique({
       where: { sourceKey: `svc:${t.serviceId}:${ym(month)}` },
       select: { id: true, number: true },
@@ -809,33 +868,26 @@ export class RecalculationsService {
     return {
       transferId: t.id,
       month: ym(month),
-      daysInMonth: r.daysInMonth,
-      before:
-        before && r.before
-          ? {
-              ...before,
-              days: r.before.days,
-              monthlyPrice: money(before.monthlyPrice),
-              amount: money(r.before.amount),
-            }
-          : null,
-      after: {
-        ...after,
-        days: r.after.days,
-        monthlyPrice: money(after.monthlyPrice),
-        amount: money(r.after.amount),
-      },
-      cap: money(r.cap),
+      daysInMonth: daysInclusive(month, end),
+      before,
+      after,
+      segments: r.segments,
+      sameTariff: r.sameTariff,
       total: money(r.total),
-      capped: r.capped,
       charged:
         state && charge
           ? { chargeId: charge.id, number: charge.number, net: money(state.net) }
           : null,
       difference: money(difference),
-      ruleSource: 'ТЗ 2.1.13, актуальная редакция Google Docs (04.12.2026)',
+      ruleSource: 'Замечания заказчика 30.11.2026, п. 1.1 (Q-CF-03, Q-CF-04)',
       ruleNotice: RULE_NOTICE.TRANSFER as string,
       alreadyPosted: Boolean(posted),
+      legacyDaysRule: {
+        total: money(legacy.total),
+        cap: money(legacy.cap),
+        capped: legacy.capped,
+        source: 'ТЗ 2.1.13, Google Docs (справка, не применяется)',
+      },
     };
   }
 }

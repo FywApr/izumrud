@@ -13,12 +13,14 @@ import type {
   DebtorListResponse,
   DebtorQuery,
   DebtorSummary,
+  EnrollmentPayable,
   FinanceReport,
   FinanceReportKind,
   FinanceReportQuery,
   FinanceSettingsView,
   FinanceSummary,
   InvoiceView,
+  MassRecalcInput,
   MassRecalcPreview,
   MassRecalcView,
   ObligationRow,
@@ -36,6 +38,9 @@ import type {
   RefundStatus,
   RefundView,
   TransferRecalcPreview,
+  TrialOffsetCandidate,
+  TrialOffsetInput,
+  TrialOffsetResult,
 } from '@izumrud/shared';
 import { http } from './http';
 
@@ -59,8 +64,29 @@ export const financeApi = {
       await http.get<FinanceSettingsView>('/finance/settings', { params: { organizationId } })
     ).data;
   },
-  async setSettings(body: { organizationId: string; accrualStartMonth: string | null }) {
+  /** Поле, которого нет в теле, не меняется (сервер). */
+  async setSettings(body: {
+    organizationId: string;
+    accrualStartMonth?: string | null;
+    autoOffsetOnAccrual?: boolean;
+  }) {
     return (await http.put<FinanceSettingsView>('/finance/settings', body)).data;
+  },
+  /** «К оплате» при оформлении абонемента (Замечания 30.11, 1.1). */
+  async payable(serviceId: string) {
+    return (await http.get<EnrollmentPayable>(`/finance/services/${serviceId}/payable`)).data;
+  },
+  /** Оплаченное пробное, доступное к зачёту в абонемент (Замечания 30.11, 1.5). */
+  async trialCandidate(childId: string) {
+    return (
+      await http.get<{ candidate: TrialOffsetCandidate | null }>(
+        '/finance/trial-offsets/candidate',
+        { params: { childId } },
+      )
+    ).data.candidate;
+  },
+  async trialOffset(body: TrialOffsetInput) {
+    return (await http.post<TrialOffsetResult>('/finance/trial-offsets', body)).data;
   },
   async runAccrual() {
     return (await http.post<unknown>('/finance/accrual/run')).data;
@@ -85,6 +111,8 @@ export const financeApi = {
       amount: string;
       direction?: 'DECREASE' | 'INCREASE';
       reason: string;
+      /** Запрос в отдел учёта, который закрывается при проведении (Замечания 1.9). */
+      taskId?: string;
       requestKey: string;
     },
   ) {
@@ -156,6 +184,8 @@ export const financeApi = {
       comment?: string;
       sellerId?: string;
       chargeIds?: string[];
+      /** Запрос «Проверить оплату»: закрывается сразу при проведении. */
+      taskId?: string;
       requestKey: string;
     },
     receipt: File | null,
@@ -264,6 +294,7 @@ export const financeApi = {
       reason: string;
       sourcePaymentId?: string;
       sourceChargeId?: string;
+      taskId?: string;
       requestKey: string;
     },
     application: File | null,
@@ -294,6 +325,8 @@ export const financeApi = {
     childDocumentId?: string;
     basisType?: 'APPLICATION' | 'MEMO';
     requestedAmount?: string;
+    /** Запрос в отдел учёта, который связывается и закрывается решением (Замечания 1.9). */
+    taskId?: string;
     requestKey: string;
   }) {
     return (await http.post<RecalcView>('/finance/recalculations', body)).data;
@@ -380,19 +413,16 @@ export const financeApi = {
   async massHistory(tariffId: string) {
     return (await http.get<MassRecalcView[]>(`/tariffs/${tariffId}/mass-recalc`)).data;
   },
-  async massPreview(tariffId: string, body: { priceVersionId: string; effectiveFrom: string }) {
+  async massPreview(
+    tariffId: string,
+    body: Pick<MassRecalcInput, 'priceVersionId' | 'effectiveFrom' | 'retroactive' | 'price'>,
+  ) {
     return (await http.post<MassRecalcPreview>(`/tariffs/${tariffId}/mass-recalc/preview`, body))
       .data;
   },
   async massApply(
     tariffId: string,
-    body: {
-      priceVersionId: string;
-      effectiveFrom: string;
-      reason: string;
-      expectedServices: number;
-      requestKey: string;
-    },
+    body: MassRecalcInput & { expectedServices: number; expectedTotal?: string },
   ) {
     return (await http.post<MassRecalcView>(`/tariffs/${tariffId}/mass-recalc`, body)).data;
   },

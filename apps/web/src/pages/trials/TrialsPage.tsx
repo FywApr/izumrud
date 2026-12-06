@@ -30,6 +30,7 @@ import { accessBranchesApi } from '@/shared/api/children-api';
 import { toApiError } from '@/shared/api/errors';
 import { trialsApi } from '@/shared/api/schedule-api';
 import { useMessages } from '@/shared/i18n';
+import { formatMoney } from '@/shared/lib/format';
 import { todayInAlmaty } from '@/shared/lib/files';
 import {
   Activity,
@@ -154,6 +155,20 @@ function BookingsPanel({ initialBooking }: { initialBooking: string | null }) {
         id: 'responsible',
         header: t.responsible,
         cell: ({ row }) => row.original.responsible?.fullName ?? '—',
+      },
+      {
+        id: 'price',
+        header: t.price,
+        cell: ({ row }) => (
+          <span className="min-w-24 tabular-nums" data-testid="trial-booking-price">
+            {row.original.price ? formatMoney(row.original.price) : t.priceNone}
+            {row.original.tariff ? (
+              <span className="block text-[11px] text-muted-foreground">
+                {row.original.tariff.name}
+              </span>
+            ) : null}
+          </span>
+        ),
       },
       {
         id: 'status',

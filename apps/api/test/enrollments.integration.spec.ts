@@ -221,12 +221,25 @@ describe('Модуль «Зачисление и услуги» (integration)', 
       lessonDurationMinutes: 60,
       price: price('2500'),
     });
-    const tv = await tariff({
-      ...groupTariff,
-      category: 'VOUCHER_WITH_SURCHARGE',
-      name: 'Ваучер с доплатой',
-      lessonsPerWeek: 2,
-      price: price('5000', { surchargeAmount: '800' }),
+    // Прежняя ваучерная категория (Замечания 1.6): новые такие тарифы через API не создаются,
+    // прежние (история) создаются напрямую.
+    const tv = await t.prisma.tariff.create({
+      data: {
+        name: 'Ваучер с доплатой',
+        category: 'VOUCHER_WITH_SURCHARGE',
+        directionId: direction.id,
+        level: 'BEGINNER',
+        lessonDurationMinutes: 60,
+        lessonsPerWeek: 2,
+        priceVersions: {
+          create: {
+            amount: '5000',
+            surchargeAmount: '800',
+            effectiveFrom: new Date('2026-01-01'),
+            scope: 'NETWORK',
+          },
+        },
+      },
     });
     f = {
       orgA: orgA.id,
@@ -321,12 +334,15 @@ describe('Модуль «Зачисление и услуги» (integration)', 
   it('фиксирует цену на дату оформления; новая версия цены не меняет оформленные услуги', async () => {
     const child = await createChild();
     const service = await enroll('admin', enrollBody(child.id));
-    await ok(
-      as('admin')
-        .post(`/api/v1/tariffs/${f.tariff2}/price-versions`)
-        .send({ amount: '25000', effectiveFrom: today, scope: 'NETWORK' }),
-      201,
-    );
+    // Версия «с сегодняшнего дня» через API невозможна (только 1-е число; Замечания 1.2) — напрямую.
+    await t.prisma.tariffPriceVersion.create({
+      data: {
+        tariffId: f.tariff2,
+        amount: '25000',
+        effectiveFrom: new Date(today),
+        scope: 'NETWORK',
+      },
+    });
 
     const after = await ok<ServiceDetail>(as('admin').get(`/api/v1/services/${service.id}`));
     expect(after.conditions[0]).toMatchObject({ basePrice: '20000.00', finalPrice: '20000.00' });
@@ -350,17 +366,15 @@ describe('Модуль «Зачисление и услуги» (integration)', 
   });
 
   it('филиальная цена приоритетнее сетевой', async () => {
-    await ok(
-      as('admin')
-        .post(`/api/v1/tariffs/${f.tariff2}/price-versions`)
-        .send({
-          amount: '18000',
-          effectiveFrom: today,
-          scope: 'BRANCHES',
-          branchIds: [f.branchA1],
-        }),
-      201,
-    );
+    await t.prisma.tariffPriceVersion.create({
+      data: {
+        tariffId: f.tariff2,
+        amount: '18000',
+        effectiveFrom: new Date(today),
+        scope: 'BRANCHES',
+        branches: { create: [{ branchId: f.branchA1 }] },
+      },
+    });
     const child = await createChild();
     const quote = await ok<{ basePrice: string }>(
       as('admin').post('/api/v1/enrollments/quote').send(enrollBody(child.id)),

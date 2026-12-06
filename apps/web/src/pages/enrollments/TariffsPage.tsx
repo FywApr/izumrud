@@ -1,11 +1,10 @@
 import {
   PERMISSIONS,
   PRICE_SCOPE_LABELS,
-  TARIFF_CATEGORIES,
-  TARIFF_CATEGORY_LABELS,
+  TARIFF_TABS,
   TRAINING_LEVEL_LABELS,
-  type TariffCategory,
   type TariffListItem,
+  type TariffTab,
 } from '@izumrud/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Database, Plus } from 'lucide-react';
@@ -18,13 +17,14 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { TariffCategoryBadge } from '@/components/enrollments/badges';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { cn } from '@/lib/utils';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { tariffsApi } from '@/shared/api/enrollments-api';
 import { useAuth } from '@/shared/auth/auth-context';
 import { useMessages } from '@/shared/i18n';
 import { formatMoney } from '@/shared/lib/format';
+import { CalendarMismatchSection } from './CalendarMismatchSection';
 import { CoachCategoriesSection } from './CoachCategoriesSection';
+import { SurchargeOptionsSection } from './SurchargeOptionsSection';
 import { TariffFormDialog } from './TariffFormDialog';
 
 function lessons(t: TariffListItem, m: ReturnType<typeof useMessages>['en']) {
@@ -40,30 +40,21 @@ export function TariffsPage() {
   const m = useMessages().en;
   const { can } = useAuth();
   const [params, setParams] = useSearchParams();
-  const category = (params.get('category') as TariffCategory | null) ?? undefined;
-  const [archived, setArchived] = useState(false);
+  const requestedTab = params.get('tab') as TariffTab | null;
   const [createOpen, setCreateOpen] = useState(false);
+  // Вкладка «Прежние ваучерные» — только если в ней есть тарифы (Замечания 30.11.2026, 1.6).
+  const legacy = useQuery({
+    queryKey: ['tariffs', 'list', 'LEGACY_VOUCHER'],
+    queryFn: () => tariffsApi.list({ tab: 'LEGACY_VOUCHER' }),
+  });
+  const hasLegacy = (legacy.data ?? []).length > 0;
+  const tabs = TARIFF_TABS.filter((t) => t !== 'LEGACY_VOUCHER' || hasLegacy);
+  const tab: TariffTab = requestedTab && tabs.includes(requestedTab) ? requestedTab : 'GROUP';
   const tariffs = useQuery({
-    queryKey: ['tariffs', 'list', category ?? 'all', archived],
-    queryFn: () => tariffsApi.list({ category, includeArchived: archived }),
+    queryKey: ['tariffs', 'list', tab],
+    queryFn: () => tariffsApi.list({ tab }),
   });
   const canManage = can(PERMISSIONS.TARIFFS_MANAGE);
-  const chip = (value: TariffCategory | undefined, label: string) => (
-    <button
-      key={value ?? 'all'}
-      type="button"
-      aria-pressed={category === value}
-      onClick={() => setParams(value ? { category: value } : {}, { replace: true })}
-      className={cn(
-        'h-10 rounded-full border px-4 text-sm font-medium whitespace-nowrap transition-colors',
-        category === value
-          ? 'border-primary bg-primary text-primary-foreground'
-          : 'border-border bg-card hover:border-primary/50',
-      )}
-    >
-      {label}
-    </button>
-  );
 
   return (
     <div className="space-y-5">
@@ -86,14 +77,25 @@ export function TariffsPage() {
           </div>
         }
       />
-      <div className="flex flex-wrap items-center gap-2">
-        {chip(undefined, m.tariffs.all)}
-        {TARIFF_CATEGORIES.map((c) => chip(c, TARIFF_CATEGORY_LABELS[c]))}
-        <label className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
-          <Checkbox checked={archived} onCheckedChange={(v) => setArchived(v === true)} />
-          {m.tariffs.showArchived}
-        </label>
-      </div>
+      <Tabs
+        value={tab}
+        onValueChange={(v) => setParams(v === 'GROUP' ? {} : { tab: v }, { replace: true })}
+      >
+        <div className="-mx-1 overflow-x-auto px-1 pb-1">
+          <TabsList aria-label={m.cf.tabsLabel} className="h-auto min-w-max flex-nowrap gap-1 p-1">
+            {tabs.map((t) => (
+              <TabsTrigger key={t} value={t} className="h-9 flex-none px-3">
+                {m.cf.tabs[t]}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
+      </Tabs>
+      {tab === 'LEGACY_VOUCHER' ? (
+        <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800" data-testid="legacy-note">
+          {m.cf.legacyNote}
+        </p>
+      ) : null}
 
       {tariffs.isLoading ? (
         <LoadingSkeleton variant="table" />
@@ -112,7 +114,7 @@ export function TariffsPage() {
                   m.tariffs.columns.lessons,
                   m.tariffs.columns.level,
                   m.tariffs.columns.duration,
-                  m.tariffs.columns.validity,
+                  m.cf.validityLegacy,
                   m.tariffs.columns.price,
                   m.tariffs.columns.territory,
                   m.tariffs.columns.status,
@@ -133,6 +135,9 @@ export function TariffsPage() {
                     >
                       {t.name}
                     </Link>
+                    {t.legacy ? (
+                      <StatusBadge label={m.cf.legacyBadge} tone="neutral" className="ml-2" />
+                    ) : null}
                     {t.direction ? (
                       <span className="block text-xs text-muted-foreground">
                         {t.direction.name}
@@ -149,8 +154,15 @@ export function TariffsPage() {
                   <td className="px-3 py-3 whitespace-nowrap">
                     {t.lessonDurationMinutes ? m.common.minutes(t.lessonDurationMinutes) : '—'}
                   </td>
-                  <td className="px-3 py-3 whitespace-nowrap">
-                    {t.validityDays ? m.common.days(t.validityDays) : '—'}
+                  <td className="px-3 py-3 whitespace-nowrap text-muted-foreground">
+                    {t.validityDays ? (
+                      <>
+                        {m.common.days(t.validityDays)}{' '}
+                        <span className="text-xs">({m.cf.legacyTariff})</span>
+                      </>
+                    ) : (
+                      '—'
+                    )}
                   </td>
                   <td className="px-3 py-3 font-semibold whitespace-nowrap tabular-nums">
                     {t.currentNetworkPrice ? (
@@ -191,7 +203,11 @@ export function TariffsPage() {
         </div>
       </section>
 
+      <SurchargeOptionsSection canManage={canManage} />
+
       <CoachCategoriesSection canManage={canManage} />
+
+      <CalendarMismatchSection />
 
       {createOpen ? <TariffFormDialog open={createOpen} onOpenChange={setCreateOpen} /> : null}
     </div>

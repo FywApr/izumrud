@@ -12,8 +12,23 @@ import { PrismaService } from '../../database/prisma.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { AccessContext } from '../access-control/access-context.js';
 import { AuditService } from '../audit/audit.service.js';
-import { dateOnly, fullName, parseDateOnly } from '../children-parents/shared/normalize.js';
+import {
+  dateOnly,
+  fullName,
+  parseDateOnly,
+  todayIso,
+} from '../children-parents/shared/normalize.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { ServiceSupport } from '../enrollments-services/services/service-support.js';
+import {
+  selectPriceVersion,
+  tariffAvailableInBranch,
+} from '../enrollments-services/domain/enrollment-rules.js';
+import {
+  TARIFF_INCLUDE,
+  toPriceCandidates,
+} from '../enrollments-services/tariffs/tariffs.service.js';
+import { TrialBillingRegistry } from './trial-billing.registry.js';
 import { SystemTasksService } from '../tasks/system-tasks.service.js';
 import { LESSON_INCLUDE, toLessonView } from './lesson-view.js';
 import { LessonsService, person } from './lessons.service.js';
@@ -23,6 +38,7 @@ import { ScheduleAccess } from './schedule-access.js';
 import { recordOutbox } from './schedule-support.js';
 import {
   DAY_MS,
+  addDays,
   HOUR_MS,
   clock,
   daysBetween,
@@ -61,6 +77,7 @@ const BOOKING_INCLUDE = {
   responsible: person,
   createdBy: person,
   feedback: { select: { id: true } },
+  tariff: { select: { id: true, name: true } },
 } satisfies Prisma.TrialBookingInclude;
 
 type BookingRow = Prisma.TrialBookingGetPayload<{ include: typeof BOOKING_INCLUDE }>;
@@ -93,6 +110,8 @@ export class TrialsService {
     private readonly roster: RosterService,
     private readonly systemTasks: SystemTasksService,
     private readonly notifications: NotificationsService,
+    private readonly support: ServiceSupport,
+    private readonly billing: TrialBillingRegistry,
   ) {}
 
   private async adminHours(organizationId: string) {
@@ -124,9 +143,52 @@ export class TrialsService {
             ? 'FILLED'
             : 'NONE'
           : feedbackIndicator(row.feedback !== null, row.lesson.endsAt, overdueHours, now),
+      tariff: row.tariff,
+      price: row.price ? row.price.toFixed(2) : null,
       createdBy: row.createdBy,
       createdAt: row.createdAt.toISOString(),
     };
+  }
+
+  /**
+   * Тариф «Пробное» и снимок цены (Замечания 1.5): тариф действует на территории филиала и имеет
+   * цену на сегодня. Явный tariffId проверяется; иначе — единственный подходящий. Нулевая цена не
+   * подставляется: нет тарифа или цены — запись отклоняется.
+   */
+  private async resolveTrialTariff(
+    branch: { id: string; city: string | null },
+    tariffId: string | null | undefined,
+  ) {
+    const rows = await this.prisma.tariff.findMany({
+      where: { status: 'ACTIVE', category: 'TRIAL', ...(tariffId ? { id: tariffId } : {}) },
+      include: TARIFF_INCLUDE,
+    });
+    const today = todayIso();
+    const applicable = rows.flatMap((t) => {
+      if (
+        !tariffAvailableInBranch(
+          {
+            territory: t.territory,
+            territoryCity: t.territoryCity,
+            branchIds: t.branches.map((b) => b.branch.id),
+          },
+          branch,
+        )
+      )
+        return [];
+      const version = selectPriceVersion(
+        toPriceCandidates(t).filter((v) => !v.coachCategoryId),
+        branch,
+        today,
+      );
+      return version ? [{ tariff: t, version }] : [];
+    });
+    if (applicable.length === 0)
+      throw AppException.badRequest(
+        'Для пробного занятия в этом филиале не задан тариф «Пробное» с ценой',
+      );
+    if (applicable.length > 1) throw AppException.badRequest('Выберите тариф пробного занятия');
+    return applicable[0]!;
   }
 
   private async loadBooking(ctx: AccessContext, id: string) {
@@ -233,7 +295,7 @@ export class TrialsService {
     }
     const branch = await this.prisma.branch.findUnique({
       where: { id: branchId },
-      select: { id: true, organizationId: true, status: true, timeZone: true },
+      select: { id: true, organizationId: true, status: true, timeZone: true, city: true },
     });
     if (
       !branch ||
@@ -248,6 +310,7 @@ export class TrialsService {
       });
       if (!responsible) throw AppException.badRequest('Ответственный сотрудник не найден');
     }
+    const trial = await this.resolveTrialTariff(branch, dto.tariffId);
     try {
       const id = await this.prisma.$transaction(async (tx) => {
         let coachId: string;
@@ -331,9 +394,34 @@ export class TrialsService {
             responsibleUserId: dto.responsibleUserId ?? user.id,
             attempt: previous + 1,
             comment: dto.comment || null,
+            tariffId: trial.tariff.id,
+            priceVersionId: trial.version.id,
+            price: trial.version.amount,
             createdById: user.id,
           },
         });
+        // Замечания 1.5: ребёнок из «Холодной базы» при записи на пробное получает статус «Пробное».
+        const fresh = await tx.child.findUniqueOrThrow({
+          where: { id: child.id },
+          select: { status: true },
+        });
+        if (fresh.status === 'COLD')
+          await this.support.setChildStatus(tx, {
+            child,
+            to: 'TRIAL',
+            reason: 'Запись на пробное занятие',
+            user,
+            client,
+            branchId: branch.id,
+          });
+        // Платная запись без финансового модуля сохранена быть не может: иначе нет начисления.
+        if (trial.version.amount.gt(0)) {
+          if (!this.billing.handler)
+            throw AppException.conflict(
+              'Финансовый модуль не подключён — запись на платное пробное невозможна',
+            );
+          await this.billing.handler.onBooked(tx, booking.id, user.id);
+        } else await this.billing.handler?.onBooked(tx, booking.id, user.id);
         // Ребёнок виден МОПу филиала с момента записи (ТЗ 2.1.25): прикрепление к филиалу.
         await tx.childBranch.createMany({
           data: [
@@ -409,6 +497,11 @@ export class TrialsService {
         data: { status: 'CANCELLED', cancelReason: dto.reason },
       });
       if (updated.count === 0) throw AppException.conflict('Запись уже изменена');
+      if (row.price?.gt(0) && !this.billing.handler)
+        throw AppException.conflict(
+          'Финансовый модуль не подключён — отмена платной записи невозможна',
+        );
+      await this.billing.handler?.onCancelled(tx, id, user.id, dto.reason);
       // Отдельное пробное занятие без других записей освобождает зал и тренера.
       if (row.lesson.kind === 'TRIAL') {
         const others = await tx.trialBooking.count({
@@ -593,6 +686,79 @@ export class TrialsService {
   // ---------------------------------------------------------------------------
   // Задача тренеру и эскалации 24/48 ч (ТЗ 2.1.26): BullMQ, идемпотентно
   // ---------------------------------------------------------------------------
+  /**
+   * Холодная база (Замечания 1.5, Q-CF-07; ТЗ 2.1.9): ребёнок в статусе «Пробное», у которого дата
+   * последнего пробного (не отменённого) + N дней (организация, по умолчанию 10) уже прошла, а услуга
+   * после пробного не оформлялась, переводится в «Холодную базу». Идемпотентно: статус и условия
+   * перепроверяются в транзакции, повтор ничего не меняет.
+   */
+  async runColdBase(today = todayIso()) {
+    const candidates = await this.prisma.child.findMany({
+      where: { status: 'TRIAL', archivedAt: null },
+      select: { id: true, organizationId: true },
+    });
+    const settings = new Map<string, number>();
+    let moved = 0;
+    for (const child of candidates) {
+      if (!settings.has(child.organizationId)) {
+        const row = await this.prisma.organizationTaskSettings.findUnique({
+          where: { organizationId: child.organizationId },
+          select: { trialColdAfterDays: true },
+        });
+        settings.set(child.organizationId, row?.trialColdAfterDays ?? 10);
+      }
+      const days = settings.get(child.organizationId) as number;
+      const did = await this.prisma.$transaction(async (tx) => {
+        const current = await tx.child.findUnique({
+          where: { id: child.id },
+          select: { status: true },
+        });
+        if (current?.status !== 'TRIAL') return false;
+        const last = await tx.trialBooking.findFirst({
+          where: { childId: child.id, status: { not: 'CANCELLED' } },
+          orderBy: { lesson: { date: 'desc' } },
+          select: { lesson: { select: { date: true, startsAt: true } }, branchId: true },
+        });
+        if (!last) return false;
+        const limit = new Date(last.lesson.date.getTime() + days * DAY_MS);
+        if (dateOnly(limit) >= today) return false;
+        const services = await tx.childService.count({
+          where: { childId: child.id, createdAt: { gte: last.lesson.startsAt } },
+        });
+        if (services > 0) return false;
+        await tx.child.update({ where: { id: child.id }, data: { status: 'COLD' } });
+        await tx.childStatusHistory.create({
+          data: {
+            childId: child.id,
+            previousStatus: 'TRIAL',
+            newStatus: 'COLD',
+            reason: `Автоматически: после пробного занятия прошло более ${days} дн. без абонемента`,
+            changedById: null,
+          },
+        });
+        await this.audit.record(
+          {
+            actorUserId: null,
+            action: 'child.status_changed',
+            entityType: 'Child',
+            entityId: child.id,
+            organizationId: child.organizationId,
+            branchId: last.branchId,
+            data: {
+              status: { from: 'TRIAL', to: 'COLD' },
+              automatic: true,
+              reason: 'trial_cold_after_days',
+            },
+          },
+          tx,
+        );
+        return true;
+      });
+      if (did) moved++;
+    }
+    return { moved };
+  }
+
   async runControl(now = new Date()) {
     let tasks = 0;
     let notices = 0;
@@ -703,7 +869,9 @@ export class TrialsService {
       where: {
         childId: { in: [...new Set(rows.map((r) => r.childId))] },
         saleType: 'FIRST_SALE',
-        soldAt: { gte: new Date(`${q.from}T00:00:00Z`) },
+        // Грубая нижняя граница с запасом в сутки: начало местного дня (UTC+5…) раньше полуночи UTC.
+        // Точное сравнение — по местной дате продажи в trialMetrics.
+        soldAt: { gte: new Date(`${addDays(q.from, -1)}T00:00:00Z`) },
       },
       select: { childId: true, soldAt: true, branch: { select: { timeZone: true } } },
     });

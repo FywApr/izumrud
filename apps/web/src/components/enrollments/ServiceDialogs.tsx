@@ -33,8 +33,15 @@ import { accessBranchesApi } from '@/shared/api/children-api';
 import { enrollmentsApi, servicesApi } from '@/shared/api/enrollments-api';
 import { toApiError } from '@/shared/api/errors';
 import { useMessages } from '@/shared/i18n';
+import { ChildTimePicker } from './ChildTimePicker';
 import { DiscountFields } from './DiscountFields';
 import { SlotPicker } from './SlotPicker';
+import {
+  EMPTY_CHILD_TIME,
+  resolveChildTimes,
+  stateFromConditionSlots,
+  type ChildTimeState,
+} from './child-time';
 import { discountComplete } from './discount';
 import { slotsSummary, todayAlmaty } from './schedule';
 
@@ -287,6 +294,9 @@ function ChangeConditionsForm({ service, onDone }: { service: ServiceDetail; onD
   const current = service.conditions.find((c) => c.validTo === null) ?? service.conditions[0]!;
   const [tariffId, setTariffId] = useState(current.tariff.id);
   const [slotIds, setSlotIds] = useState(current.slots.map((s) => s.slotId));
+  const [childTime, setChildTime] = useState<ChildTimeState>(() =>
+    stateFromConditionSlots(current.slots),
+  );
   const [durationMonths, setDurationMonths] = useState(current.durationMonths);
   const [discount, setDiscount] = useState<DiscountInput>({
     type: current.discountType,
@@ -302,23 +312,36 @@ function ChangeConditionsForm({ service, onDone }: { service: ServiceDetail; onD
   const [comment, setComment] = useState('');
 
   const options = useQuery({
-    queryKey: ['enrollment-options', service.branch.id, 'change', service.group?.id ?? null],
+    queryKey: [
+      'enrollment-options',
+      service.branch.id,
+      'change',
+      service.group?.id ?? null,
+      [...slotIds].sort(),
+    ],
     queryFn: () =>
       enrollmentsApi.options({
         branchId: service.branch.id,
-        ...(service.group ? { groupId: service.group.id } : {}),
+        ...(service.group ? { groupId: service.group.id, slotIds: [...slotIds].sort() } : {}),
       }),
     placeholderData: keepPreviousData,
   });
   const group = options.data?.groups.find((g) => g.id === service.group?.id) ?? null;
   const tariffs = (options.data?.tariffs ?? []).filter((t) => t.category === service.category);
   const tariff = tariffs.find((t) => t.id === tariffId) ?? null;
+  const selectedSlots = (group?.slots ?? []).filter((x) => slotIds.includes(x.id));
+  const childTimes = resolveChildTimes(
+    selectedSlots,
+    tariff?.lessonDurationMinutes ?? current.tariffSnapshot.lessonDurationMinutes ?? null,
+    childTime,
+  );
 
   const mutation = useMutation({
     mutationFn: () =>
       servicesApi.requestChange(service.id, {
         tariffId,
         slotIds: service.group ? slotIds : [],
+        ...(service.group && childTimes.length ? { childTimes } : {}),
         durationMonths,
         discount,
         effectiveFrom,
@@ -357,13 +380,11 @@ function ChangeConditionsForm({ service, onDone }: { service: ServiceDetail; onD
             </SelectTrigger>
             <SelectContent>
               {tariffs.map((t) => (
-                <SelectItem
-                  key={t.id}
-                  value={t.id}
-                  disabled={!t.compatible && t.id !== current.tariff.id}
-                >
+                <SelectItem key={t.id} value={t.id} disabled={!t.compatible}>
                   {t.name}
-                  {!t.compatible ? ` — ${m.form.incompatible.toLowerCase()}` : ''}
+                  {!t.compatible
+                    ? ` — ${t.incompatibilityReason ?? m.form.incompatible.toLowerCase()}`
+                    : ''}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -380,6 +401,14 @@ function ChangeConditionsForm({ service, onDone }: { service: ServiceDetail; onD
               durationMinutes={tariff?.lessonDurationMinutes ?? null}
             />
           </Field>
+        ) : null}
+        {group ? (
+          <ChildTimePicker
+            slots={selectedSlots}
+            tariffDuration={tariff?.lessonDurationMinutes ?? null}
+            value={childTime}
+            onChange={setChildTime}
+          />
         ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <DiscountFields
@@ -482,6 +511,7 @@ function TransferForm({ service, onDone }: { service: ServiceDetail; onDone: () 
   const [groupId, setGroupId] = useState('');
   const [tariffChoice, setTariffChoice] = useState(KEEP);
   const [slotIds, setSlotIds] = useState<string[]>([]);
+  const [childTime, setChildTime] = useState<ChildTimeState>(EMPTY_CHILD_TIME);
   const [transferDate, setTransferDate] = useState(todayAlmaty());
   const [reason, setReason] = useState('');
   // ТЗ 2.1.13: ключ запроса формы — повторная отправка (двойное нажатие, повтор сети) не создаёт
@@ -494,12 +524,12 @@ function TransferForm({ service, onDone }: { service: ServiceDetail; onDone: () 
     queryFn: () => accessBranchesApi.list(PERMISSIONS.SERVICES_TRANSFER),
   });
   const options = useQuery({
-    queryKey: ['enrollment-options', branchId, 'transfer', coachId, groupId],
+    queryKey: ['enrollment-options', branchId, 'transfer', coachId, groupId, [...slotIds].sort()],
     queryFn: () =>
       enrollmentsApi.options({
         branchId,
         ...(coachId ? { coachId } : {}),
-        ...(groupId ? { groupId } : {}),
+        ...(groupId ? { groupId, slotIds: [...slotIds].sort() } : {}),
       }),
     enabled: Boolean(branchId),
     placeholderData: keepPreviousData,
@@ -508,6 +538,12 @@ function TransferForm({ service, onDone }: { service: ServiceDetail; onDone: () 
   const tariffs = (options.data?.tariffs ?? []).filter((t) => t.category === service.category);
   const keepTariff = tariffs.find((t) => t.id === current.tariff.id);
   const tariff = tariffChoice === KEEP ? keepTariff : tariffs.find((t) => t.id === tariffChoice);
+  const selectedSlots = (group?.slots ?? []).filter((x) => slotIds.includes(x.id));
+  const childTimes = resolveChildTimes(
+    selectedSlots,
+    tariff?.lessonDurationMinutes ?? current.tariffSnapshot.lessonDurationMinutes ?? null,
+    childTime,
+  );
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -516,6 +552,7 @@ function TransferForm({ service, onDone }: { service: ServiceDetail; onDone: () 
         ...(withGroup ? { groupId } : { coachId }),
         ...(tariffChoice !== KEEP ? { tariffId: tariffChoice } : {}),
         slotIds: withGroup ? slotIds : [],
+        ...(withGroup && childTimes.length ? { childTimes } : {}),
         transferDate,
         reason: reason.trim(),
         requestKey,
@@ -575,6 +612,7 @@ function TransferForm({ service, onDone }: { service: ServiceDetail; onDone: () 
                 setCoachId(v);
                 setGroupId('');
                 setSlotIds([]);
+                setChildTime(EMPTY_CHILD_TIME);
               }}
             >
               <SelectTrigger className="w-full" aria-label={m.form.coach}>
@@ -596,6 +634,7 @@ function TransferForm({ service, onDone }: { service: ServiceDetail; onDone: () 
                 onValueChange={(v) => {
                   setGroupId(v);
                   setSlotIds([]);
+                  setChildTime(EMPTY_CHILD_TIME);
                 }}
               >
                 <SelectTrigger className="w-full" aria-label={m.form.group}>
@@ -647,6 +686,14 @@ function TransferForm({ service, onDone }: { service: ServiceDetail; onDone: () 
               durationMinutes={tariff?.lessonDurationMinutes ?? null}
             />
           </Field>
+        ) : null}
+        {group ? (
+          <ChildTimePicker
+            slots={selectedSlots}
+            tariffDuration={tariff?.lessonDurationMinutes ?? null}
+            value={childTime}
+            onChange={setChildTime}
+          />
         ) : null}
         <Field label={m.transferDialog.date} htmlFor="transfer-date">
           <Input

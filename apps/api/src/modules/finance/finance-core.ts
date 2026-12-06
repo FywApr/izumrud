@@ -26,6 +26,15 @@ export function today(now = new Date()): string {
     day: '2-digit',
   }).format(now);
 }
+/** Сегодня (YYYY-MM-DD) в заданной зоне (зона филиала). */
+export function todayIn(timeZone: string, now = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
 export const currentMonth = (now = new Date()) => monthStart(today(now));
 export const dateOnly = (d: Date) => d.toISOString().slice(0, 10);
 export const asDate = (s: string) => new Date(`${s}T00:00:00.000Z`);
@@ -57,7 +66,7 @@ export interface ChargeState {
   childId: string;
   organizationId: string;
   branchId: string;
-  serviceId: string;
+  serviceId: string | null;
   category: TariffCategory;
   period: string;
   accrualDate: string;

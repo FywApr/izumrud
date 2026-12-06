@@ -2,12 +2,10 @@ import {
   CONTACT_TYPES,
   CONTACT_TYPE_LABELS,
   RISK_REASON_LABELS,
-  WORK_STATUSES,
   WORK_STATUS_LABELS,
   type ChildClientWorkView,
   type ChildDetail,
   type ContactType,
-  type WorkStatus,
 } from '@izumrud/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { HeartHandshake, Phone, UserCog } from 'lucide-react';
@@ -34,8 +32,9 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { clientWorkApi, tasksApi } from '@/shared/api/care-api';
-import { toApiError } from '@/shared/api/errors';
+import { WorkStatusChip } from '@/components/care/WorkStatusChip';
+import { clientWorkApi, tasksApi, workStatusesApi } from '@/shared/api/care-api';
+import { toApiError, type ApiError } from '@/shared/api/errors';
 import { useMessages } from '@/shared/i18n';
 import { formatDate, formatDateTime } from '@/shared/lib/format';
 import { PanelCard } from './ChildSidePanel';
@@ -52,16 +51,19 @@ function useApply(childId: string) {
 function Field({
   label,
   htmlFor,
+  hint,
   children,
 }: {
   label: string;
   htmlFor?: string;
+  hint?: string;
   children: ReactNode;
 }) {
   return (
     <div className="space-y-1.5">
       <Label htmlFor={htmlFor}>{label}</Label>
       {children}
+      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
     </div>
   );
 }
@@ -116,7 +118,7 @@ function AssignDialog({ child, onClose }: { child: ChildDetail; onClose: () => v
           <Field label={m.work.responsible}>
             <Select value={userId} onValueChange={setUserId}>
               <SelectTrigger className="w-full" aria-label={m.work.responsible}>
-                <SelectValue placeholder="—" />
+                <SelectValue placeholder={m.work.taskPlaceholder} />
               </SelectTrigger>
               <SelectContent>
                 {(candidates.data ?? []).map((u) => (
@@ -149,53 +151,99 @@ function AssignDialog({ child, onClose }: { child: ChildDetail; onClose: () => v
   );
 }
 
+function fieldError(error: ApiError | null, field: string): string | undefined {
+  return error?.details?.find((d) => d.field === field)?.messages[0];
+}
+
 function WorkStatusDialog({ child, onClose }: { child: ChildDetail; onClose: () => void }) {
   const m = useMessages().care;
   const apply = useApply(child.id);
-  const [status, setStatus] = useState<WorkStatus>('NEED_CONTACT');
+  const [statusId, setStatusId] = useState('');
   const [taskId, setTaskId] = useState('');
+  const [reason, setReason] = useState('');
   const [comment, setComment] = useState('');
+  const [reasonTouched, setReasonTouched] = useState(false);
+  const [commentTouched, setCommentTouched] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const definitions = useQuery({
+    queryKey: ['work-statuses', 'active'],
+    queryFn: () => workStatusesApi.list(false),
+  });
   const tasks = useQuery({
     queryKey: ['tasks', { childId: child.id }],
     queryFn: () => tasksApi.list({ childId: child.id, pageSize: 50 }),
   });
+  const definition = (definitions.data ?? []).find((d) => d.id === statusId);
+  const reasonMissing = Boolean(definition?.reasonRequired && !reason.trim());
+  const commentMissing = Boolean(definition?.commentRequired && !comment.trim());
   const mutation = useMutation({
     mutationFn: () =>
       clientWorkApi.setWorkStatus(child.id, {
-        status,
-        ...(taskId ? { taskId } : {}),
+        statusId,
+        ...(reason.trim() ? { reason: reason.trim() } : {}),
         ...(comment.trim() ? { comment: comment.trim() } : {}),
+        ...(taskId ? { taskId } : {}),
       }),
     onSuccess: (view) => {
       apply(view);
       toast.success(m.work.saved);
       onClose();
     },
-    onError: (error) => toast.error(toApiError(error).message),
+    onError: (e) => {
+      const apiError = toApiError(e);
+      if (apiError.details?.length) setError(apiError);
+      else toast.error(apiError.message);
+    },
   });
+  const reasonError =
+    reasonMissing && reasonTouched ? m.tasks.fieldRequired : fieldError(error, 'reason');
+  const commentError =
+    commentMissing && commentTouched ? m.tasks.fieldRequired : fieldError(error, 'comment');
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+      <DialogContent className="max-h-[92dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{m.work.workStatus}</DialogTitle>
           <DialogDescription>{m.work.workStatusHint}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-3">
+        <div className="min-w-0 space-y-3">
+          {definitions.isLoading ? <p role="status">{m.common.loading}</p> : null}
+          {definitions.isError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {m.work.statusLoadError}{' '}
+              <Button
+                variant="link"
+                className="h-auto p-0"
+                onClick={() => void definitions.refetch()}
+              >
+                Повторить
+              </Button>
+            </p>
+          ) : null}
+          {definitions.data && definitions.data.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{m.work.statusEmptyDict}</p>
+          ) : null}
           <Field label={m.work.workStatus}>
-            <Select value={status} onValueChange={(v) => setStatus(v as WorkStatus)}>
+            <Select
+              value={statusId}
+              onValueChange={(v) => {
+                setStatusId(v);
+                setError(null);
+              }}
+            >
               <SelectTrigger className="w-full" aria-label={m.work.workStatus}>
-                <SelectValue />
+                <SelectValue placeholder={m.work.statusPlaceholder} />
               </SelectTrigger>
               <SelectContent>
-                {WORK_STATUSES.map((s) => (
-                  <SelectItem key={s} value={s}>
-                    {WORK_STATUS_LABELS[s]}
+                {(definitions.data ?? []).map((d) => (
+                  <SelectItem key={d.id} value={d.id}>
+                    <WorkStatusChip status={d} className="border-0 bg-transparent p-0" />
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </Field>
-          <Field label={m.work.task}>
+          <Field label={m.work.task} hint={m.work.taskHint}>
             <Select value={taskId} onValueChange={setTaskId}>
               <SelectTrigger className="w-full" aria-label={m.work.task}>
                 <SelectValue placeholder="—" />
@@ -209,22 +257,66 @@ function WorkStatusDialog({ child, onClose }: { child: ChildDetail; onClose: () 
               </SelectContent>
             </Select>
           </Field>
-          <Field label={m.common.comment} htmlFor="work-comment">
+          <div className="space-y-1.5">
+            <Label htmlFor="work-reason">
+              {m.work.statusReason}
+              {definition?.reasonRequired ? (
+                <span className="text-destructive" aria-hidden>
+                  {' '}
+                  *
+                </span>
+              ) : null}
+            </Label>
+            <Input
+              id="work-reason"
+              maxLength={500}
+              value={reason}
+              required={definition?.reasonRequired}
+              aria-invalid={Boolean(reasonError)}
+              onBlur={() => setReasonTouched(true)}
+              aria-describedby={reasonError ? 'work-reason-error' : undefined}
+              onChange={(e) => setReason(e.target.value)}
+            />
+            {reasonError ? (
+              <p id="work-reason-error" role="alert" className="text-xs text-destructive">
+                {reasonError}
+              </p>
+            ) : null}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="work-comment">
+              {m.work.statusComment}
+              {definition?.commentRequired ? (
+                <span className="text-destructive" aria-hidden>
+                  {' '}
+                  *
+                </span>
+              ) : null}
+            </Label>
             <Textarea
               id="work-comment"
               rows={2}
               maxLength={1000}
               value={comment}
+              required={definition?.commentRequired}
+              aria-invalid={Boolean(commentError)}
+              onBlur={() => setCommentTouched(true)}
+              aria-describedby={commentError ? 'work-comment-error' : undefined}
               onChange={(e) => setComment(e.target.value)}
             />
-          </Field>
+            {commentError ? (
+              <p id="work-comment-error" role="alert" className="text-xs text-destructive">
+                {commentError}
+              </p>
+            ) : null}
+          </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             {m.common.cancel}
           </Button>
           <Button
-            disabled={(status === 'ACCOUNTING_REQUEST' && !taskId) || mutation.isPending}
+            disabled={!statusId || reasonMissing || commentMissing || mutation.isPending}
             onClick={() => mutation.mutate()}
           >
             {m.common.save}
@@ -345,6 +437,8 @@ export function ClientWorkCard({ child }: { child: ChildDetail }) {
   const [dialog, setDialog] = useState<'assign' | 'status' | 'contact' | null>(null);
   const view = work.data;
   if (!view) return null;
+  // Допуск — отдельное предупреждение, а не причина риска (Замечания 30.11, 1.7).
+  const riskReasons = view.risk.reasons.filter((r) => r.reason !== 'NO_MEDICAL_CLEARANCE');
   return (
     <PanelCard icon={HeartHandshake} title={m.work.title}>
       <div className="space-y-4 text-sm" data-testid="client-work">
@@ -381,29 +475,75 @@ export function ClientWorkCard({ child }: { child: ChildDetail }) {
             ) : null}
           </div>
           {view.workStatus ? (
-            <p>
-              <StatusBadge tone="info" label={WORK_STATUS_LABELS[view.workStatus.status]} />
-              {view.workStatus.task ? (
-                <Link
-                  className="ml-2 text-xs text-primary hover:underline"
-                  to={`/tasks/${view.workStatus.task.id}`}
-                >
-                  {view.workStatus.task.number}
-                </Link>
+            <div className="space-y-1">
+              <p className="flex flex-wrap items-center gap-2">
+                <WorkStatusChip status={view.workStatus.definition} />
+                {view.workStatus.task ? (
+                  <Link
+                    className="text-xs text-primary hover:underline"
+                    to={`/tasks/${view.workStatus.task.id}`}
+                  >
+                    {view.workStatus.task.number}
+                  </Link>
+                ) : null}
+              </p>
+              {view.workStatus.reason ? (
+                <p className="text-xs text-muted-foreground">
+                  {m.work.statusReason}: {view.workStatus.reason}
+                </p>
               ) : null}
-            </p>
+              {view.workStatus.comment ? (
+                <p className="text-xs break-words text-muted-foreground">
+                  {m.work.statusComment}: {view.workStatus.comment}
+                </p>
+              ) : null}
+            </div>
           ) : (
-            <p className="text-muted-foreground">—</p>
+            <p className="text-muted-foreground">{m.work.noStatus}</p>
           )}
           <p className="mt-1 text-xs text-muted-foreground">{m.work.workStatusHint}</p>
+          {view.workStatusHistory.length > 0 ? (
+            <details className="mt-2">
+              <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+                {m.work.statusHistory} ({view.workStatusHistory.length})
+              </summary>
+              <ul className="mt-2 space-y-2" data-testid="work-status-history">
+                {view.workStatusHistory.map((h) => (
+                  <li key={h.id} className="min-w-0 text-xs">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <WorkStatusChip status={h.definition} />
+                      {h.status ? (
+                        <span className="text-muted-foreground">
+                          {m.work.legacy}: {WORK_STATUS_LABELS[h.status]}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="block text-muted-foreground">
+                      {formatDateTime(h.createdAt)} · {h.setBy?.fullName ?? '—'}
+                    </span>
+                    {h.reason ? (
+                      <span className="block break-words">
+                        {m.work.statusReason}: {h.reason}
+                      </span>
+                    ) : null}
+                    {h.comment ? (
+                      <span className="block break-words">
+                        {m.work.statusComment}: {h.comment}
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
         </section>
         <section>
           <p className="mb-1 font-medium">{m.work.risk}</p>
-          {view.risk.reasons.length === 0 ? (
+          {riskReasons.length === 0 ? (
             <p className="text-muted-foreground">{m.work.noRisk}</p>
           ) : (
             <div className="flex flex-wrap gap-1.5" data-testid="risk-reasons">
-              {view.risk.reasons.map((r) => (
+              {riskReasons.map((r) => (
                 <StatusBadge
                   key={r.reason}
                   tone="danger"
@@ -412,6 +552,19 @@ export function ClientWorkCard({ child }: { child: ChildDetail }) {
               ))}
             </div>
           )}
+          {view.risk.disabled.length ? (
+            <div className="mt-1.5 text-xs text-muted-foreground" data-testid="risk-disabled">
+              <p className="font-medium">{m.work.riskDisabledTitle}</p>
+              <ul className="mt-0.5 space-y-0.5">
+                {view.risk.disabled.map((d) => (
+                  <li key={d.reason}>
+                    {RISK_REASON_LABELS[d.reason]}:{' '}
+                    <span title={d.message}>{m.work.thresholdNotSet}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           {view.risk.notConnected.length ? (
             <p className="mt-1 text-xs text-muted-foreground">
               {m.work.notConnected}:{' '}
@@ -420,6 +573,7 @@ export function ClientWorkCard({ child }: { child: ChildDetail }) {
                 .join(', ')}
             </p>
           ) : null}
+          <p className="mt-1 text-xs text-muted-foreground">{m.work.riskMedicalNote}</p>
         </section>
         <section>
           <div className="mb-1 flex items-center justify-between gap-2">

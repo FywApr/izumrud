@@ -36,6 +36,8 @@ export const JOBS = {
   FINANCE_EXPULSIONS: 'finance-expulsions',
   /** ТЗ 2.2.20: опрос подключённых банковских адаптеров (сейчас адаптеров нет). */
   BANK_POLL: 'bank-poll',
+  /** Замечания 1.5, Q-CF-07: «Пробное» → «Холодная база» через N дней без абонемента. */
+  TRIAL_COLD_BASE: 'trial-cold-base',
 } as const;
 
 /**
@@ -113,6 +115,11 @@ export class SchedulerRegistrar implements OnApplicationBootstrap {
         { every: 15 * 60_000 },
         { name: JOBS.BANK_POLL },
       );
+      await this.queue.upsertJobScheduler(
+        JOBS.TRIAL_COLD_BASE,
+        { pattern: '20 1 * * *', tz: 'Asia/Almaty' },
+        { name: JOBS.TRIAL_COLD_BASE },
+      );
       await this.queue.add(JOBS.FINANCE_ACCRUAL, {}, { removeOnComplete: 100, removeOnFail: 100 });
       await this.queue.add(JOBS.DEBT_SNAPSHOTS, {}, { removeOnComplete: 100, removeOnFail: 100 });
       // Первый запуск после старта: календарь формируется, не дожидаясь ночи (идемпотентно).
@@ -160,6 +167,8 @@ export class SchedulerProcessor extends WorkerHost {
         return this.debtors.runPromises();
       case JOBS.FINANCE_EXPULSIONS:
         return this.accounts.processExpulsions();
+      case JOBS.TRIAL_COLD_BASE:
+        return this.trials.runColdBase();
       case JOBS.BANK_POLL:
         return this.bank.poll();
       default:

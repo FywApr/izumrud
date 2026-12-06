@@ -3,6 +3,8 @@ import {
   allocate,
   computeMonthlyCharge,
   computeOneTimeCharge,
+  computeSegmentedMonth,
+  computeTrialCharge,
   countLessons,
   debtStreak,
   debtorBadge,
@@ -246,5 +248,108 @@ describe('parseMoney', () => {
     expect(() => parseMoney('0')).toThrow();
     expect(() => parseMoney('1.234')).toThrow();
     expect(() => parseMoney('abc')).toThrow();
+  });
+});
+
+describe('computeSegmentedMonth — перевод по занятиям (Замечания 30.11, 1.1)', () => {
+  // Декабрь 2026: пн–пт, 14 занятий по дням [1,3] нет — используем явные дни: вт/чт = 10, вт/чт/сб = 14.
+  const seg = (over: Partial<Parameters<typeof computeSegmentedMonth>[1][number]>) => ({
+    conditionId: 'c',
+    coachId: 'k',
+    tariffId: 't1',
+    from: '2026-12-01',
+    to: '2026-12-31',
+    weekdays: [2, 4, 6],
+    monthlyPrice: D('30000'),
+    ...over,
+  });
+
+  it('тот же тариф: за месяц ровно цена, а не 35 000', () => {
+    const n = countLessons('2026-12-01', '2026-12-31', [2, 4, 6]);
+    expect(n).toBe(14);
+    const r = computeSegmentedMonth('2026-12-01', [
+      seg({ to: '2026-12-15' }),
+      seg({ from: '2026-12-16' }),
+    ]);
+    expect(r.sameTariff).toBe(true);
+    expect(money(r.total)).toBe('30000.00');
+    expect(r.segments.reduce((a, x) => a.add(D(x.amount)), D(0)).toFixed(2)).toBe('30000.00');
+  });
+
+  it('разные цены: части = цена ÷ занятия месяца × занятия части; сумма частей = итогу', () => {
+    const r = computeSegmentedMonth('2026-12-01', [
+      seg({ to: '2026-12-15', monthlyPrice: D('20000'), tariffId: 't1' }),
+      seg({ from: '2026-12-16', monthlyPrice: D('30000'), tariffId: 't2', weekdays: [2, 4] }),
+    ]);
+    const l1 = countLessons('2026-12-01', '2026-12-15', [2, 4, 6]);
+    const l2 = countLessons('2026-12-16', '2026-12-31', [2, 4]);
+    const exact = D(20000).mul(l1).div(14).add(D(30000).mul(l2).div(10));
+    expect(r.sameTariff).toBe(false);
+    expect(money(r.total)).toBe(money(exact));
+    expect(r.segments.reduce((a, x) => a.add(D(x.amount)), D(0)).toFixed(2)).toBe(money(exact));
+    expect(r.segments[0]).toMatchObject({ lessonsInMonth: 14, lessons: l1, coachId: 'k' });
+  });
+
+  it('computeMonthlyCharge с версиями после перевода хранит части в расчёте', () => {
+    const first = cond({ weekdays: [2, 4, 6], parentAmount: D(30000), basePrice: D(30000) });
+    const r = computeMonthlyCharge(
+      '2026-12-01',
+      '2026-11-01',
+      first,
+      [
+        {
+          validFrom: '2026-12-16',
+          validTo: null,
+          conditionId: 'c2',
+          coachId: 'k2',
+          tariffId: 't1',
+          condition: cond({ weekdays: [2, 4, 6], parentAmount: D(30000), basePrice: D(30000) }),
+        },
+      ],
+      { conditionId: 'c1', coachId: 'k', tariffId: 't1' },
+    );
+    expect(r.calculation.mode).toBe('TRANSFER');
+    expect(money(r.amount)).toBe('30000.00');
+    expect(r.calculation.segments).toHaveLength(2);
+  });
+});
+
+describe('ваучер по типу оплаты (Замечания 30.11, 1.6)', () => {
+  it('VOUCHER: родитель 0, финансирование = цена; в групповой категории', () => {
+    const r = computeMonthlyCharge(
+      '2026-12-01',
+      '2026-11-01',
+      cond({
+        paymentType: 'VOUCHER',
+        basePrice: D('30000'),
+        parentAmount: D(0),
+        voucherFundingAmount: D('30000'),
+      }),
+    );
+    expect(money(r.amount)).toBe('0.00');
+    expect(money(r.voucherFunding)).toBe('30000.00');
+  });
+  it('VOUCHER_WITH_SURCHARGE: родитель = доплата, финансирование = цена − доплата, с пропорцией', () => {
+    const r = computeMonthlyCharge(
+      '2026-12-01',
+      '2026-12-16',
+      cond({
+        paymentType: 'VOUCHER_WITH_SURCHARGE',
+        basePrice: D('30000'),
+        parentAmount: D('5000'),
+        voucherFundingAmount: D('25000'),
+        lessonsPerMonth: 10,
+      }),
+    );
+    expect(money(r.amount)).toBe('2500.00');
+    expect(money(r.voucherFunding)).toBe('12500.00');
+  });
+});
+
+describe('computeTrialCharge', () => {
+  it('начисление = цена пробного', () => {
+    const r = computeTrialCharge('2026-12-05', D('5000'));
+    expect(money(r.amount)).toBe('5000.00');
+    expect(r.calculation.mode).toBe('TRIAL');
   });
 });

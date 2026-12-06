@@ -15,7 +15,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import type { AccessContext } from '../access-control/access-context.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { UploadedFileLike } from '../children-parents/shared/file-validation.js';
-import { allocationView } from './charges.service.js';
+import { ChargesService, allocationView } from './charges.service.js';
 import { allocate } from './domain/billing.js';
 import { Decimal, ZERO, money, parseMoney } from './domain/money.js';
 import { FinanceCore, asDate, childView, dateOnly, person, today, ym } from './finance-core.js';
@@ -52,6 +52,8 @@ export interface PaymentCreateInput {
   comment?: string | null;
   sellerId?: string | null;
   chargeIds?: string[];
+  /** Запрос учёта «Проверка оплаты», из которого проводится оплата (Замечания 1.9). */
+  taskId?: string | null;
   requestKey: string;
 }
 
@@ -67,6 +69,7 @@ export class PaymentsService {
     private readonly ops: FinanceOps,
     private readonly files: FinanceFiles,
     private readonly audit: AuditService,
+    private readonly charges: ChargesService,
   ) {}
 
   /** Предпросмотр распределения до сохранения (сервер считает тем же алгоритмом). */
@@ -158,6 +161,9 @@ export class PaymentsService {
         await this.core.lockChild(tx, child.id);
         const again = await tx.payment.findUnique({ where: { requestKey }, select: { id: true } });
         if (again) return again.id;
+        const task = dto.taskId
+          ? await this.charges.linkableTask(tx, dto.taskId, child.id, 'PAYMENT', ['PAYMENT_CHECK'])
+          : null;
         const receiptFileId = upload
           ? await this.files.record(tx, upload, child.organizationId, 'payment-receipt', user.id)
           : null;
@@ -208,11 +214,14 @@ export class PaymentsService {
               })),
               toBalance: money(alloc.rest),
               receipt: Boolean(receiptFileId),
+              taskId: task?.id ?? null,
             },
             client,
           },
           tx,
         );
+        // Операция проведена из запроса учёта: задача закрывается в той же транзакции (ТЗ 2.1.29).
+        if (task) await this.charges.completeTask(tx, task.id, task.status, payment.id, user.id);
         return payment.id;
       });
       return { ...(await this.detail(ctx, id)), duplicate: false };

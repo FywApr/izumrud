@@ -15,6 +15,8 @@ import type {
   Paginated,
   ParentNotificationEventView,
   RequestField,
+  RiskSettingsView,
+  SuggestedAssignee,
   TaskAction,
   TaskAttachmentKind,
   TaskDetail,
@@ -22,7 +24,8 @@ import type {
   TaskListItem,
   TaskStats,
   TaskStatus,
-  WorkStatus,
+  WorkStatusAnalytics,
+  WorkStatusDefinitionView,
 } from '@izumrud/shared';
 import { http } from './http';
 
@@ -80,6 +83,25 @@ export interface TasksQuery {
   pageSize?: number;
 }
 
+/** Поля multipart, в которые сервер принимает файлы (TasksService.FILE_FIELDS). */
+const ATTACHMENT_FIELD: Record<TaskAttachmentKind, string> = {
+  SUPPORTING_DOCUMENT: 'supportingDocument',
+  RECEIPT: 'receipt',
+  APPLICATION: 'application',
+  DECISION: 'decision',
+  OTHER: 'other',
+};
+
+export interface CreateTaskOptions {
+  files?: Partial<Record<TaskAttachmentKind, File[]>>;
+  /** Сохранить загруженную справку и в медицинские документы ребёнка. */
+  saveToMedicalDocuments?: boolean;
+  medicalDocumentType?: string;
+  exemptionFrom?: string;
+  exemptionTo?: string;
+  issuedAt?: string;
+}
+
 export interface RequestTypeConfig {
   requestType: AccountingRequestType;
   label: string;
@@ -107,8 +129,36 @@ export const tasksApi = {
       })
     ).data;
   },
-  async create(body: CreateTaskInput) {
-    return (await http.post<TaskDetail>('/tasks', body)).data;
+  /** Создание запроса одним multipart-запросом: вложения уходят вместе с формой (атомарно). */
+  async create(body: CreateTaskInput, options: CreateTaskOptions = {}) {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(body)) {
+      if (value === undefined || value === null || value === '') continue;
+      form.append(key, String(value));
+    }
+    if (options.saveToMedicalDocuments) {
+      form.append('saveToMedicalDocuments', 'true');
+      if (options.medicalDocumentType)
+        form.append('medicalDocumentType', options.medicalDocumentType);
+      if (options.exemptionFrom) form.append('exemptionFrom', options.exemptionFrom);
+      if (options.exemptionTo) form.append('exemptionTo', options.exemptionTo);
+      if (options.issuedAt) form.append('issuedAt', options.issuedAt);
+    }
+    for (const [kind, files] of Object.entries(options.files ?? {})) {
+      for (const file of files ?? [])
+        form.append(ATTACHMENT_FIELD[kind as TaskAttachmentKind], file);
+    }
+    return (await http.post<TaskDetail>('/tasks', form)).data;
+  },
+  async suggestedAssignee(query: {
+    childId: string;
+    branchId: string;
+    requestType?: AccountingRequestType;
+    serviceId?: string;
+  }) {
+    return (
+      await http.get<SuggestedAssignee>('/tasks/suggested-assignee', { params: clean(query) })
+    ).data;
   },
   async transition(id: string, action: TaskAction, comment?: string) {
     return (
@@ -226,7 +276,13 @@ export const clientWorkApi = {
   },
   async setWorkStatus(
     childId: string,
-    body: { status: WorkStatus; taskId?: string; comment?: string },
+    body: {
+      statusId: string;
+      reason?: string;
+      comment?: string;
+      branchId?: string;
+      taskId?: string;
+    },
   ) {
     return (await http.post<ChildClientWorkView>(`/children/${childId}/work-status`, body)).data;
   },
@@ -244,6 +300,117 @@ export const clientWorkApi = {
     },
   ) {
     return (await http.post<ChildClientWorkView>(`/children/${childId}/contacts`, body)).data;
+  },
+};
+
+export interface WorkStatusInput {
+  name: string;
+  color: string;
+  reasonRequired: boolean;
+  commentRequired: boolean;
+  countsAsRisk: boolean;
+  sortOrder?: number;
+}
+
+export const workStatusesApi = {
+  async list(includeInactive = false) {
+    return (
+      await http.get<WorkStatusDefinitionView[]>('/work-statuses', {
+        params: includeInactive ? { includeInactive: 'true' } : {},
+      })
+    ).data;
+  },
+  async create(body: WorkStatusInput) {
+    return (await http.post<WorkStatusDefinitionView>('/work-statuses', body)).data;
+  },
+  async update(id: string, body: Partial<WorkStatusInput> & { active?: boolean }) {
+    return (await http.patch<WorkStatusDefinitionView>(`/work-statuses/${id}`, body)).data;
+  },
+  async analytics(query: { branchId?: string; notAttendingStatusId?: string }) {
+    return (
+      await http.get<WorkStatusAnalytics>('/work-statuses/analytics', { params: clean(query) })
+    ).data;
+  },
+};
+
+export type RiskSettingsInput = Pick<
+  RiskSettingsView,
+  | 'attendanceThresholdPercent'
+  | 'attendanceWindowDays'
+  | 'unpaidCheckDayOfMonth'
+  | 'clearanceExpiringDays'
+  | 'consecutiveAbsences'
+  | 'noAttendanceDays'
+  | 'paymentDueDay'
+  | 'debtOverdueDay'
+  | 'criticalDebtDay'
+>;
+
+export const riskSettingsApi = {
+  async get(organizationId: string) {
+    return (await http.get<RiskSettingsView>(`/organizations/${organizationId}/risk-settings`))
+      .data;
+  },
+  async update(organizationId: string, body: RiskSettingsInput) {
+    return (
+      await http.put<RiskSettingsView>(`/organizations/${organizationId}/risk-settings`, body)
+    ).data;
+  },
+};
+
+export interface TaskSettingsView {
+  dueBusinessDays: number;
+  needsInfoReminderBusinessDays: number;
+  headEscalationBusinessDays: number;
+  supervisorUserId: string | null;
+  accountingHeadUserId: string | null;
+  voucherAccountantUserId: string | null;
+  /** Окно зачёта оплаты пробного, дней после дня пробного (0–60). */
+  trialOffsetWindowDays?: number;
+  /** Перевод в «Холодную базу» через N дней после пробного без абонемента (1–365). */
+  trialColdAfterDays?: number;
+}
+
+export interface AccountingAssignmentView {
+  id: string;
+  coach: { id: string; fullName: string };
+  user: { id: string; fullName: string };
+  validFrom: string;
+  validTo: string | null;
+}
+
+export const taskSettingsApi = {
+  async get(organizationId: string) {
+    return (await http.get<TaskSettingsView>(`/organizations/${organizationId}/task-settings`))
+      .data;
+  },
+  async update(organizationId: string, body: TaskSettingsView) {
+    return (
+      await http.put<TaskSettingsView>(`/organizations/${organizationId}/task-settings`, body)
+    ).data;
+  },
+  async assignments(organizationId: string, history = false) {
+    return (
+      await http.get<AccountingAssignmentView[]>(
+        `/organizations/${organizationId}/accounting-assignments`,
+        { params: history ? { history: 'true' } : {} },
+      )
+    ).data;
+  },
+  async assign(organizationId: string, body: { coachId: string; userId: string }) {
+    return (
+      await http.put<AccountingAssignmentView[]>(
+        `/organizations/${organizationId}/accounting-assignments`,
+        body,
+      )
+    ).data;
+  },
+  async close(organizationId: string, id: string) {
+    return (
+      await http.post<AccountingAssignmentView[]>(
+        `/organizations/${organizationId}/accounting-assignments/${id}/close`,
+      )
+    ).data;
   },
 };
 

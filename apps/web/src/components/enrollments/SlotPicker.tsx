@@ -9,7 +9,10 @@ interface SlotPickerProps {
   onChange: (value: string[]) => void;
   /** Сколько дней нужно выбрать по тарифу; null — не ограничено. */
   required: number | null;
-  /** Длительность занятия по тарифу: слоты другой длительности недоступны. */
+  /**
+   * Длительность занятия по тарифу: занятия группы короче тарифа недоступны; более длинные
+   * допустимы — время ребёнка выбирается отдельно (Замечания 30.11.2026, 1.4).
+   */
   durationMinutes: number | null;
   label: string;
 }
@@ -36,7 +39,7 @@ export function SlotPicker({
       {slots.map((slot) => {
         const checked = value.includes(slot.id);
         const wrongDuration =
-          durationMinutes !== null && slot.endMinute - slot.startMinute !== durationMinutes;
+          durationMinutes !== null && slot.endMinute - slot.startMinute < durationMinutes;
         const dayTaken = !checked && selectedDays.has(slot.dayOfWeek);
         const limitReached = !checked && required !== null && value.length >= required;
         const disabled = wrongDuration || dayTaken || limitReached;
@@ -55,7 +58,7 @@ export function SlotPicker({
                 : 'border-border bg-card hover:border-primary/50 hover:bg-accent/40',
               disabled && 'cursor-not-allowed opacity-45 hover:border-border hover:bg-card',
             )}
-            title={wrongDuration ? 'Длительность занятия не совпадает с тарифом' : undefined}
+            title={wrongDuration ? 'Занятие группы короче длительности тарифа' : undefined}
           >
             {checked ? <Check className="size-4" aria-hidden /> : null}
             {slotLabel(slot)}

@@ -6,6 +6,8 @@ import {
   classifySale,
   computePrice,
   groupIncompatibility,
+  isFirstOfMonth,
+  isMonthEnd,
   plannedEndDate,
   resolveDiscount,
   selectPriceVersion,
@@ -25,7 +27,16 @@ describe('даты', () => {
     expect(addMonths('2028-01-31', 1)).toBe('2028-02-29');
     expect(addMonths('2026-11-15', 3)).toBe('2027-02-15');
     expect(plannedEndDate('2026-12-01', 1)).toBe('2026-12-31');
-    expect(plannedEndDate('2026-12-15', 12)).toBe('2027-12-14');
+  });
+  it('плановое окончание — последний день календарного месяца (Замечания 1.1)', () => {
+    expect(plannedEndDate('2026-11-25', 1)).toBe('2026-11-30');
+    expect(plannedEndDate('2026-11-25', 2)).toBe('2026-12-31');
+    expect(plannedEndDate('2026-12-15', 12)).toBe('2027-11-30');
+    expect(plannedEndDate('2027-01-31', 1)).toBe('2027-01-31');
+    expect(plannedEndDate('2028-01-10', 2)).toBe('2028-02-29');
+    expect(isMonthEnd('2026-11-30')).toBe(true);
+    expect(isMonthEnd('2026-11-29')).toBe(false);
+    expect(isFirstOfMonth('2026-12-01')).toBe(true);
   });
 });
 
@@ -104,10 +115,13 @@ describe('совместимость тарифа, группы и дней (Т�
   it('разные направление, уровень, длительность, частота', () => {
     expect(groupIncompatibility({ ...tariff, directionId: 'x' }, group)).toMatch(/Направление/);
     expect(groupIncompatibility({ ...tariff, level: 'SPORT' }, group)).toMatch(/Уровень/);
-    expect(groupIncompatibility({ ...tariff, lessonDurationMinutes: 45 }, group)).toMatch(
-      /длительностью/,
+    // Замечания 1.4: тариф короче занятия допустим, длиннее — нет.
+    expect(groupIncompatibility({ ...tariff, lessonDurationMinutes: 45 }, group)).toBeNull();
+    expect(groupIncompatibility({ ...tariff, lessonDurationMinutes: 120 }, group)).toMatch(
+      /не короче/,
     );
-    expect(groupIncompatibility({ ...tariff, lessonsPerWeek: 3 }, group)).toMatch(/3 занят/);
+    expect(groupIncompatibility({ ...tariff, lessonsPerWeek: 3 }, group)).toBeNull();
+    expect(groupIncompatibility({ ...tariff, lessonsPerWeek: 4 }, group)).toMatch(/4 занят/);
     expect(groupIncompatibility({ ...tariff, category: 'INDIVIDUAL' }, group)).toMatch(
       /без группы/,
     );
@@ -119,7 +133,9 @@ describe('совместимость тарифа, группы и дней (Т�
     ]);
     expect(() => validateSelectedSlots(tariff, slots, ['s1'])).toThrow(/ровно столько/);
     expect(() => validateSelectedSlots(tariff, slots, ['s1', 'zz'])).toThrow(/отсутствует/);
-    expect(() => validateSelectedSlots(tariff, slots, ['s1', 's3'])).toThrow(/Длительность/);
+    expect(() =>
+      validateSelectedSlots({ ...tariff, lessonDurationMinutes: 90 }, slots, ['s1', 's3']),
+    ).toThrow(/короче/);
     expect(() => validateSelectedSlots(tariff, slots, ['s1', 's1'])).toThrow(/повторяются/);
   });
 });
@@ -256,8 +272,8 @@ describe('ред. 1.1: смешанные уровни группы (ТЗ 2.1.19
       slots,
     };
     expect(groupIncompatibility({ ...sport, directionId: 'other' }, group)).toMatch(/Направление/);
-    expect(groupIncompatibility({ ...sport, lessonDurationMinutes: 90 }, group)).toMatch(
-      /длительностью/,
+    expect(groupIncompatibility({ ...sport, lessonDurationMinutes: 120 }, group)).toMatch(
+      /не короче/,
     );
     expect(groupIncompatibility({ ...sport, lessonsPerWeek: 3 }, group)).toMatch(/3 занят/);
   });
@@ -338,5 +354,82 @@ describe('ред. 1.1: две части месяца при переводе (�
   it('условия начались в том же месяце — первая часть с даты начала', () => {
     const split = transferSplit('2026-12-20', side(20000, 2, '2026-12-10'), side(27000, 3));
     expect(split.before).toMatchObject({ from: '2026-12-10', to: '2026-12-19' });
+  });
+});
+
+describe('время ребёнка внутри занятия (Замечания 1.4)', () => {
+  const tariff: TariffShape = {
+    category: 'GROUP',
+    directionId: null,
+    level: null,
+    lessonsPerWeek: 1,
+    lessonDurationMinutes: 60,
+  };
+  const slot = { id: 's1', dayOfWeek: 1, startMinute: 1020, endMinute: 1140 };
+  it('шаг 15 минут, в пределах занятия', () => {
+    for (const start of [1020, 1035, 1050, 1080]) {
+      const [r] = validateSelectedSlots(
+        tariff,
+        [slot],
+        ['s1'],
+        [{ slotId: 's1', childStartMinute: start }],
+      );
+      expect(r).toMatchObject({ childStartMinute: start, childEndMinute: start + 60 });
+    }
+    expect(() =>
+      validateSelectedSlots(tariff, [slot], ['s1'], [{ slotId: 's1', childStartMinute: 1030 }]),
+    ).toThrow(/шагом 15/);
+    expect(() =>
+      validateSelectedSlots(tariff, [slot], ['s1'], [{ slotId: 's1', childStartMinute: 1095 }]),
+    ).toThrow(/за пределы/);
+    expect(() =>
+      validateSelectedSlots(tariff, [slot], ['s1'], [{ slotId: 's1', childStartMinute: 1000 }]),
+    ).toThrow(/внутри занятия/);
+  });
+  it('время не хранится, если ребёнок занимается всё занятие', () => {
+    const whole = { ...slot, endMinute: 1080 };
+    const [r] = validateSelectedSlots(tariff, [whole], ['s1']);
+    expect(r!.childStartMinute).toBeNull();
+    expect(r!.childEndMinute).toBeNull();
+  });
+});
+
+describe('типы оплаты — ваучер (Замечания 1.6)', () => {
+  it('ваучер: родитель 0, финансирование = цена, скидка не применяется', () => {
+    const p = computePrice('GROUP', D('20000'), null, D('10'), {
+      type: 'VOUCHER',
+      surchargeAmount: null,
+    });
+    expect(p.parentAmount.toFixed(2)).toBe('0.00');
+    expect(p.voucherFundingAmount.toFixed(2)).toBe('20000.00');
+    expect(p.finalPrice.toFixed(2)).toBe('20000.00');
+    expect(p.discountAmount.toFixed(2)).toBe('0.00');
+  });
+  it('ваучер с доплатой: родитель = доплата из справочника, остальное — финансирование', () => {
+    const p = computePrice('GROUP', D('20000'), null, D('0'), {
+      type: 'VOUCHER_WITH_SURCHARGE',
+      surchargeAmount: D('5000'),
+    });
+    expect(p.parentAmount.toFixed(2)).toBe('5000.00');
+    expect(p.voucherFundingAmount.toFixed(2)).toBe('15000.00');
+    expect(p.finalPrice.toFixed(2)).toBe('20000.00');
+    expect(p.surchargeAmount.toFixed(2)).toBe('0.00');
+    expect(() =>
+      computePrice('GROUP', D('3000'), null, D('0'), {
+        type: 'VOUCHER_WITH_SURCHARGE',
+        surchargeAmount: D('5000'),
+      }),
+    ).toThrow(/превышать/);
+    expect(() =>
+      computePrice('GROUP', D('3000'), null, D('0'), {
+        type: 'VOUCHER_WITH_SURCHARGE',
+        surchargeAmount: null,
+      }),
+    ).toThrow(/справочника/);
+  });
+  it('обычная оплата не меняется', () => {
+    const p = computePrice('GROUP', D('20000'), null, D('10'));
+    expect(p.finalPrice.toFixed(2)).toBe('18000.00');
+    expect(p.parentAmount.toFixed(2)).toBe('18000.00');
   });
 });

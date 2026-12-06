@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import {
   ACCOUNTING_REQUEST_TYPE_LABELS,
   OPEN_TASK_STATUSES,
@@ -11,6 +11,11 @@ import {
   TASK_KIND_LABELS,
   TASK_TRANSITIONS,
   TASK_ACTIONS,
+  MEDICAL_DOCUMENT_TYPES,
+  taskEventLabel,
+  type SuggestedAssignee,
+  type TaskAttachmentKind,
+  type TaskOperationHint,
   type AccountingRequestType,
   type Paginated,
   type RequestField,
@@ -48,6 +53,7 @@ import {
 } from './business-calendar.js';
 import { FinancialOperationsPort } from './financial-operations.port.js';
 import type {
+  AccountingAssignmentDto,
   AttachDto,
   CalendarDayDto,
   CreateTaskDto,
@@ -97,6 +103,9 @@ const DEFAULT_SETTINGS = {
   headEscalationBusinessDays: 1,
   supervisorUserId: null as string | null,
   accountingHeadUserId: null as string | null,
+  voucherAccountantUserId: null as string | null,
+  trialOffsetWindowDays: 1,
+  trialColdAfterDays: 10,
 };
 
 /** Системные задачи модуля «Группы и залы»: создаются и закрываются фоновыми проверками. */
@@ -144,6 +153,9 @@ export class TasksService {
           headEscalationBusinessDays: row.headEscalationBusinessDays,
           supervisorUserId: row.supervisorUserId,
           accountingHeadUserId: row.accountingHeadUserId,
+          voucherAccountantUserId: row.voucherAccountantUserId,
+          trialOffsetWindowDays: row.trialOffsetWindowDays,
+          trialColdAfterDays: row.trialColdAfterDays,
         }
       : { ...DEFAULT_SETTINGS };
   }
@@ -218,7 +230,19 @@ export class TasksService {
       const exists = await this.prisma.user.count({ where: { id, status: 'ACTIVE' } });
       if (!exists) throw AppException.badRequest('Сотрудник не найден или заблокирован');
     }
+    if (dto.voucherAccountantUserId)
+      await this.assertAccountant(dto.voucherAccountantUserId, organizationId);
     const data = {
+      ...(dto.voucherAccountantUserId !== undefined
+        ? { voucherAccountantUserId: dto.voucherAccountantUserId }
+        : {}),
+      // Замечания 30.11, 1.5 (Q-CF-07): окно зачёта пробного и автоперевод в «Холодную базу».
+      ...(dto.trialOffsetWindowDays !== undefined
+        ? { trialOffsetWindowDays: dto.trialOffsetWindowDays }
+        : {}),
+      ...(dto.trialColdAfterDays !== undefined
+        ? { trialColdAfterDays: dto.trialColdAfterDays }
+        : {}),
       dueBusinessDays: dto.dueBusinessDays,
       needsInfoReminderBusinessDays: dto.needsInfoReminderBusinessDays,
       headEscalationBusinessDays: dto.headEscalationBusinessDays,
@@ -498,6 +522,7 @@ export class TasksService {
       events: row.events.map((e) => ({
         id: e.id,
         action: e.action,
+        label: taskEventLabel(e.action, e.toStatus),
         fromStatus: e.fromStatus,
         toStatus: e.toStatus,
         comment: e.comment,
@@ -515,6 +540,66 @@ export class TasksService {
       },
       canComment: participant && !['DONE', 'REJECTED', 'CANCELLED'].includes(row.status),
       canAttach: participant && !['DONE', 'REJECTED', 'CANCELLED'].includes(row.status),
+      operationHint: this.operationHint(ctx, row),
+    };
+  }
+
+  /**
+   * «Выполнить из запроса»: какое действие модуля «Финансы» применимо и чем предзаполнить окно.
+   * Деньги модуль задач не проводит — операцию проводит «Финансы» (с taskId) и закрывает задачу.
+   */
+  private operationHint(ctx: AccessContext, row: DetailRow): TaskOperationHint | null {
+    if (row.kind !== 'ACCOUNTING_REQUEST' || !row.requestType || !row.childId) return null;
+    const map: Record<
+      AccountingRequestType,
+      Pick<TaskOperationHint, 'operation' | 'label' | 'adjustmentKind'>
+    > = {
+      SICK_RECALC: {
+        operation: 'RECALCULATION',
+        label: 'Провести перерасчёт по болезни',
+        adjustmentKind: 'RECALC_SICK',
+      },
+      VACATION_RECALC: {
+        operation: 'RECALCULATION',
+        label: 'Провести перерасчёт по отпуску',
+        adjustmentKind: 'RECALC_VACATION',
+      },
+      INDIVIDUAL_RECALC: {
+        operation: 'RECALCULATION',
+        label: 'Провести индивидуальный перерасчёт',
+        adjustmentKind: 'RECALC_INDIVIDUAL',
+      },
+      PAYMENT_CHECK: {
+        operation: 'PAYMENT',
+        label: 'Провести или распределить оплату',
+        adjustmentKind: null,
+      },
+      REFUND: { operation: 'REFUND', label: 'Оформить возврат', adjustmentKind: null },
+      DEBT_WRITE_OFF: {
+        operation: 'DEBT_WRITE_OFF',
+        label: 'Списать долг',
+        adjustmentKind: 'WRITE_OFF',
+      },
+      CHARGE_CORRECTION: {
+        operation: 'CHARGE_CORRECTION',
+        label: 'Исправить начисление',
+        adjustmentKind: 'CORRECTION',
+      },
+    };
+    return {
+      ...map[row.requestType],
+      taskId: row.id,
+      childId: row.childId,
+      serviceId: row.serviceId,
+      periodFrom: row.periodFrom ? dateOnly(row.periodFrom) : null,
+      periodTo: row.periodTo ? dateOnly(row.periodTo) : null,
+      amount: row.amount?.toFixed(2) ?? null,
+      paymentRef: row.paymentRef,
+      debtRef: row.debtRef,
+      available:
+        ['IN_PROGRESS', 'ON_APPROVAL'].includes(row.status) &&
+        this.finance.connected &&
+        (this.isProcessor(ctx, row) || this.isApprover(ctx, row)),
     };
   }
 
@@ -632,11 +717,26 @@ export class TasksService {
       throw AppException.badRequest('Укажите начало и окончание периода');
   }
 
+  /** Файлы формы создания: ключ — вид вложения (поле multipart). */
+  static readonly FILE_FIELDS: Record<string, TaskAttachmentKind> = {
+    supportingDocument: 'SUPPORTING_DOCUMENT',
+    receipt: 'RECEIPT',
+    application: 'APPLICATION',
+    decision: 'DECISION',
+    other: 'OTHER',
+  };
+
+  /**
+   * Создание задачи/запроса. Вложения (файлы, существующая справка ребёнка, новая справка с
+   * сохранением в медицинские документы) создаются в той же транзакции; при `submit` обязательные
+   * для типа документы проверяются до фиксации — без них запрос не создаётся вовсе.
+   */
   async create(
     ctx: AccessContext,
     user: RequestUser,
     dto: CreateTaskDto,
     client: ClientInfo,
+    files: Partial<Record<TaskAttachmentKind, UploadedFileLike[]>> = {},
   ): Promise<TaskDetail> {
     const branch = await this.policy.resolveBranch(ctx, dto.branchId, PERMISSIONS.TASKS_CREATE);
     if (dto.kind === 'ACCOUNTING_REQUEST' && !dto.requestType)
@@ -645,10 +745,14 @@ export class TasksService {
       throw AppException.badRequest('Тип запроса указывается только для запроса в отдел учёта');
     if (dto.kind === 'ACCOUNTING_REQUEST' && !dto.childId)
       throw AppException.badRequest('Запрос в отдел учёта связан с ребёнком');
+    const hasFiles = Object.values(files).some((list) => list?.length);
+    if ((hasFiles || dto.supportingChildDocumentId) && dto.kind !== 'ACCOUNTING_REQUEST')
+      throw AppException.badRequest('Вложения при создании доступны для запроса в отдел учёта');
     let childName: string | null = null;
+    let childScope: Awaited<ReturnType<ChildrenAccessPolicy['assertChild']>> | null = null;
     if (dto.childId) {
-      const scope = await this.policy.assertChild(ctx, dto.childId);
-      if (!scope.branchIds.includes(branch.id))
+      childScope = await this.policy.assertChild(ctx, dto.childId);
+      if (!childScope.branchIds.includes(branch.id))
         throw AppException.badRequest('Ребёнок не прикреплён к выбранному филиалу');
       const child = await this.prisma.child.findUniqueOrThrow({
         where: { id: dto.childId },
@@ -664,7 +768,37 @@ export class TasksService {
     }
     this.validateFields(dto, dto.kind, dto.requestType ?? null);
     const scope = { organizationId: branch.organizationId, branchId: branch.id };
-    await this.assertAssignee(dto.assigneeId, scope, dto.kind);
+
+    // Ответственный: указанный вручную либо подставленный по закреплению (Q-CF-13).
+    let assigneeId = dto.assigneeId;
+    if (!assigneeId) {
+      if (dto.kind === 'ACCOUNTING_REQUEST' && dto.childId) {
+        const suggestion = await this.resolveAssignee(dto.childId, branch, dto.serviceId);
+        assigneeId = suggestion.user?.id;
+      }
+      if (!assigneeId)
+        throw AppException.validation([
+          { field: 'assigneeId', messages: ['Выберите ответственного'] },
+        ]);
+    }
+    await this.assertAssignee(assigneeId, scope, dto.kind);
+
+    // Существующая справка: проверка принадлежности и права на вид документа.
+    if (dto.supportingChildDocumentId && dto.childId && childScope) {
+      const doc = await this.documents.findDocument(
+        ctx,
+        dto.childId,
+        dto.supportingChildDocumentId,
+        childScope,
+      );
+      if (dto.requestType === 'SICK_RECALC' && !MEDICAL_DOCUMENT_TYPES.includes(doc.documentType))
+        throw AppException.badRequest('Выберите справку из медицинских документов ребёнка');
+    }
+    if (dto.saveToMedicalDocuments && !files.SUPPORTING_DOCUMENT?.length)
+      throw AppException.badRequest(
+        'Для сохранения в медицинские документы приложите файл справки',
+      );
+
     const title =
       dto.title?.trim() ||
       [
@@ -676,40 +810,427 @@ export class TasksService {
         .filter(Boolean)
         .join(' · ');
 
-    const id = await this.prisma.$transaction(async (tx) => {
-      const task = await tx.task.create({
+    // Файлы обрабатываются и пишутся в хранилище до транзакции; при ошибке объекты удаляются.
+    const keys: string[] = [];
+    type Prepared =
+      | {
+          kind: TaskAttachmentKind;
+          type: 'file';
+          key: string;
+          buffer: Buffer;
+          mime: string;
+          name: string;
+        }
+      | {
+          kind: TaskAttachmentKind;
+          type: 'medical';
+          prepared: Awaited<ReturnType<ChildDocumentsService['prepareUpload']>>;
+        };
+    const prepared: Prepared[] = [];
+    try {
+      for (const [kind, list] of Object.entries(files) as [
+        TaskAttachmentKind,
+        UploadedFileLike[],
+      ][]) {
+        for (const [index, file] of list.entries()) {
+          if (kind === 'SUPPORTING_DOCUMENT' && dto.saveToMedicalDocuments && index === 0) {
+            const p = await this.documents.prepareUpload(
+              ctx,
+              dto.childId as string,
+              {
+                documentType: dto.medicalDocumentType ?? 'SICK_NOTE',
+                issuedAt: dto.issuedAt,
+                exemptionFrom: dto.exemptionFrom,
+                exemptionTo: dto.exemptionTo,
+              },
+              file,
+            );
+            keys.push(p.key);
+            prepared.push({ kind, type: 'medical', prepared: p });
+            continue;
+          }
+          const detected = assertUpload(file);
+          const processed = await this.images.process(file.buffer, detected, 'document');
+          const key = this.storage.buildObjectKey({
+            organizationId: branch.organizationId,
+            branchId: branch.id,
+            category: 'task-attachments',
+          });
+          await this.storage.putObject(key, processed.buffer, processed.mime);
+          keys.push(key);
+          prepared.push({
+            kind,
+            type: 'file',
+            key,
+            buffer: processed.buffer,
+            mime: processed.mime,
+            name: sanitizeFileName(file.originalname, `attachment-${randomUUID()}`),
+          });
+        }
+      }
+
+      const id = await this.prisma.$transaction(async (tx) => {
+        const task = await tx.task.create({
+          data: {
+            organizationId: branch.organizationId,
+            branchId: branch.id,
+            kind: dto.kind,
+            requestType: dto.requestType ?? null,
+            childId: dto.childId ?? null,
+            serviceId: dto.serviceId ?? null,
+            title,
+            basis: dto.basis.trim(),
+            description: dto.description?.trim() || null,
+            authorId: user.id,
+            assigneeId,
+            periodFrom: dto.periodFrom ? parseDateOnly(dto.periodFrom) : null,
+            periodTo: dto.periodTo ? parseDateOnly(dto.periodTo) : null,
+            amount: dto.amount ? new Prisma.Decimal(dto.amount) : null,
+            paymentRef: dto.paymentRef ?? null,
+            debtRef: dto.debtRef ?? null,
+            events: { create: { action: 'created', toStatus: 'DRAFT', actorId: user.id } },
+          },
+        });
+        await this.auditTask(
+          tx,
+          user,
+          task,
+          'task.created',
+          {
+            kind: dto.kind,
+            requestType: dto.requestType ?? null,
+            assigneeId,
+            autoAssigned: !dto.assigneeId,
+          },
+          client,
+        );
+        const addAttachment = async (
+          kind: TaskAttachmentKind,
+          source: 'file' | 'child_document',
+          data: { fileId?: string; childDocumentId?: string },
+        ) => {
+          const attachment = await tx.taskAttachment.create({
+            data: {
+              taskId: task.id,
+              kind,
+              fileId: data.fileId ?? null,
+              childDocumentId: data.childDocumentId ?? null,
+              addedById: user.id,
+            },
+          });
+          await tx.taskEvent.create({
+            data: { taskId: task.id, action: 'attachment', comment: null, actorId: user.id },
+          });
+          await this.auditTask(
+            tx,
+            user,
+            task,
+            'task.attachment_added',
+            { attachmentId: attachment.id, kind, source },
+            client,
+          );
+        };
+        for (const item of prepared) {
+          if (item.type === 'medical') {
+            const documentId = await this.documents.persistUpload(tx, item.prepared, user, client, {
+              viaTaskId: task.id,
+            });
+            await addAttachment(item.kind, 'child_document', { childDocumentId: documentId });
+            continue;
+          }
+          const row = await tx.storedFile.create({
+            data: {
+              organizationId: branch.organizationId,
+              storageKey: item.key,
+              originalName: item.name,
+              contentType: item.mime,
+              sizeBytes: item.buffer.length,
+              checksumSha256: createHash('sha256').update(item.buffer).digest('hex'),
+              category: 'task-attachment',
+              uploadedById: user.id,
+            },
+          });
+          await addAttachment(item.kind, 'file', { fileId: row.id });
+        }
+        if (dto.supportingChildDocumentId)
+          await addAttachment('SUPPORTING_DOCUMENT', 'child_document', {
+            childDocumentId: dto.supportingChildDocumentId,
+          });
+        if (dto.submit) {
+          const missing = await this.missingRequired(task, tx);
+          if (missing.length)
+            throw AppException.validation(
+              missing.map((f) => ({
+                field: f,
+                messages: [`Обязательное поле: ${REQUEST_FIELD_LABELS[f]}`],
+              })),
+            );
+          // Отправка — в той же транзакции: при любой ошибке не остаётся ни черновика, ни файлов.
+          const now = new Date();
+          const settings = await this.settings(task.organizationId, tx);
+          const calendar = await this.calendar(task.organizationId, tx);
+          const { timeZone } = await tx.branch.findUniqueOrThrow({
+            where: { id: branch.id },
+            select: { timeZone: true },
+          });
+          await tx.task.update({
+            where: { id: task.id },
+            data: {
+              status: 'SUBMITTED',
+              submittedAt: now,
+              dueAt: addBusinessDays(now, settings.dueBusinessDays, timeZone, calendar),
+            },
+          });
+          await tx.taskEvent.create({
+            data: {
+              taskId: task.id,
+              action: 'submit',
+              fromStatus: 'DRAFT',
+              toStatus: 'SUBMITTED',
+              actorId: user.id,
+            },
+          });
+          await this.auditTask(
+            tx,
+            user,
+            task,
+            'task.submit',
+            { from: 'DRAFT', to: 'SUBMITTED', comment: null, financialOperationRef: null },
+            client,
+          );
+          await this.notifyOnTransition(tx, task as unknown as ListRow, 'submit', user.id);
+        }
+        return task.id;
+      });
+      return this.get(ctx, id);
+    } catch (error) {
+      await Promise.all(keys.map((key) => this.storage.deleteObject(key).catch(() => undefined)));
+      throw error;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Автоответственный и закрепления «учёт ↔ тренеры» (Замечания 30.11, 1.9; Q-CF-13)
+  // ---------------------------------------------------------------------------
+  private async isEligible(
+    userId: string,
+    scope: { organizationId: string; branchId: string },
+    kind: string,
+  ) {
+    try {
+      await this.assertAssignee(userId, scope, kind);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Правило подстановки: у ребёнка есть действующая услуга с типом оплаты, отличным от обычного, —
+   * ответственный по ваучерам; иначе тренеры действующих услуг → их закрепления; ровно один
+   * сотрудник — подставляется; иначе null с причиной.
+   */
+  private async resolveAssignee(
+    childId: string,
+    branch: { id: string; organizationId: string },
+    serviceId?: string,
+  ): Promise<SuggestedAssignee> {
+    const none = (
+      reason: NonNullable<SuggestedAssignee['reason']>,
+      message: string,
+    ): SuggestedAssignee => ({ user: null, source: null, reason, message });
+    const services = await this.prisma.childService.findMany({
+      where: {
+        childId,
+        branchId: branch.id,
+        status: 'ACTIVE',
+        ...(serviceId ? { id: serviceId } : {}),
+      },
+      select: { paymentType: true, coachId: true, group: { select: { coachId: true } } },
+    });
+    const scope = { organizationId: branch.organizationId, branchId: branch.id };
+    const toUser = async (userId: string, source: 'VOUCHER_ACCOUNTANT' | 'COACH_ASSIGNMENT') => {
+      if (!(await this.isEligible(userId, scope, 'ACCOUNTING_REQUEST')))
+        return none('NOT_ELIGIBLE', 'Закреплённый сотрудник не обрабатывает запросы этого филиала');
+      const user = await this.prisma.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: { id: true, fullName: true },
+      });
+      return { user, source, reason: null, message: null } satisfies SuggestedAssignee;
+    };
+    if (services.some((svc) => svc.paymentType !== 'REGULAR')) {
+      const settings = await this.settings(branch.organizationId);
+      if (!settings.voucherAccountantUserId)
+        return none('NO_VOUCHER_ACCOUNTANT', 'Ответственный по ваучерам не задан в настройках');
+      return toUser(settings.voucherAccountantUserId, 'VOUCHER_ACCOUNTANT');
+    }
+    const coachIds = [
+      ...new Set(
+        services.map((svc) => svc.coachId ?? svc.group?.coachId).filter((v): v is string => !!v),
+      ),
+    ];
+    if (!coachIds.length) return none('NO_COACH', 'У ребёнка нет действующей услуги с тренером');
+    const rows = await this.prisma.accountingCoachAssignment.findMany({
+      where: { organizationId: branch.organizationId, coachId: { in: coachIds }, validTo: null },
+      select: { userId: true },
+    });
+    const userIds = [...new Set(rows.map((r) => r.userId))];
+    if (!userIds.length)
+      return none('NO_ASSIGNMENT', 'Для тренеров ребёнка не закреплён сотрудник отдела учёта');
+    if (userIds.length > 1)
+      return none(
+        'AMBIGUOUS',
+        'У тренеров ребёнка разные закреплённые сотрудники — выберите вручную',
+      );
+    return toUser(userIds[0] as string, 'COACH_ASSIGNMENT');
+  }
+
+  async suggestAssignee(
+    ctx: AccessContext,
+    query: { childId: string; branchId: string; serviceId?: string },
+  ): Promise<SuggestedAssignee> {
+    const branch = await this.policy.resolveBranch(ctx, query.branchId, PERMISSIONS.TASKS_CREATE);
+    const scope = await this.policy.assertChild(ctx, query.childId);
+    if (!scope.branchIds.includes(branch.id))
+      throw AppException.badRequest('Ребёнок не прикреплён к выбранному филиалу');
+    return this.resolveAssignee(query.childId, branch, query.serviceId);
+  }
+
+  /** Сотрудник учёта: активен и обрабатывает запросы (tasks.process) в организации. */
+  private async assertAccountant(userId: string, organizationId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { status: true },
+    });
+    if (!user || user.status !== 'ACTIVE')
+      throw AppException.badRequest('Сотрудник не найден или заблокирован');
+    const branches = await this.prisma.branch.findMany({
+      where: { organizationId },
+      select: { id: true },
+    });
+    const ctx = await this.access.loadContext(userId);
+    if (
+      !ctx.canAccessAny(
+        PERMISSIONS.TASKS_PROCESS,
+        organizationId,
+        branches.map((b) => b.id),
+      )
+    )
+      throw AppException.badRequest('Сотрудник не обрабатывает запросы этой организации');
+  }
+
+  private assertOrgConfigure(ctx: AccessContext, organizationId: string) {
+    if (!ctx.canAccess(PERMISSIONS.TASKS_CONFIGURE, { organizationId }))
+      throw AppException.notFound('Организация не найдена');
+  }
+
+  async accountingAssignments(ctx: AccessContext, organizationId: string, history = false) {
+    this.assertOrgConfigure(ctx, organizationId);
+    const rows = await this.prisma.accountingCoachAssignment.findMany({
+      where: { organizationId, ...(history ? {} : { validTo: null }) },
+      orderBy: [{ validFrom: 'desc' }],
+      include: {
+        coach: { select: { id: true, fullName: true } },
+        user: person,
+      },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      coach: r.coach,
+      user: r.user,
+      validFrom: r.validFrom.toISOString(),
+      validTo: r.validTo?.toISOString() ?? null,
+    }));
+  }
+
+  /** Смена закрепления = закрытие действующей строки и новая строка (в одной транзакции). */
+  async setAccountingAssignment(
+    ctx: AccessContext,
+    user: RequestUser,
+    organizationId: string,
+    dto: AccountingAssignmentDto,
+    client: ClientInfo,
+  ) {
+    this.assertOrgConfigure(ctx, organizationId);
+    const coach = await this.prisma.coach.findFirst({
+      where: { id: dto.coachId, organizationId, status: 'ACTIVE' },
+      select: { id: true },
+    });
+    if (!coach) throw AppException.badRequest('Тренер не найден в организации');
+    await this.assertAccountant(dto.userId, organizationId);
+    await this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const current = await tx.accountingCoachAssignment.findFirst({
+        where: { coachId: dto.coachId, validTo: null },
+      });
+      if (current?.userId === dto.userId)
+        throw AppException.conflict('Этот сотрудник уже закреплён за тренером');
+      if (current)
+        await tx.accountingCoachAssignment.update({
+          where: { id: current.id },
+          data: { validTo: now, closedById: user.id },
+        });
+      const row = await tx.accountingCoachAssignment.create({
         data: {
-          organizationId: branch.organizationId,
-          branchId: branch.id,
-          kind: dto.kind,
-          requestType: dto.requestType ?? null,
-          childId: dto.childId ?? null,
-          serviceId: dto.serviceId ?? null,
-          title,
-          basis: dto.basis.trim(),
-          description: dto.description?.trim() || null,
-          authorId: user.id,
-          assigneeId: dto.assigneeId,
-          periodFrom: dto.periodFrom ? parseDateOnly(dto.periodFrom) : null,
-          periodTo: dto.periodTo ? parseDateOnly(dto.periodTo) : null,
-          amount: dto.amount ? new Prisma.Decimal(dto.amount) : null,
-          paymentRef: dto.paymentRef ?? null,
-          debtRef: dto.debtRef ?? null,
-          events: { create: { action: 'created', toStatus: 'DRAFT', actorId: user.id } },
+          organizationId,
+          coachId: dto.coachId,
+          userId: dto.userId,
+          validFrom: now,
+          createdById: user.id,
         },
       });
-      await this.auditTask(
+      await this.audit.record(
+        {
+          actorUserId: user.id,
+          action: 'accounting_assignment.set',
+          entityType: 'Organization',
+          entityId: organizationId,
+          organizationId,
+          data: {
+            assignmentId: row.id,
+            coachId: dto.coachId,
+            userId: dto.userId,
+            previousUserId: current?.userId ?? null,
+          },
+          client,
+        },
         tx,
-        user,
-        task,
-        'task.created',
-        { kind: dto.kind, requestType: dto.requestType ?? null, assigneeId: dto.assigneeId },
-        client,
       );
-      return task.id;
     });
-    if (dto.submit) return this.transition(ctx, user, id, 'submit', undefined, undefined, client);
-    return this.get(ctx, id);
+    return this.accountingAssignments(ctx, organizationId);
+  }
+
+  async closeAccountingAssignment(
+    ctx: AccessContext,
+    user: RequestUser,
+    organizationId: string,
+    id: string,
+    client: ClientInfo,
+  ) {
+    this.assertOrgConfigure(ctx, organizationId);
+    await this.prisma.$transaction(async (tx) => {
+      const current = await tx.accountingCoachAssignment.findFirst({
+        where: { id, organizationId, validTo: null },
+      });
+      if (!current) throw AppException.notFound('Закрепление не найдено');
+      await tx.accountingCoachAssignment.update({
+        where: { id },
+        data: { validTo: new Date(), closedById: user.id },
+      });
+      await this.audit.record(
+        {
+          actorUserId: user.id,
+          action: 'accounting_assignment.closed',
+          entityType: 'Organization',
+          entityId: organizationId,
+          organizationId,
+          data: { assignmentId: id, coachId: current.coachId, userId: current.userId },
+          client,
+        },
+        tx,
+      );
+    });
+    return this.accountingAssignments(ctx, organizationId);
   }
 
   async updateDraft(
@@ -820,9 +1341,21 @@ export class TasksService {
       !(action === 'cancel' && task.status === 'DRAFT') &&
       !comment?.trim()
     )
-      throw AppException.validation([
-        { field: 'comment', messages: ['Укажите комментарий или основание'] },
-      ]);
+      throw new AppException(
+        'VALIDATION_ERROR',
+        action === 'reject' ? 'Укажите причину отклонения' : 'Укажите комментарий или основание',
+        HttpStatus.BAD_REQUEST,
+        [
+          {
+            field: 'comment',
+            messages: [
+              action === 'reject'
+                ? 'Укажите причину отклонения'
+                : 'Укажите комментарий или основание',
+            ],
+          },
+        ],
+      );
 
     let operationRef: string | null = null;
     if (task.kind === 'ACCOUNTING_REQUEST' && FINAL_ACTIONS.includes(action)) {

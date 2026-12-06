@@ -22,6 +22,8 @@ export interface RosterEntry {
   source: 'SERVICE' | 'TRIAL' | 'INDIVIDUAL';
   serviceIds: string[];
   trialBookingId: string | null;
+  /** Время ребёнка внутри занятия группы (Замечания 1.4); null — всё занятие. */
+  childTime: { startMinute: number; endMinute: number } | null;
 }
 
 export interface ConditionRow {
@@ -30,6 +32,8 @@ export interface ConditionRow {
   validFrom: string;
   validTo: string | null;
   slotIds: string[];
+  /** Время ребёнка по слотам (только слоты с заданным временем). */
+  childTimes?: Record<string, { startMinute: number; endMinute: number }>;
   service: { childId: string; startDate: string; endedOn: string | null };
 }
 
@@ -54,8 +58,16 @@ export function rosterOf(
     source: RosterEntry['source'],
     serviceId: string | null,
     trialBookingId: string | null = null,
+    childTime: RosterEntry['childTime'] = null,
   ) => {
-    const entry = byChild.get(childId) ?? { childId, source, serviceIds: [], trialBookingId: null };
+    const entry: RosterEntry = byChild.get(childId) ?? {
+      childId,
+      source,
+      serviceIds: [],
+      trialBookingId: null,
+      childTime: null,
+    };
+    if (childTime && !entry.childTime) entry.childTime = childTime;
     if (serviceId && !entry.serviceIds.includes(serviceId)) entry.serviceIds.push(serviceId);
     if (trialBookingId) entry.trialBookingId = trialBookingId;
     byChild.set(childId, entry);
@@ -68,7 +80,14 @@ export function rosterOf(
       if (c.service.startDate > date) continue;
       if (c.service.endedOn !== null && c.service.endedOn < date) continue;
       if (lesson.kind === 'REGULAR' && root.slotId && !c.slotIds.includes(root.slotId)) continue;
-      add(c.service.childId, 'SERVICE', c.serviceId);
+      add(
+        c.service.childId,
+        'SERVICE',
+        c.serviceId,
+        null,
+        (lesson.kind === 'REGULAR' && root.slotId ? c.childTimes?.[root.slotId] : undefined) ??
+          null,
+      );
     }
   }
   if (lesson.kind === 'INDIVIDUAL' && lesson.childId) add(lesson.childId, 'INDIVIDUAL', null);
@@ -141,7 +160,9 @@ export class RosterService {
               groupId: true,
               validFrom: true,
               validTo: true,
-              slots: { select: { slotId: true } },
+              slots: {
+                select: { slotId: true, childStartMinute: true, childEndMinute: true },
+              },
               service: { select: { childId: true, startDate: true, endedOn: true } },
             },
           })
@@ -157,6 +178,14 @@ export class RosterService {
       validFrom: dateOnly(c.validFrom),
       validTo: c.validTo ? dateOnly(c.validTo) : null,
       slotIds: c.slots.map((s) => s.slotId),
+      childTimes: Object.fromEntries(
+        c.slots
+          .filter((s) => s.childStartMinute !== null && s.childEndMinute !== null)
+          .map((s) => [
+            s.slotId,
+            { startMinute: s.childStartMinute as number, endMinute: s.childEndMinute as number },
+          ]),
+      ),
       service: {
         childId: c.service.childId,
         startDate: dateOnly(c.service.startDate),

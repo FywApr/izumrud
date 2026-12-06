@@ -6,7 +6,7 @@ import { useAuth } from '@/shared/auth/auth-context';
 import { useMessages, type Messages } from '@/shared/i18n';
 
 const TABS: {
-  key: keyof Messages['settings'];
+  key: keyof Messages['settings'] | 'workStatuses' | 'riskSettings' | 'taskSettings';
   path: string;
   end?: boolean;
   permission?: PermissionCode;
@@ -16,7 +16,17 @@ const TABS: {
   { key: 'roles', path: '/settings/roles', permission: PERMISSIONS.ACCESS_READ },
   { key: 'audit', path: '/settings/audit', permission: PERMISSIONS.AUDIT_READ },
   { key: 'templates', path: '/settings/templates', permission: PERMISSIONS.TEMPLATES_MANAGE },
+  { key: 'workStatuses', path: '/settings/work-statuses', permission: PERMISSIONS.CHILDREN_READ },
+  { key: 'riskSettings', path: '/settings/risk', permission: PERMISSIONS.CHILDREN_READ },
+  { key: 'taskSettings', path: '/settings/task-settings', permission: PERMISSIONS.TASKS_CONFIGURE },
 ];
+
+function tabLabel(m: Messages, key: (typeof TABS)[number]['key']): string {
+  if (key === 'workStatuses') return m.care.workStatuses.tab;
+  if (key === 'riskSettings') return m.care.riskSettings.tab;
+  if (key === 'taskSettings') return m.care.taskSettings.tab;
+  return m.settings[key];
+}
 
 export function SettingsLayout() {
   const m = useMessages();
@@ -40,7 +50,7 @@ export function SettingsLayout() {
                   )
                 }
               >
-                {m.settings[tab.key]}
+                {tabLabel(m, tab.key)}
               </NavLink>
             </li>
           ))}

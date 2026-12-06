@@ -43,12 +43,13 @@ export const PRIMARY_CATEGORIES: readonly TariffCategory[] = [
 // ---------------------------------------------------------------------------
 // Начисления (ТЗ 2.2.4–2.2.6)
 // ---------------------------------------------------------------------------
-export const CHARGE_KINDS = ['MONTHLY', 'ONE_TIME', 'MANUAL'] as const;
+export const CHARGE_KINDS = ['MONTHLY', 'ONE_TIME', 'MANUAL', 'TRIAL'] as const;
 export type ChargeKind = (typeof CHARGE_KINDS)[number];
 export const CHARGE_KIND_LABELS: Record<ChargeKind, string> = {
   MONTHLY: 'Ежемесячное',
   ONE_TIME: 'Разовое',
   MANUAL: 'Ручное',
+  TRIAL: 'Пробное занятие',
 };
 
 export const CHARGE_STATUSES = ['UNPAID', 'PARTIAL', 'PAID', 'RECALCULATED'] as const;
@@ -62,7 +63,7 @@ export const CHARGE_STATUS_LABELS: Record<ChargeStatus, string> = {
 
 /** Входные данные и результат расчёта начисления — сохраняются, сумма восстанавливается. */
 export interface ChargeCalculation {
-  mode: 'FULL' | 'PRORATED' | 'ONE_TIME' | 'MANUAL';
+  mode: 'FULL' | 'PRORATED' | 'ONE_TIME' | 'MANUAL' | 'TRANSFER' | 'TRIAL';
   /** Цена тарифа по условиям услуги (историческая). */
   basePrice: string;
   /** Доплата родителя («Ваучер с доплатой»). */
@@ -93,6 +94,29 @@ export interface ChargeCalculation {
   /** Сумма к оплате родителем (образует задолженность). */
   total: string;
   notes: string[];
+  /**
+   * Части месяца при переводе (Замечания 30.11, 1.1): тренер, условия, даты, занятия, сумма —
+   * данные для расчёта зарплаты тренеров.
+   */
+  segments?: MonthSegment[];
+}
+
+/** Часть расчётного месяца по одной версии условий (перевод между группами). */
+export interface MonthSegment {
+  conditionId: string | null;
+  coachId: string | null;
+  tariffId: string | null;
+  from: string;
+  to: string;
+  weekdays: number[];
+  /** Занятия месяца по расписанию этой версии условий (знаменатель). */
+  lessonsInMonth: number;
+  /** Занятия части. */
+  lessons: number;
+  /** Месячная цена части (часть родителя, после скидки). */
+  monthlyPrice: string;
+  /** Сумма части (части в сумме дают итог месяца, округление — до тиына, половина вверх). */
+  amount: string;
 }
 
 export interface ChargeListItem {
@@ -101,7 +125,8 @@ export interface ChargeListItem {
   kind: ChargeKind;
   child: { id: string; fullName: string; code: string };
   branch: { id: string; name: string };
-  service: { id: string; category: TariffCategory };
+  /** `id = null` — начисление пробного занятия (услуги ребёнка нет). */
+  service: { id: string | null; category: TariffCategory };
   tariff: { id: string; name: string };
   /** YYYY-MM */
   period: string;
@@ -144,6 +169,9 @@ export const ADJUSTMENT_KINDS = [
   'RECALC_TRANSFER',
   'CORRECTION',
   'WRITE_OFF',
+  'PRICE_CHANGE',
+  'TRIAL_OFFSET',
+  'TRIAL_CANCEL',
 ] as const;
 export type AdjustmentKind = (typeof ADJUSTMENT_KINDS)[number];
 export const ADJUSTMENT_KIND_LABELS: Record<AdjustmentKind, string> = {
@@ -153,6 +181,9 @@ export const ADJUSTMENT_KIND_LABELS: Record<AdjustmentKind, string> = {
   RECALC_TRANSFER: 'Перерасчёт при переводе',
   CORRECTION: 'Корректировка начисления',
   WRITE_OFF: 'Списание долга',
+  PRICE_CHANGE: 'Изменение цены тарифа',
+  TRIAL_OFFSET: 'Зачёт оплаты пробного в абонемент',
+  TRIAL_CANCEL: 'Отмена записи на пробное',
 };
 /** Перерасчёты (уменьшают начисленный доход) — в отличие от списания долга (ТЗ 2.2.17). */
 export const RECALC_ADJUSTMENT_KINDS: readonly AdjustmentKind[] = [
@@ -193,6 +224,8 @@ export interface AllocationView {
   source: 'PAYMENT' | 'BALANCE';
   amount: string;
   explicit: boolean;
+  /** Автозачёт остатка при ежемесячном начислении (Замечания 30.11, 1.1). */
+  automatic: boolean;
   author: { id: string; fullName: string } | null;
   createdAt: string;
   revokedAt: string | null;
@@ -201,6 +234,8 @@ export interface AllocationView {
 }
 
 export interface ChargeDetail extends ChargeListItem {
+  /** Запись на пробное, по которой выставлено начисление (kind = TRIAL). */
+  trialBookingId: string | null;
   calculation: ChargeCalculation;
   voucherFunding: string;
   reason: string | null;
@@ -637,37 +672,92 @@ export interface RecalcDecisionInput {
   comment: string;
 }
 
-/** Перевод в середине месяца: две части и предпросмотр по правилу Google Docs (ТЗ 2.1.13). */
+/**
+ * Перевод в середине месяца (Замечания 30.11, 1.1; Q-CF-03/04): стоимость каждой части =
+ * цена части ÷ все занятия месяца по расписанию этой части × занятия части. Неизменный тариф
+ * (тот же тариф и та же цена) — за месяц ровно цена. Проведение — только согласованием заявления.
+ */
+export interface TransferRecalcPart extends MonthSegment {
+  /** Календарных дней части (справочно). */
+  days: number;
+}
+
 export interface TransferRecalcPreview {
   transferId: string;
   month: string;
   daysInMonth: number;
-  before: { from: string; to: string; days: number; monthlyPrice: string; amount: string } | null;
-  after: { from: string; to: string; days: number; monthlyPrice: string; amount: string };
-  cap: string;
+  before: TransferRecalcPart | null;
+  after: TransferRecalcPart;
+  /** Части месяца с тренером и условиями — данные для расчёта зарплаты. */
+  segments: MonthSegment[];
+  /** Тариф и цена не менялись — итог ровно цена. */
+  sameTariff: boolean;
   total: string;
-  capped: boolean;
   charged: { chargeId: string; number: string; net: string } | null;
   difference: string;
   ruleSource: string;
   ruleNotice: string;
   alreadyPosted: boolean;
+  /** Прежнее правило (календарные дни, предел — более дорогой абонемент): только справка, не применяется. */
+  legacyDaysRule: { total: string; cap: string; capped: boolean; source: string };
 }
 
 // ---------------------------------------------------------------------------
 // Массовый перерасчёт тарифа (ТЗ 2.2.1)
 // ---------------------------------------------------------------------------
-export interface MassRecalcInput {
-  priceVersionId: string;
+/** Новая цена при изменении задним числом: версия цены создаётся при подтверждении. */
+export interface MassRecalcPriceInput {
+  amount: string;
+  /** Первое число текущего или прошлого месяца. */
   effectiveFrom: string;
+  scope: 'NETWORK' | 'CITY' | 'BRANCHES';
+  city?: string;
+  branchIds?: string[];
+  coachCategoryId?: string;
+  surchargeAmount?: string;
+  comment?: string;
+}
+
+export interface MassRecalcInput {
+  /** Обычный путь: существующая версия цены и 1-е число будущего месяца. */
+  priceVersionId?: string;
+  effectiveFrom?: string;
   reason: string;
   requestKey: string;
+  /**
+   * Задним числом (Замечания 30.11, 1.2): вместо `priceVersionId` передаётся новая цена `price`.
+   * Требует права `finance.tariffs.price_retroactive` и причины; начисления прошлых месяцев не
+   * изменяются — разница проводится корректировками PRICE_CHANGE в текущем периоде.
+   */
+  retroactive?: boolean;
+  price?: MassRecalcPriceInput;
+}
+
+/** Начисление, затронутое изменением цены задним числом. */
+export interface MassRecalcChargeRow {
+  chargeId: string;
+  number: string;
+  period: string;
+  serviceId: string | null;
+  child: { id: string; fullName: string };
+  branch: { id: string; name: string };
+  /** Сумма начисления при выставлении и итог с учётом прежних корректировок. */
+  oldAmount: string;
+  oldNet: string;
+  /** Сумма начисления, рассчитанная по новой цене (пропорция и скидка — из расчёта начисления). */
+  newAmount: string;
+  /** newAmount − oldAmount: положительная увеличивает долг, отрицательная — возвращает оплату на счёт. */
+  difference: string;
+  newNet: string;
+  paid: string;
+  note: string | null;
 }
 
 export interface MassRecalcPreview {
   tariff: { id: string; name: string };
   priceVersion: { id: string; amount: string; effectiveFrom: string; scope: string };
   effectiveFrom: string;
+  retroactive: boolean;
   services: number;
   children: number;
   rows: {
@@ -679,17 +769,24 @@ export interface MassRecalcPreview {
     oldFinal: string;
     newFinal: string;
   }[];
+  /** Только задним числом: начисления и итоговая разница. */
+  charges: MassRecalcChargeRow[];
+  totalDifference: string;
   skipped: { serviceId: string; reason: string }[];
+  skippedCharges: { chargeId: string; number: string; reason: string }[];
 }
 
 export interface MassRecalcView {
   id: string;
   tariffId: string;
   priceVersionId: string;
+  previousPriceVersionId: string | null;
   effectiveFrom: string;
   reason: string;
   services: number;
   children: number;
+  retroactive: boolean;
+  adjustmentsTotal: string | null;
   author: { id: string; fullName: string } | null;
   createdAt: string;
 }
@@ -890,4 +987,65 @@ export interface FinanceSettingsView {
   organizationId: string;
   /** С какого месяца выполняется автоначисление (YYYY-MM); null — не запущено. */
   accrualStartMonth: string | null;
+  /** Автозачёт доступного остатка лицевого счёта в ежемесячное начисление (Замечания 30.11, 1.1). */
+  autoOffsetOnAccrual: boolean;
+}
+
+/** «К оплате» при оформлении абонемента (Замечания 30.11, 1.1): оплата — полная цена. */
+export interface EnrollmentPayable {
+  serviceId: string;
+  /** Расчётный месяц (YYYY-MM). */
+  month: string;
+  /** Полная цена абонемента (часть родителя) — столько платит родитель. */
+  fullPrice: string;
+  /** Стоимость месяца по занятиям ребёнка (начисление); null — начисления нет (ручная категория). */
+  monthCharge: string | null;
+  mode: ChargeCalculation['mode'] | null;
+  /** Ожидаемый остаток на лицевом счёте после оплаты полной цены: полная цена − начисление месяца. */
+  expectedBalanceRemainder: string;
+  chargeId: string | null;
+  /** Остаток будет автоматически засчитан при ежемесячном начислении следующего месяца. */
+  autoOffsetNextMonth: boolean;
+  /** К оплате без учёта зачёта пробного. */
+  trialOffset: TrialOffsetCandidate | null;
+}
+
+// ---------------------------------------------------------------------------
+// Платное пробное: зачёт оплаты в абонемент (Замечания 30.11, 1.5)
+// ---------------------------------------------------------------------------
+export interface TrialOffsetCandidate {
+  trialBookingId: string;
+  chargeId: string;
+  chargeNumber: string;
+  lessonDate: string;
+  /** Оплаченная стоимость пробного — сумма зачёта. */
+  amount: string;
+  /** Последний день окна зачёта (включительно, в зоне филиала). */
+  windowEnd: string;
+  /** Окно истекло: зачёт только по решению руководителя (право + причина). */
+  late: boolean;
+  canApplyLate: boolean;
+}
+
+export interface TrialOffsetInput {
+  trialBookingId: string;
+  serviceId: string;
+  requestKey: string;
+  /** Обязательна при зачёте после окна. */
+  reason?: string | null;
+}
+
+export interface TrialOffsetResult {
+  id: string;
+  trialBookingId: string;
+  serviceId: string;
+  chargeId: string;
+  /** Оплата пробного, возвращённая на лицевой счёт корректировкой. */
+  amount: string;
+  /** Зачтено в начисление абонемента. */
+  allocated: string;
+  /** Осталось на лицевом счёте (если начисление меньше оплаты пробного). */
+  toBalance: string;
+  late: boolean;
+  duplicate: boolean;
 }

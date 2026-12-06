@@ -226,6 +226,15 @@ export class AttendanceHistoryQueryDto {
 
 export class TrialBookingDto {
   @ApiProperty() @IsUUID() childId: string;
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Тариф «Пробное»; если единственный подходящий — подставляется автоматически',
+  })
+  @IsOptional()
+  @emptyToNull
+  @ValidateIf((_, v) => v !== null)
+  @IsUUID()
+  tariffId?: string | null;
   @ApiPropertyOptional({ nullable: true, description: 'Занятие группы' })
   @IsOptional()
   @emptyToNull

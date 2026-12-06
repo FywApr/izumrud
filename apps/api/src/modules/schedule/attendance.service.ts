@@ -119,6 +119,7 @@ export class AttendanceService {
           source: 'SERVICE',
           serviceIds: [],
           trialBookingId: null,
+          childTime: null,
         });
     const childIds = entries.map((e) => e.childId);
     const date = dateOnly(row.date);
@@ -150,6 +151,12 @@ export class AttendanceService {
             code: c?.code ?? '',
           },
           source: e.source,
+          childTime: e.childTime
+            ? {
+                ...e.childTime,
+                durationMinutes: e.childTime.endMinute - e.childTime.startMinute,
+              }
+            : null,
           services: services
             .filter((s) => e.serviceIds.includes(s.id))
             .map((s) => ({ id: s.id, tariffName: s.tariff.name, category: s.category })),

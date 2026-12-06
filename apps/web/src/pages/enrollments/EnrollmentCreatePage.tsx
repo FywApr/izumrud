@@ -6,20 +6,29 @@ import {
   VOUCHER_CATEGORIES,
   type DiscountInput,
   type QuoteRequest,
+  type ServicePaymentType,
 } from '@izumrud/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { ChildPicker, type PickedEntity } from '@/components/children-parents/EntityPicker';
 import { PageHeader } from '@/components/common/PageHeader';
+import { ChildTimePicker } from '@/components/enrollments/ChildTimePicker';
 import { DiscountFields } from '@/components/enrollments/DiscountFields';
 import { PriceBreakdown } from '@/components/enrollments/PriceBreakdown';
 import { SlotPicker } from '@/components/enrollments/SlotPicker';
 import { TariffCategoryBadge } from '@/components/enrollments/badges';
+import {
+  EMPTY_CHILD_TIME,
+  resolveChildTimes,
+  type ChildTimeState,
+} from '@/components/enrollments/child-time';
 import { discountComplete } from '@/components/enrollments/discount';
 import { todayAlmaty } from '@/components/enrollments/schedule';
+import { EnrollmentPayableSummary } from '@/components/finance/EnrollmentPayableSummary';
+import { TrialOffsetBlock } from '@/components/finance/TrialOffsetBlock';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -38,6 +47,7 @@ import { useAuth } from '@/shared/auth/auth-context';
 import { enrollmentsApi } from '@/shared/api/enrollments-api';
 import { toApiError } from '@/shared/api/errors';
 import { useMessages } from '@/shared/i18n';
+import { formatDate, formatMoney } from '@/shared/lib/format';
 
 /** Значение «без группы» для индивидуальных занятий и постановки программ. */
 const NO_GROUP = '__none__';
@@ -68,14 +78,81 @@ function Step({
   );
 }
 
+function TariffOption({
+  tariff: t,
+  selected,
+  onSelect,
+}: {
+  tariff: {
+    id: string;
+    name: string;
+    category: import('@izumrud/shared').TariffCategory;
+    lessonsPerWeek: number | null;
+    lessonDurationMinutes: number | null;
+    level: import('@izumrud/shared').TrainingLevel | null;
+    legacy: boolean;
+    compatible: boolean;
+    incompatibilityReason: string | null;
+  };
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const m = useMessages().en;
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      disabled={!t.compatible}
+      onClick={onSelect}
+      title={t.incompatibilityReason ?? undefined}
+      className={cn(
+        'flex min-h-16 min-w-0 flex-col items-start gap-1 rounded-xl border p-3 text-left text-sm transition-colors',
+        selected
+          ? 'border-primary bg-accent/50 ring-2 ring-primary/30'
+          : 'border-border bg-card hover:border-primary/50',
+        !t.compatible && 'cursor-not-allowed opacity-60 hover:border-border',
+      )}
+    >
+      <span className="flex w-full items-start justify-between gap-2">
+        <span className="min-w-0 font-semibold break-words">{t.name}</span>
+        <span className="flex shrink-0 flex-wrap items-center gap-1">
+          {t.legacy ? (
+            <span className="rounded-lg bg-muted px-2 py-1 text-xs text-muted-foreground">
+              {m.cf.legacyTariff}
+            </span>
+          ) : null}
+          <TariffCategoryBadge category={t.category} />
+        </span>
+      </span>
+      <span className="text-xs text-muted-foreground">
+        {[
+          t.lessonsPerWeek ? m.common.perWeek(t.lessonsPerWeek) : null,
+          t.lessonDurationMinutes ? m.common.minutes(t.lessonDurationMinutes) : null,
+          t.level ? TRAINING_LEVEL_LABELS[t.level] : null,
+        ]
+          .filter(Boolean)
+          .join(' · ') || TARIFF_CATEGORY_LABELS[t.category]}
+      </span>
+      {!t.compatible && t.incompatibilityReason ? (
+        <span className="text-xs text-amber-700">
+          {m.form.incompatible}: {t.incompatibilityReason}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
 /**
- * «Оформить абонемент» (ТЗ 2.1.7): каскад филиал → тренер → группа → тариф → дни, скидка,
- * длительность и дата начала. Стоимость и тип продажи рассчитывает сервер; при сохранении все
- * условия проверяются повторно.
+ * «Оформить абонемент» (ТЗ 2.1.7; замечания 30.11.2026, 1.3): каскад филиал → тренер → группа →
+ * дни занятий → тариф (только подходящие по дням), тип оплаты, время ребёнка, скидка, длительность
+ * в календарных месяцах и дата начала. Стоимость и тип продажи рассчитывает сервер; при
+ * сохранении все условия проверяются повторно.
  */
 export function EnrollmentCreatePage() {
   const { can } = useAuth();
   const m = useMessages().en;
+  const cf = m.cf;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [params] = useSearchParams();
@@ -92,6 +169,11 @@ export function EnrollmentCreatePage() {
   const [startDate, setStartDate] = useState(todayAlmaty());
   const [comment, setComment] = useState('');
   const [voucherNumber, setVoucherNumber] = useState('');
+  const [voucherTouched, setVoucherTouched] = useState(false);
+  const [paymentType, setPaymentType] = useState<ServicePaymentType>('REGULAR');
+  const [surchargeOptionId, setSurchargeOptionId] = useState('');
+  const [childTime, setChildTime] = useState<ChildTimeState>(EMPTY_CHILD_TIME);
+  const [showIncompatible, setShowIncompatible] = useState(false);
 
   // Ребёнок из карточки — без повторного ввода; филиал по умолчанию — филиал ребёнка.
   const preset = useQuery({
@@ -117,24 +199,45 @@ export function EnrollmentCreatePage() {
       : '') ||
     (branches.data?.length === 1 ? branches.data[0]!.id : '');
 
+  const sortedSlotIds = [...slotIds].sort();
   const options = useQuery({
-    queryKey: ['enrollment-options', effectiveBranch, coachId, groupId],
+    queryKey: ['enrollment-options', effectiveBranch, coachId, groupId, sortedSlotIds],
     queryFn: () =>
       enrollmentsApi.options({
         branchId: effectiveBranch,
         coachId: coachId === ALL_COACHES ? undefined : coachId,
         groupId: groupId && groupId !== NO_GROUP ? groupId : undefined,
+        slotIds: groupId && groupId !== NO_GROUP ? sortedSlotIds : undefined,
       }),
     enabled: Boolean(effectiveBranch),
     placeholderData: keepPreviousData,
   });
   const group = options.data?.groups.find((g) => g.id === groupId) ?? null;
-  const tariff = options.data?.tariffs.find((t) => t.id === tariffId) ?? null;
-  const voucher = tariff !== null && VOUCHER_CATEGORIES.includes(tariff.category);
+  // Тариф выбирается после дней; несовместимый с текущими днями тариф не сохраняется.
+  const tariff = (() => {
+    const found = options.data?.tariffs.find((t) => t.id === tariffId) ?? null;
+    return found && found.compatible ? found : null;
+  })();
+  const tariffsReady =
+    groupId === NO_GROUP || (Boolean(group) && slotIds.length > 0 && !options.isPlaceholderData);
+  const compatibleTariffs = (options.data?.tariffs ?? []).filter((t) => t.compatible);
+  const incompatibleTariffs = (options.data?.tariffs ?? []).filter((t) => !t.compatible);
+  const surchargeOptions = options.data?.surchargeOptions ?? [];
+  const isGroupTariff = tariff?.category === 'GROUP';
+  const effectivePaymentType: ServicePaymentType = isGroupTariff ? paymentType : 'REGULAR';
+  const legacyVoucher = tariff !== null && VOUCHER_CATEGORIES.includes(tariff.category);
+  const voucher = effectivePaymentType !== 'REGULAR' || legacyVoucher;
+  const needsSurcharge = effectivePaymentType === 'VOUCHER_WITH_SURCHARGE';
   const effectiveCoach = coachId === ALL_COACHES ? (group?.coach.id ?? '') : coachId;
+  const selectedSlots = (group?.slots ?? []).filter((x) => slotIds.includes(x.id));
+  const childTimes =
+    groupId === NO_GROUP
+      ? []
+      : resolveChildTimes(selectedSlots, tariff?.lessonDurationMinutes ?? null, childTime);
 
   const ready =
-    Boolean(selectedChild && effectiveBranch && tariffId && startDate) &&
+    Boolean(selectedChild && effectiveBranch && tariff && startDate) &&
+    (!needsSurcharge || Boolean(surchargeOptionId)) &&
     (groupId === NO_GROUP ? Boolean(effectiveCoach) : Boolean(group)) &&
     (groupId === NO_GROUP ||
       (slotIds.length > 0 &&
@@ -151,11 +254,14 @@ export function EnrollmentCreatePage() {
           branchId: effectiveBranch,
           ...(groupId && groupId !== NO_GROUP ? { groupId } : {}),
           ...(effectiveCoach ? { coachId: effectiveCoach } : {}),
-          tariffId,
+          tariffId: tariff?.id ?? tariffId,
           slotIds: groupId === NO_GROUP ? [] : slotIds,
+          ...(childTimes.length ? { childTimes } : {}),
           startDate,
           durationMonths,
           discount,
+          ...(isGroupTariff ? { paymentType: effectivePaymentType } : {}),
+          ...(needsSurcharge ? { surchargeOptionId } : {}),
         }
       : null;
 
@@ -165,6 +271,20 @@ export function EnrollmentCreatePage() {
     enabled: request !== null,
     retry: false,
     placeholderData: keepPreviousData,
+  });
+
+  const [created, setCreated] = useState<{
+    serviceId: string;
+    childId: string;
+    offer: boolean;
+  } | null>(null);
+  // Замечания 30.11 (1.5): зачёт оплаты пробного показывается отдельной строкой до оформления.
+  const trialCandidate = useQuery({
+    queryKey: ['finance', 'trial-candidate', selectedChild?.id],
+    queryFn: () => financeApi.trialCandidate(selectedChild!.id),
+    enabled:
+      !!selectedChild &&
+      (can(PERMISSIONS.SERVICES_ENROLL) || can(PERMISSIONS.FINANCE_PAYMENTS_CREATE)),
   });
 
   const create = useMutation({
@@ -181,7 +301,8 @@ export function EnrollmentCreatePage() {
       // ТЗ 2.2.11: начисление по новой услуге формируется сразу (идемпотентно), и при остатке на
       // лицевом счёте сотруднику предлагается зачесть его — только с явным подтверждением.
       let offer = false;
-      if (can(PERMISSIONS.FINANCE_READ)) {
+      const finance = can(PERMISSIONS.FINANCE_READ);
+      if (finance) {
         try {
           await financeApi.accrueService(service.id);
           const account = await financeApi.account(service.childId);
@@ -193,7 +314,9 @@ export function EnrollmentCreatePage() {
           offer = false;
         }
       }
-      void navigate(`/children/${service.childId}?tab=${offer ? 'finance&offset=1' : 'services'}`);
+      // Замечания 30.11 (1.1, 1.5): итог оформления — «К оплате» и зачёт оплаты пробного.
+      if (finance) setCreated({ serviceId: service.id, childId: service.childId, offer });
+      else void navigate(`/children/${service.childId}?tab=services`);
     },
     onError: (error) => toast.error(toApiError(error).message),
   });
@@ -202,7 +325,19 @@ export function EnrollmentCreatePage() {
     if (level === 'branch') setCoachId(ALL_COACHES);
     if (level !== 'group') setGroupId('');
     setSlotIds([]); // ТЗ 2.1.7: при смене группы выбранные дни сбрасываются
-    if (level !== 'group') setTariffId('');
+    setTariffId(''); // тариф подбирается заново по дням
+    setChildTime(EMPTY_CHILD_TIME);
+  };
+  const changeSlots = (next: string[]) => {
+    setSlotIds(next);
+    setTariffId(''); // Замечания 1.3: смена дней сбрасывает тариф
+    setChildTime(EMPTY_CHILD_TIME);
+  };
+  const chooseTariff = (id: string) => {
+    setTariffId(id);
+    setChildTime(EMPTY_CHILD_TIME);
+    setSurchargeOptionId('');
+    setPaymentType('REGULAR');
   };
 
   const canSubmit =
@@ -211,7 +346,44 @@ export function EnrollmentCreatePage() {
     !quote.isFetching &&
     (!voucher || voucherNumber.trim()) &&
     !create.isPending;
+  const voucherMissing = voucher && !voucherNumber.trim();
+  const showVoucherError = voucherMissing && voucherTouched;
+  const surchargeMissing = needsSurcharge && !surchargeOptionId;
+  const missingLabels = [
+    voucherMissing ? cf.submitMissingVoucher : null,
+    surchargeMissing ? cf.submitMissingSurcharge : null,
+  ].filter((v): v is string => v !== null);
+  const blockedReason =
+    !canSubmit && !create.isPending && request !== null && missingLabels.length > 0
+      ? `${cf.submitBlockedTitle} ${missingLabels.join(', ')}`
+      : null;
   const quoteError = quote.isError ? toApiError(quote.error).message : null;
+
+  if (created)
+    return (
+      <div className="space-y-5">
+        <PageHeader title={cf.createdTitle} description={cf.createdHint} />
+        <div className="grid max-w-2xl gap-4" data-testid="enrollment-created">
+          <EnrollmentPayableSummary serviceId={created.serviceId} />
+          <TrialOffsetBlock childId={created.childId} serviceId={created.serviceId} />
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => void navigate(`/children/${created.childId}?tab=services`)}>
+              {cf.openChild}
+            </Button>
+            {created.offer ? (
+              <Button
+                variant="outline"
+                onClick={() => void navigate(`/children/${created.childId}?tab=finance&offset=1`)}
+              >
+                {cf.openOffset}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    );
+
+  const trial = trialCandidate.data;
 
   return (
     <div className="space-y-5">
@@ -238,7 +410,7 @@ export function EnrollmentCreatePage() {
             )}
           </Step>
 
-          <Step n={2} title={`${m.form.branch} · ${m.form.coach} · ${m.form.group}`}>
+          <Step n={2} title={cf.stepBranchCoachGroup}>
             <div className="grid gap-3 md:grid-cols-3">
               <div className="space-y-1.5">
                 <Label>{m.form.branch}</Label>
@@ -321,83 +493,228 @@ export function EnrollmentCreatePage() {
             ) : null}
           </Step>
 
-          <Step n={3} title={m.form.tariff}>
-            {options.data && options.data.tariffs.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{m.form.noTariffs}</p>
-            ) : (
-              <div
-                className="grid gap-2 sm:grid-cols-2"
-                role="radiogroup"
-                aria-label={m.form.tariff}
-              >
-                {(options.data?.tariffs ?? []).map((t) => {
-                  const selected = t.id === tariffId;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      disabled={!t.compatible}
-                      onClick={() => setTariffId(t.id)}
-                      title={t.incompatibilityReason ?? undefined}
-                      className={cn(
-                        'flex min-h-16 flex-col items-start gap-1 rounded-xl border p-3 text-left text-sm transition-colors',
-                        selected
-                          ? 'border-primary bg-accent/50 ring-2 ring-primary/30'
-                          : 'border-border bg-card hover:border-primary/50',
-                        !t.compatible && 'cursor-not-allowed opacity-50 hover:border-border',
-                      )}
-                    >
-                      <span className="flex w-full items-start justify-between gap-2">
-                        <span className="font-semibold">{t.name}</span>
-                        <TariffCategoryBadge category={t.category} />
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {[
-                          t.lessonsPerWeek ? m.common.perWeek(t.lessonsPerWeek) : null,
-                          t.lessonDurationMinutes
-                            ? m.common.minutes(t.lessonDurationMinutes)
-                            : null,
-                          t.level ? TRAINING_LEVEL_LABELS[t.level] : null,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ') || TARIFF_CATEGORY_LABELS[t.category]}
-                      </span>
-                      {!t.compatible && t.incompatibilityReason ? (
-                        <span className="text-xs text-amber-700">
-                          {m.form.incompatible}: {t.incompatibilityReason}
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
+          <Step
+            n={3}
+            title={m.form.days}
+            hint={groupId === NO_GROUP ? m.form.daysNoGroup : m.form.daysHint(null)}
+          >
+            {group && groupId !== NO_GROUP ? (
+              <div className="space-y-2">
+                <SlotPicker
+                  label={m.form.days}
+                  slots={group.slots}
+                  value={slotIds}
+                  onChange={changeSlots}
+                  required={null}
+                  durationMinutes={null}
+                />
+                <p className="text-xs text-muted-foreground" aria-live="polite">
+                  {cf.daysCount(slotIds.length)}
+                </p>
               </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {groupId === NO_GROUP ? m.form.daysNoGroup : m.form.selectGroup}
+              </p>
             )}
           </Step>
 
           <Step
             n={4}
-            title={m.form.days}
-            hint={
-              groupId === NO_GROUP
-                ? m.form.daysNoGroup
-                : m.form.daysHint(tariff?.lessonsPerWeek ?? null)
-            }
+            title={m.form.tariff}
+            hint={tariffsReady ? cf.tariffsOnlyCompatible : undefined}
           >
-            {group && groupId !== NO_GROUP ? (
-              <SlotPicker
-                label={m.form.days}
-                slots={group.slots}
-                value={slotIds}
-                onChange={setSlotIds}
-                required={tariff?.lessonsPerWeek ?? null}
-                durationMinutes={tariff?.lessonDurationMinutes ?? null}
-              />
-            ) : (
+            {!tariffsReady ? (
               <p className="text-sm text-muted-foreground">
-                {groupId === NO_GROUP ? m.form.daysNoGroup : m.form.selectGroup}
+                {options.isPlaceholderData && slotIds.length > 0
+                  ? m.common.loading
+                  : cf.selectDaysFirst}
               </p>
+            ) : options.isError ? (
+              <p
+                className="flex flex-wrap items-center gap-2 text-sm text-destructive"
+                role="alert"
+              >
+                {cf.tariffsLoadError}
+                <Button variant="outline" size="sm" onClick={() => void options.refetch()}>
+                  {cf.retry}
+                </Button>
+              </p>
+            ) : options.data && options.data.tariffs.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{m.form.noTariffs}</p>
+            ) : (
+              <div className="space-y-3">
+                {compatibleTariffs.length === 0 && options.data ? (
+                  <p className="text-sm text-muted-foreground" data-testid="no-compatible-tariffs">
+                    {cf.noCompatibleTariffs}
+                  </p>
+                ) : null}
+                <div
+                  className="grid gap-2 sm:grid-cols-2"
+                  role="radiogroup"
+                  aria-label={m.form.tariff}
+                >
+                  {compatibleTariffs.map((t) => (
+                    <TariffOption
+                      key={t.id}
+                      tariff={t}
+                      selected={t.id === tariffId}
+                      onSelect={() => chooseTariff(t.id)}
+                    />
+                  ))}
+                  {showIncompatible
+                    ? incompatibleTariffs.map((t) => (
+                        <TariffOption key={t.id} tariff={t} selected={false} onSelect={() => {}} />
+                      ))
+                    : null}
+                </div>
+                {incompatibleTariffs.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <span data-testid="incompatible-count">
+                      {cf.tariffsHiddenCount(incompatibleTariffs.length)}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-expanded={showIncompatible}
+                      onClick={() => setShowIncompatible((v) => !v)}
+                    >
+                      {showIncompatible ? cf.tariffsHideIncompatible : cf.tariffsShowIncompatible}
+                    </Button>
+                  </div>
+                ) : null}
+                {isGroupTariff ? (
+                  <fieldset className="space-y-2" data-testid="payment-type">
+                    <legend className="text-sm font-medium">{cf.paymentType}</legend>
+                    <div
+                      className="flex flex-wrap gap-2"
+                      role="radiogroup"
+                      aria-label={cf.paymentType}
+                    >
+                      {(['REGULAR', 'VOUCHER', 'VOUCHER_WITH_SURCHARGE'] as const).map((type) => (
+                        <button
+                          key={type}
+                          type="button"
+                          role="radio"
+                          aria-checked={paymentType === type}
+                          onClick={() => {
+                            setPaymentType(type);
+                            setVoucherTouched(false);
+                            setSurchargeOptionId('');
+                          }}
+                          className={cn(
+                            'h-10 rounded-full border px-4 text-sm font-medium whitespace-nowrap transition-colors',
+                            paymentType === type
+                              ? 'border-primary bg-primary text-primary-foreground'
+                              : 'border-border bg-card hover:border-primary/50',
+                          )}
+                        >
+                          {cf.paymentTypes[type]}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-xs text-muted-foreground">{cf.paymentTypeHint}</p>
+                    {needsSurcharge ? (
+                      <div className="space-y-1.5">
+                        <Label htmlFor="surcharge-option">{cf.surchargeOption}</Label>
+                        <Select value={surchargeOptionId} onValueChange={setSurchargeOptionId}>
+                          <SelectTrigger
+                            id="surcharge-option"
+                            className="w-full sm:w-80"
+                            aria-label={cf.surchargeOption}
+                          >
+                            <SelectValue placeholder={cf.surchargePlaceholder} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {surchargeOptions.map((o) => (
+                              <SelectItem key={o.id} value={o.id}>
+                                {o.name} · {formatMoney(o.amount)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <p className="text-xs text-muted-foreground">
+                          {surchargeOptions.length > 0 ? (
+                            cf.surchargeFromDictionary
+                          ) : can(PERMISSIONS.TARIFFS_MANAGE) ? (
+                            <>
+                              {cf.surchargeEmptyBefore}{' '}
+                              <Link to="/enrollments/tariffs" className="text-primary underline">
+                                «{cf.surchargeEmptyLink}»
+                              </Link>
+                            </>
+                          ) : (
+                            cf.surchargeEmptyNoAccess
+                          )}
+                        </p>
+                      </div>
+                    ) : null}
+                    {voucher ? (
+                      <div className="space-y-1.5">
+                        <Label htmlFor="voucher-number">
+                          {cf.voucherNumber}
+                          <span className="text-destructive" aria-hidden>
+                            {' '}
+                            *
+                          </span>
+                        </Label>
+                        <Input
+                          id="voucher-number"
+                          maxLength={64}
+                          required
+                          aria-required="true"
+                          aria-invalid={showVoucherError}
+                          aria-describedby={showVoucherError ? 'voucher-number-error' : undefined}
+                          value={voucherNumber}
+                          onChange={(e) => setVoucherNumber(e.target.value)}
+                          onBlur={() => setVoucherTouched(true)}
+                        />
+                        {showVoucherError ? (
+                          <p id="voucher-number-error" className="text-xs text-destructive">
+                            {cf.voucherNumberRequired}
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </fieldset>
+                ) : null}
+                {!isGroupTariff && voucher ? (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="voucher-number">
+                      {cf.voucherNumber}
+                      <span className="text-destructive" aria-hidden>
+                        {' '}
+                        *
+                      </span>
+                    </Label>
+                    <Input
+                      id="voucher-number"
+                      maxLength={64}
+                      required
+                      aria-required="true"
+                      aria-invalid={showVoucherError}
+                      aria-describedby={showVoucherError ? 'voucher-number-error' : undefined}
+                      value={voucherNumber}
+                      onChange={(e) => setVoucherNumber(e.target.value)}
+                      onBlur={() => setVoucherTouched(true)}
+                    />
+                    {showVoucherError ? (
+                      <p id="voucher-number-error" className="text-xs text-destructive">
+                        {cf.voucherNumberRequired}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+                {tariff && groupId !== NO_GROUP ? (
+                  <ChildTimePicker
+                    slots={selectedSlots}
+                    tariffDuration={tariff.lessonDurationMinutes}
+                    value={childTime}
+                    onChange={setChildTime}
+                  />
+                ) : null}
+              </div>
             )}
           </Step>
 
@@ -411,22 +728,32 @@ export function EnrollmentCreatePage() {
               />
               <div className="space-y-3">
                 <div className="space-y-1.5">
-                  <Label>{m.form.duration}</Label>
+                  <Label>{cf.durationCalendar}</Label>
                   <Select
                     value={String(durationMonths)}
                     onValueChange={(v) => setDurationMonths(Number(v))}
                   >
-                    <SelectTrigger className="w-full" aria-label={m.form.duration}>
+                    <SelectTrigger className="w-full" aria-label={cf.durationCalendar}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
                       {Array.from({ length: MAX_DURATION_MONTHS }, (_, i) => i + 1).map((n) => (
                         <SelectItem key={n} value={String(n)}>
-                          {m.common.months(n)}
+                          {m.common.calendarMonths(n)}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
+                  <p className="text-xs text-muted-foreground" data-testid="end-of-period">
+                    {cf.endOfPeriod}:{' '}
+                    {request && quote.data ? (
+                      <span className="font-medium text-foreground">
+                        {formatDate(quote.data.plannedEndDate, { timeZone: 'UTC' })}
+                      </span>
+                    ) : (
+                      cf.endOfPeriodHint
+                    )}
+                  </p>
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="start-date">{m.form.startDate}</Label>
@@ -437,23 +764,6 @@ export function EnrollmentCreatePage() {
                     onChange={(e) => setStartDate(e.target.value)}
                   />
                 </div>
-                {voucher ? (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="voucher-number">
-                      {m.form.voucherNumber}
-                      <span className="text-destructive" aria-hidden>
-                        {' '}
-                        *
-                      </span>
-                    </Label>
-                    <Input
-                      id="voucher-number"
-                      maxLength={64}
-                      value={voucherNumber}
-                      onChange={(e) => setVoucherNumber(e.target.value)}
-                    />
-                  </div>
-                ) : null}
               </div>
             </div>
           </Step>
@@ -475,14 +785,33 @@ export function EnrollmentCreatePage() {
             loading={quote.isFetching}
             error={quoteError}
           />
+          {trial ? (
+            <div
+              className="rounded-xl border border-border bg-card px-4 py-3 text-sm"
+              data-testid="trial-offset-preview"
+            >
+              <p className="font-medium">{cf.trialPreview(formatMoney(trial.amount))}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {trial.late
+                  ? cf.trialPreviewLate
+                  : cf.trialPreviewHint(formatDate(trial.windowEnd))}
+              </p>
+            </div>
+          ) : null}
           <Button
             className="h-12 w-full text-base"
             disabled={!canSubmit}
+            aria-describedby={blockedReason ? 'submit-blocked' : undefined}
             onClick={() => create.mutate()}
             data-testid="enrollment-submit"
           >
             {create.isPending ? m.form.submitting : m.form.submit}
           </Button>
+          {blockedReason ? (
+            <p id="submit-blocked" role="status" className="text-xs text-destructive">
+              {blockedReason}
+            </p>
+          ) : null}
           <p className="text-xs text-muted-foreground">{m.quote.serverNote}</p>
         </aside>
       </div>

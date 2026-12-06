@@ -267,6 +267,11 @@ export interface RosterRow {
   /** SERVICE — по действующей услуге и выбранным дням; TRIAL — запись на пробное; INDIVIDUAL. */
   source: 'SERVICE' | 'TRIAL' | 'INDIVIDUAL';
   services: { id: string; tariffName: string; category: TariffCategory }[];
+  /**
+   * Время ребёнка внутри занятия группы (Замечания 30.11, 1.4): «с 17:30, 60 мин». null —
+   * ребёнок занимается всё занятие (или строка не по услуге).
+   */
+  childTime: { startMinute: number; endMinute: number; durationMinutes: number } | null;
   medical: { status: MedicalStatus; validUntil: string | null };
   mark: {
     id: string;
@@ -476,7 +481,21 @@ export interface SlotImpact {
     serviceId: string;
     child: { id: string; fullName: string };
     tariffName: string;
+    /** Номера у услуги нет — идентификатор услуги; статус и начало (Замечания 30.11, раздел 2). */
+    serviceStatus: 'ACTIVE' | 'ENDED';
+    startDate: string;
+    /** Выбранные дни услуги с временем ребёнка («Пн 17:30–18:30»). */
+    days: {
+      slotId: string;
+      dayOfWeek: number;
+      startMinute: number;
+      endMinute: number;
+      childStartMinute: number | null;
+      childEndMinute: number | null;
+    }[];
   }[];
+  /** Число затронутых действующих услуг (= services.length). */
+  total: number;
   futureLessons: number;
   blocked: boolean;
 }
@@ -534,6 +553,11 @@ export interface TrialBookingInput {
   endTime?: ClockTime | null;
   responsibleUserId?: string | null;
   comment?: string | null;
+  /**
+   * Тариф «Пробное» (Замечания 1.5). Если не указан и для филиала действует ровно один тариф
+   * пробного с ценой — выбирается он; иначе запись отклоняется.
+   */
+  tariffId?: string | null;
 }
 
 export interface TrialBookingView {
@@ -549,6 +573,9 @@ export interface TrialBookingView {
   comment: string | null;
   cancelReason: string | null;
   feedback: FeedbackIndicator;
+  /** Тариф и снимок цены на момент записи (Замечания 1.5); null — запись до доработки. */
+  tariff: { id: string; name: string } | null;
+  price: string | null;
   createdBy: { id: string; fullName: string } | null;
   createdAt: string;
 }

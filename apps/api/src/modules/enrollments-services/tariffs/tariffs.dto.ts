@@ -2,9 +2,11 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   PRICE_SCOPES,
   TARIFF_CATEGORIES,
+  TARIFF_TABS,
   TRAINING_LEVELS,
   type PriceScope,
   type TariffCategory,
+  type TariffTab,
   type TrainingLevel,
 } from '@izumrud/shared';
 import { Transform, Type } from 'class-transformer';
@@ -165,6 +167,14 @@ export class UpdateTariffDto extends TariffFieldsDto {
 }
 
 export class TariffsQueryDto {
+  @ApiPropertyOptional({
+    enum: TARIFF_TABS,
+    description:
+      'Вкладка справочника: категория (действующие), ARCHIVE (архив любой категории), LEGACY_VOUCHER (прежние ваучерные категории; отметка legacy)',
+  })
+  @IsOptional()
+  @IsIn(TARIFF_TABS)
+  tab?: TariffTab;
   @ApiPropertyOptional({ enum: TARIFF_CATEGORIES })
   @IsOptional()
   @IsIn(TARIFF_CATEGORIES)
@@ -211,6 +221,32 @@ export class UpdateCoachCategoryDto {
   @Max(999)
   sortOrder?: number;
   @ApiPropertyOptional({ enum: STATUSES })
+  @IsOptional()
+  @IsIn(STATUSES)
+  status?: (typeof STATUSES)[number];
+}
+
+export class CreateSurchargeOptionDto {
+  @ApiProperty({ example: 'Доплата 5 000 ₸' })
+  @trim
+  @IsString()
+  @IsNotEmpty({ message: 'Обязательное поле' })
+  @MaxLength(120)
+  name: string;
+  @ApiProperty({ example: '5000.00', description: 'Сумма доплаты родителя, больше нуля' })
+  @Matches(MONEY, { message: 'Сумма в тенге, до 2 знаков' })
+  amount: string;
+}
+
+export class UpdateSurchargeOptionDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @trim
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  name?: string;
+  @ApiPropertyOptional({ enum: STATUSES, description: 'ARCHIVED — архив (удаления нет)' })
   @IsOptional()
   @IsIn(STATUSES)
   status?: (typeof STATUSES)[number];

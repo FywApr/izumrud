@@ -7,6 +7,7 @@ import { FilterBox, FilterSelect, UnavailableFilter } from '@/components/common/
 import { SearchInput } from '@/components/common/SearchInput';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { workStatusesApi } from '@/shared/api/care-api';
 import { accessBranchesApi } from '@/shared/api/children-api';
 import { useMessages } from '@/shared/i18n';
 
@@ -20,6 +21,8 @@ export interface ChildrenFilterState {
   /** ТЗ 2.1.25: «Пробное занятие» — записанные на пробное (виден МОПу с момента записи). */
   trial?: 'UPCOMING' | 'ANY';
   debt?: 'WITH_DEBT';
+  /** Рабочий статус из справочника (Замечания 30.11, 1.8). */
+  workStatusId?: string;
   sortBy: 'name' | 'birthDate' | 'createdAt' | 'code' | 'status';
   sortOrder: 'asc' | 'desc';
 }
@@ -40,6 +43,11 @@ export function ChildrenFilters({ value, onChange, onReset }: ChildrenFiltersPro
     queryKey: ['access-branches', 'children.read'],
     queryFn: () => accessBranchesApi.list('children.read'),
   });
+  const workStatuses = useQuery({
+    queryKey: ['work-statuses', 'active'],
+    queryFn: () => workStatusesApi.list(false),
+    staleTime: 60_000,
+  });
   const hasActive = Boolean(
     value.search ||
     value.status ||
@@ -48,7 +56,8 @@ export function ChildrenFilters({ value, onChange, onReset }: ChildrenFiltersPro
     value.ageTo !== undefined ||
     value.medical ||
     value.trial ||
-    value.debt,
+    value.debt ||
+    value.workStatusId,
   );
   const toAge = (raw: string) => {
     if (raw === '') return undefined;
@@ -66,6 +75,7 @@ export function ChildrenFilters({ value, onChange, onReset }: ChildrenFiltersPro
     value.medical,
     value.trial,
     value.debt,
+    value.workStatusId,
   ].filter((v) => v !== undefined).length;
 
   return (
@@ -194,6 +204,17 @@ export function ChildrenFilters({ value, onChange, onReset }: ChildrenFiltersPro
               { value: 'WITH_DEBT', label: 'С задолженностью' },
             ]}
           />
+          {workStatuses.data && workStatuses.data.length > 0 ? (
+            <FilterSelect
+              label={f.workStatus}
+              value={value.workStatusId ?? ALL}
+              onChange={(v) => onChange({ workStatusId: v === ALL ? undefined : v })}
+              options={[
+                { value: ALL, label: f.workStatusAll },
+                ...workStatuses.data.map((s) => ({ value: s.id, label: s.name })),
+              ]}
+            />
+          ) : null}
           <UnavailableFilter
             label={f.tags}
             valueLabel={m.cp.notConnected.noData}

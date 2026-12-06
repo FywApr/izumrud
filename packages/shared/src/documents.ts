@@ -180,12 +180,20 @@ export const CONTACT_TYPE_LABELS: Record<ContactType, string> = {
   OTHER: 'Другое',
 };
 
+/**
+ * Причины риска (ТЗ 2.4.2; Замечания 30.11, 1.7). `NO_MEDICAL_CLEARANCE` и `LOW_ATTENDANCE` оставлены
+ * в перечне для совместимости, но сервер их больше не формирует: допуск — отдельное предупреждение,
+ * а посещаемость оценивается по `CONSECUTIVE_ABSENCES` и `NO_ATTENDANCE_DAYS`.
+ */
 export const RISK_REASONS = [
   'UNPAID_CHARGES',
   'LOW_ATTENDANCE',
   'NO_MEDICAL_CLEARANCE',
   'OVERDUE_TASK',
   'OVERDUE_PROMISED_PAYMENT',
+  'CONSECUTIVE_ABSENCES',
+  'NO_ATTENDANCE_DAYS',
+  'WORK_STATUS_RISK',
 ] as const;
 export type RiskReason = (typeof RISK_REASONS)[number];
 export const RISK_REASON_LABELS: Record<RiskReason, string> = {
@@ -194,7 +202,32 @@ export const RISK_REASON_LABELS: Record<RiskReason, string> = {
   NO_MEDICAL_CLEARANCE: 'Нет действующего медицинского допуска',
   OVERDUE_TASK: 'Просроченная задача',
   OVERDUE_PROMISED_PAYMENT: 'Просрочена обещанная дата оплаты',
+  CONSECUTIVE_ABSENCES: 'Пропуски занятий подряд',
+  NO_ATTENDANCE_DAYS: 'Нет посещений за период',
+  WORK_STATUS_RISK: 'Рабочий статус с признаком риска',
 };
+
+/** Настройки порогов риска. NULL у порога посещаемости — правило выключено (не «нет риска»). */
+export interface RiskSettingsView {
+  attendanceThresholdPercent: number;
+  attendanceWindowDays: number;
+  unpaidCheckDayOfMonth: number;
+  clearanceExpiringDays: number;
+  /** N пропусков подряд (1–50); null — правило выключено. */
+  consecutiveAbsences: number | null;
+  /** Нет посещений N дней (1–365); null — правило выключено. */
+  noAttendanceDays: number | null;
+  /** Хранятся, но не применяются до согласования Q-CF-10 (даты долга). */
+  paymentDueDay: number | null;
+  debtOverdueDay: number | null;
+  criticalDebtDay: number | null;
+  /** Поля настроек, не влияющие на поведение до согласования. */
+  notApplied: ('paymentDueDay' | 'debtOverdueDay' | 'criticalDebtDay')[];
+  notAppliedMessage: string;
+}
+
+export const RISK_SETTINGS_NOT_APPLIED_MESSAGE =
+  'Не применяются до согласования дат задолженности (Q-CF-10); действует прежнее правило — неоплачено на день проверки';
 
 export interface RiskReasonView {
   reason: RiskReason;
@@ -205,12 +238,9 @@ export interface ChildRiskView {
   reasons: RiskReasonView[];
   /** Источники, модули которых ещё не подключены (риск не рассчитывается, а не равен нулю). */
   notConnected: { reason: RiskReason; module: 'finance' | 'attendance' }[];
-  settings: {
-    attendanceThresholdPercent: number;
-    attendanceWindowDays: number;
-    unpaidCheckDayOfMonth: number;
-    clearanceExpiringDays: number;
-  };
+  /** Источники, выключенные настройкой (порог не задан): риск по ним не рассчитывается. */
+  disabled: { reason: RiskReason; why: 'THRESHOLD_NOT_SET'; message: string }[];
+  settings: RiskSettingsView;
 }
 
 export interface ResponsibleAdminView {
@@ -223,14 +253,68 @@ export interface ResponsibleAdminView {
   assignedBy: { id: string; fullName: string } | null;
 }
 
+/** Рабочий статус в справочнике (Замечания 30.11, 1.8). */
+export interface WorkStatusDefinitionView {
+  id: string;
+  name: string;
+  /** #RRGGBB */
+  color: string;
+  reasonRequired: boolean;
+  commentRequired: boolean;
+  countsAsRisk: boolean;
+  active: boolean;
+  sortOrder: number;
+  /** Прежнее значение перечня (статусы до справочника) — только история. */
+  legacyCode: WorkStatus | null;
+}
+
+export interface WorkStatusRef {
+  id: string;
+  name: string;
+  color: string;
+}
+
 export interface WorkStatusView {
   id: string;
-  status: WorkStatus;
+  /** Определение из справочника (для прежних записей — сопоставленное неактивное). */
+  definition: WorkStatusRef;
+  /** Прежнее значение перечня; у новых записей — null. */
+  status: WorkStatus | null;
+  reason: string | null;
   branchId: string | null;
   task: { id: string; number: string; status: string } | null;
   comment: string | null;
   setBy: { id: string; fullName: string } | null;
   createdAt: string;
+}
+
+/** Аналитика рабочих статусов (Замечания 30.11, 1.8). */
+export interface WorkStatusAnalytics {
+  generatedAt: string;
+  /** Текущее число детей по статусам. */
+  byStatus: (WorkStatusRef & { count: number })[];
+  byBranch: {
+    branchId: string;
+    branchName: string;
+    statuses: { statusId: string; count: number }[];
+  }[];
+  /** `administrator: null` — ребёнок без ответственного администратора. */
+  byAdministrator: {
+    administrator: { id: string; fullName: string } | null;
+    statuses: { statusId: string; count: number }[];
+  }[];
+  /** Динамика: на конец месяца (Asia/Almaty), последние 12 месяцев, по последнему статусу ребёнка. */
+  monthly: { month: string; statuses: { statusId: string; count: number }[] }[];
+  /** Дней в статусе «Не ходит» до следующего изменения статуса. */
+  notAttending: {
+    statusId: string | null;
+    closedCases: number;
+    avgDays: number | null;
+    maxDays: number | null;
+    openCases: number;
+    openAvgDays: number | null;
+    openMaxDays: number | null;
+  };
 }
 
 export interface ContactView {

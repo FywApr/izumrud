@@ -48,6 +48,7 @@ const child: ChildListItem = {
   primaryParent: null,
   parentsCount: 0,
   medical: { status: 'NONE', validUntil: null },
+  workStatus: null,
   integrations: {
     groups: { status: 'NOT_CONNECTED', module: 'groups' },
     coaches: { status: 'NOT_CONNECTED', module: 'groups' },
@@ -105,6 +106,21 @@ describe('Реестр детей', () => {
         expect.objectContaining({ status: 'COLD', ageFrom: 5 }),
       ),
     );
+  });
+
+  it('фильтр рабочего статуса уходит на сервер, а в строке виден цветной чип', async () => {
+    listMock.mockResolvedValue({
+      items: [{ ...child, workStatus: { id: 'ws1', name: 'Не ходит', color: '#dc2626' } }],
+      meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+    });
+    renderWithAuth('/children?workStatus=ws1', { status: 'authenticated', user });
+    await waitFor(() =>
+      expect(listMock).toHaveBeenCalledWith(expect.objectContaining({ workStatusId: 'ws1' })),
+    );
+    const row = (await screen.findByRole('link', { name: 'Тестов Тимур' })).closest(
+      'tr',
+    ) as HTMLElement;
+    expect(within(row).getByText('Не ходит')).toBeInTheDocument();
   });
 
   it('ИИН ищется отдельным запросом и не попадает в URL', async () => {

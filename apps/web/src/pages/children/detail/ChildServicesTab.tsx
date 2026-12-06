@@ -32,6 +32,7 @@ import {
   ExpelDialog,
   TransferDialog,
 } from '@/components/enrollments/ServiceDialogs';
+import { ChildVoucherInfo } from '@/components/enrollments/ChildVoucherInfo';
 import { SaleTypeBadge, TariffCategoryBadge } from '@/components/enrollments/badges';
 import { slotsSummary } from '@/components/enrollments/schedule';
 import { Button } from '@/components/ui/button';
@@ -73,6 +74,12 @@ function ServiceCard({
               {service.tariff.name}
             </Link>
             <TariffCategoryBadge category={service.category} />
+            {service.paymentType !== 'REGULAR' ? (
+              <StatusBadge
+                label={m.cf.paymentTypes[service.paymentType] ?? service.paymentType}
+                tone="info"
+              />
+            ) : null}
             {service.openChangeRequestId ? (
               <StatusBadge label={m.services.pendingChange} tone="warning" />
             ) : null}
@@ -318,6 +325,8 @@ export function ChildServicesTab({ child }: { child: ChildDetail }) {
           </ul>
         )}
       </PanelCard>
+
+      <ChildVoucherInfo services={[...data.active, ...data.ended]} />
 
       {data.expulsions.length > 0 ? (
         <ExpulsionsPanel

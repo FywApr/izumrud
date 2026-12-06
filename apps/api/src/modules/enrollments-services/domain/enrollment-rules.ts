@@ -3,6 +3,7 @@
  * неоднозначности — в docs/open-questions.md (Q-B4…Q-B8, Q-E*).
  */
 import {
+  CHILD_TIME_STEP_MINUTES,
   DISCOUNT_RULES,
   GROUP_CATEGORIES,
   RENEWAL_GAP_MONTHS,
@@ -11,6 +12,7 @@ import {
   type DiscountInput,
   type PriceScope,
   type SaleType,
+  type ServicePaymentType,
   type TariffCategory,
   type TrainingLevel,
 } from '@izumrud/shared';
@@ -48,9 +50,30 @@ export function addDays(date: string, days: number): string {
   return fmt(new Date(Date.UTC(y, m - 1, d + days)));
 }
 
-/** Плановая дата окончания абонемента: начало + N месяцев − 1 день (ТЗ 2.1.7 «Длительность»). */
+/** Последний день месяца даты. */
+export function monthEnd(date: string): string {
+  return addDays(addMonths(`${date.slice(0, 7)}-01`, 1), -1);
+}
+
+/**
+ * Плановая дата окончания абонемента — календарные месяцы (Замечания 30.11.2026, 1.1; Q-CF-01):
+ * последний день месяца (месяц начала + N − 1). Начало 25.11 на 1 мес. → 30.11; на 2 мес. → 31.12.
+ */
 export function plannedEndDate(startDate: string, durationMonths: number): string {
-  return addDays(addMonths(startDate, durationMonths), -1);
+  return monthEnd(addMonths(`${startDate.slice(0, 7)}-01`, durationMonths - 1));
+}
+
+/** Срок акции «1 месяц» от даты начала (Q-B6 — открытый вопрос, прежняя логика сохранена). */
+export function promoValidUntil(startDate: string, months: number): string {
+  return addDays(addMonths(startDate, months), -1);
+}
+
+export function isMonthEnd(date: string): boolean {
+  return monthEnd(date) === date;
+}
+
+export function isFirstOfMonth(date: string): boolean {
+  return date.endsWith('-01');
 }
 
 // ---------------------------------------------------------------------------
@@ -145,6 +168,9 @@ export interface SlotShape {
   dayOfWeek: number;
   startMinute: number;
   endMinute: number;
+  /** Время ребёнка внутри занятия (Замечания 1.4); null/undefined — всё занятие группы. */
+  childStartMinute?: number | null;
+  childEndMinute?: number | null;
 }
 
 export interface GroupShape {
@@ -167,8 +193,9 @@ export function requiresGroup(category: TariffCategory): boolean {
 }
 
 /**
- * ТЗ 2.1.19: тариф доступен группе, если совпадают направление, уровень подготовки и
- * длительность занятия, а занятий в неделю не больше, чем дней в расписании группы.
+ * ТЗ 2.1.19 (в ред. Замечаний 30.11.2026, 1.4; ADR-049): тариф доступен группе, если совпадают
+ * направление и уровень подготовки, длительность тарифа не превышает занятие группы, а занятий
+ * в неделю не больше, чем дней в расписании группы.
  * Возвращает причину несовместимости или null.
  */
 export function groupIncompatibility(tariff: TariffShape, group: GroupShape): string | null {
@@ -182,9 +209,9 @@ export function groupIncompatibility(tariff: TariffShape, group: GroupShape): st
   const fitting = group.slots.filter(
     (s) =>
       tariff.lessonDurationMinutes === null ||
-      s.endMinute - s.startMinute === tariff.lessonDurationMinutes,
+      s.endMinute - s.startMinute >= tariff.lessonDurationMinutes,
   );
-  if (fitting.length === 0) return 'В расписании группы нет занятий длительностью, как в тарифе';
+  if (fitting.length === 0) return 'В расписании группы нет занятий не короче длительности тарифа';
   const days = new Set(fitting.map((s) => s.dayOfWeek)).size;
   if (tariff.lessonsPerWeek !== null && tariff.lessonsPerWeek > days)
     return `Тариф предусматривает ${tariff.lessonsPerWeek} занят. в неделю, а в расписании группы ${days}`;
@@ -215,18 +242,57 @@ export function groupTariffAvailability(
   return groupIncompatibility({ ...tariff, directionId: null, level: null }, group);
 }
 
+/** Время ребёнка в выбранном дне (Замечания 1.4): начало, минуты от полуночи. */
+export interface ChildTimeInput {
+  slotId: string;
+  childStartMinute: number;
+}
+
+/**
+ * Время ребёнка внутри занятия группы (Замечания 1.4; ADR-049): начало — с шагом 15 минут от начала
+ * занятия, конец = начало + длительность тарифа (если не задана — до конца занятия) и не позже конца
+ * занятия. Если ребёнок занимается всё занятие, время не хранится (null).
+ */
+export function applyChildTime(
+  slot: SlotShape,
+  tariffDuration: number | null,
+  childStartMinute: number | undefined,
+): SlotShape {
+  const start = childStartMinute ?? slot.startMinute;
+  if (!Number.isInteger(start)) throw new RuleViolation('Время начала — целое число минут');
+  if (start < slot.startMinute || start >= slot.endMinute)
+    throw new RuleViolation('Время ребёнка должно быть внутри занятия группы');
+  if ((start - slot.startMinute) % CHILD_TIME_STEP_MINUTES !== 0)
+    throw new RuleViolation(
+      `Начало занятия ребёнка — с шагом ${CHILD_TIME_STEP_MINUTES} минут от начала занятия группы`,
+    );
+  const end = tariffDuration === null ? slot.endMinute : start + tariffDuration;
+  if (end > slot.endMinute)
+    throw new RuleViolation('Занятие ребёнка выходит за пределы занятия группы');
+  const whole = start === slot.startMinute && end === slot.endMinute;
+  return {
+    ...slot,
+    childStartMinute: whole ? null : start,
+    childEndMinute: whole ? null : end,
+  };
+}
+
 /**
  * Проверка выбранных дней (ТЗ 2.1.7): только слоты расписания группы, разные дни, их число равно
- * количеству занятий в неделю по тарифу, длительность совпадает с тарифом.
+ * количеству занятий в неделю по тарифу, длительность тарифа не больше занятия группы
+ * (Замечания 1.4), время ребёнка — по шагу 15 минут в пределах занятия.
  */
 export function validateSelectedSlots(
   tariff: TariffShape,
   groupSlots: readonly SlotShape[],
   slotIds: readonly string[],
+  childTimes: readonly ChildTimeInput[] = [],
 ): SlotShape[] {
   if (!requiresGroup(tariff.category)) {
     if (slotIds.length > 0)
       throw new RuleViolation('Для тарифа без группы дни занятий согласуются отдельно');
+    if (childTimes.length > 0)
+      throw new RuleViolation('Время ребёнка задаётся только для занятий группы');
     return [];
   }
   if (new Set(slotIds).size !== slotIds.length) throw new RuleViolation('Дни занятий повторяются');
@@ -245,10 +311,19 @@ export function validateSelectedSlots(
     );
   if (
     tariff.lessonDurationMinutes !== null &&
-    selected.some((s) => s.endMinute - s.startMinute !== tariff.lessonDurationMinutes)
+    selected.some((s) => s.endMinute - s.startMinute < tariff.lessonDurationMinutes!)
   )
-    throw new RuleViolation('Длительность выбранного занятия не совпадает с тарифом');
-  return selected.sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+    throw new RuleViolation('Выбранное занятие группы короче длительности тарифа');
+  const times = new Map<string, number>();
+  for (const t of childTimes) {
+    if (!slotIds.includes(t.slotId))
+      throw new RuleViolation('Время ребёнка задано для дня, который не выбран');
+    if (times.has(t.slotId)) throw new RuleViolation('Время ребёнка для дня задано дважды');
+    times.set(t.slotId, t.childStartMinute);
+  }
+  return selected
+    .map((s) => applyChildTime(s, tariff.lessonDurationMinutes, times.get(s.id)))
+    .sort((a, b) => a.dayOfWeek - b.dayOfWeek);
 }
 
 // ---------------------------------------------------------------------------
@@ -321,6 +396,8 @@ export interface DiscountContext {
   durationMonths: number;
   startDate: string;
   canGrantSpecial: boolean;
+  /** Ваучерные типы оплаты: скидки не применяются (Q-E6, прежнее поведение сохранено). */
+  paymentType?: ServicePaymentType;
 }
 
 const PERCENT_PATTERN = /^\d{1,3}(\.\d{1,2})?$/;
@@ -332,7 +409,10 @@ const PERCENT_PATTERN = /^\d{1,3}(\.\d{1,2})?$/;
 export function resolveDiscount(input: DiscountInput, ctx: DiscountContext): ResolvedDiscount {
   const rule = DISCOUNT_RULES[input.type];
   if (!rule) throw new RuleViolation('Неизвестный вид скидки');
-  if (input.type !== 'NONE' && VOUCHER_CATEGORIES.includes(ctx.category))
+  if (
+    input.type !== 'NONE' &&
+    (VOUCHER_CATEGORIES.includes(ctx.category) || (ctx.paymentType ?? 'REGULAR') !== 'REGULAR')
+  )
     throw new RuleViolation('Скидки к ваучерным тарифам не применяются до решения Q-E6');
   if (rule.special && !ctx.canGrantSpecial)
     throw new RuleViolation('Индивидуальное спецусловие доступно только руководству');
@@ -366,7 +446,7 @@ export function resolveDiscount(input: DiscountInput, ctx: DiscountContext): Res
     validUntil = input.validUntil;
   } else if (rule.autoValidMonths !== null) {
     // ТЗ 2.1.11: акция автоматически истекает через 1 месяц (отсчёт от даты начала — Q-B6).
-    validUntil = plannedEndDate(ctx.startDate, rule.autoValidMonths);
+    validUntil = promoValidUntil(ctx.startDate, rule.autoValidMonths);
   }
 
   const reason = input.reason?.trim() || null;
@@ -393,9 +473,20 @@ export interface PriceBreakdown {
   parentAmount: Decimal;
 }
 
+/** Тип оплаты групповой услуги и доплата из справочника (Замечания 1.6; ADR-050). */
+export interface PaymentInput {
+  type: ServicePaymentType;
+  /** Сумма выбранной доплаты из справочника (только VOUCHER_WITH_SURCHARGE). */
+  surchargeAmount: Decimal | null;
+}
+
 /**
- * Стоимость периода: итог = база − скидка + доплата. Для ваучерных тарифов база — ваучерное
- * финансирование, доплата — оплата родителя; потоки хранятся раздельно (ТЗ 2.1.13).
+ * Стоимость периода: итог = база − скидка + доплата. Для прежних ваучерных категорий база —
+ * ваучерное финансирование, доплата — оплата родителя; потоки хранятся раздельно (ТЗ 2.1.13).
+ *
+ * Новый тип оплаты (Замечания 1.6, Q-CF-08): итог = цена группового тарифа; ваучер — родитель 0,
+ * финансирование = итог; ваучер с доплатой — родитель = доплата из справочника (≤ итога),
+ * финансирование = итог − доплата. Скидки не применяются.
  * Округление скидки — до тиына, половина вверх.
  */
 export function computePrice(
@@ -403,7 +494,36 @@ export function computePrice(
   basePrice: Decimal,
   surcharge: Decimal | null,
   discountPercent: Decimal,
+  payment?: PaymentInput,
 ): PriceBreakdown {
+  if (payment && payment.type !== 'REGULAR') {
+    const zero = new Decimal(0);
+    if (payment.type === 'VOUCHER')
+      return {
+        basePrice,
+        discountPercent: zero,
+        discountAmount: zero,
+        surchargeAmount: zero,
+        finalPrice: basePrice,
+        voucherFundingAmount: basePrice,
+        parentAmount: zero,
+      };
+    const parent = payment.surchargeAmount;
+    if (!parent || parent.lte(0)) throw new RuleViolation('Выберите сумму доплаты из справочника');
+    if (parent.gt(basePrice))
+      throw new RuleViolation('Доплата родителя не может превышать стоимость тарифа');
+    return {
+      basePrice,
+      discountPercent: zero,
+      discountAmount: zero,
+      // Колонка surcharge_amount остаётся 0: CHECK money_check требует final = base − скидка + доплата,
+      // а здесь итог = цена тарифа. Доплата родителя — parent_amount и справочник (surcharge_option_id).
+      surchargeAmount: new Decimal(0),
+      finalPrice: basePrice,
+      voucherFundingAmount: basePrice.sub(parent),
+      parentAmount: parent,
+    };
+  }
   if (category === 'VOUCHER_WITH_SURCHARGE' && surcharge === null)
     throw new RuleViolation('Для тарифа «Ваучер с доплатой» не задана сумма доплаты');
   const surchargeAmount =
@@ -446,11 +566,6 @@ export interface TransferSplit {
    * рассчитываются и начисления не создаются.
    */
   financeDecisionRequired: boolean;
-}
-
-/** Последний день месяца даты. */
-export function monthEnd(date: string): string {
-  return addDays(addMonths(`${date.slice(0, 7)}-01`, 1), -1);
 }
 
 export function transferSplit(

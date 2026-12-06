@@ -134,6 +134,20 @@ export const GROUP_CATEGORIES: readonly TariffCategory[] = [
 ];
 export const VOUCHER_CATEGORIES: readonly TariffCategory[] = ['VOUCHER', 'VOUCHER_WITH_SURCHARGE'];
 /**
+ * Тип оплаты групповой услуги (Замечания 30.11.2026, 1.6; ADR-050): ваучер — не категория тарифа,
+ * а способ оплаты услуги по групповому тарифу. Прежние категории тарифов VOUCHER/VOUCHER_WITH_SURCHARGE
+ * оставлены только для истории: новые тарифы в них не создаются.
+ */
+export const SERVICE_PAYMENT_TYPES = ['REGULAR', 'VOUCHER', 'VOUCHER_WITH_SURCHARGE'] as const;
+export type ServicePaymentType = (typeof SERVICE_PAYMENT_TYPES)[number];
+export const SERVICE_PAYMENT_TYPE_LABELS: Record<ServicePaymentType, string> = {
+  REGULAR: 'Обычная оплата',
+  VOUCHER: 'Ваучер',
+  VOUCHER_WITH_SURCHARGE: 'Ваучер с доплатой',
+};
+/** Шаг начала занятия ребёнка внутри занятия группы, минут (Замечания 1.4; ADR-049). */
+export const CHILD_TIME_STEP_MINUTES = 15;
+/**
  * Классификация продажи только для платных абонементов (ТЗ 2.1.10). Пробное и разовое занятие
  * абонементом не являются — тип продажи не определяется (см. docs/open-questions.md Q-E2).
  */
@@ -186,15 +200,68 @@ export interface TariffListItem {
   /** Цена зависит от категории тренера (ТЗ 2.2.3). */
   priceByCoachCategory: boolean;
   status: 'ACTIVE' | 'ARCHIVED';
+  /**
+   * Прежняя ваучерная категория (Замечания 1.6): действующие тарифы остаются рабочими, но новые
+   * не создаются. Для интерфейса — отметка «устаревший», вкладка LEGACY_VOUCHER.
+   */
+  legacy: boolean;
   /** Цена сетевого уровня, действующая сегодня (для справочника); null — не задана. */
   currentNetworkPrice: string | null;
   versionsCount: number;
   updatedAt: string;
 }
 
+/** Вкладки справочника тарифов (Замечания 1.6). ARCHIVE — тарифы в архиве любой категории. */
+export const TARIFF_TABS = [
+  'GROUP',
+  'INDIVIDUAL',
+  'ADDITIONAL',
+  'TRIAL',
+  'PROGRAM_STAGING',
+  'SINGLE',
+  'ARCHIVE',
+  'LEGACY_VOUCHER',
+] as const;
+export type TariffTab = (typeof TARIFF_TABS)[number];
+
+/** Текущая и будущая цена по области действия (Замечания 1.2). */
+export interface PriceScopeSummary {
+  scope: PriceScope;
+  city: string | null;
+  branches: { id: string; name: string }[];
+  coachCategory: { id: string; name: string } | null;
+  current: { versionId: string; amount: string; effectiveFrom: string } | null;
+  future: { versionId: string; amount: string; effectiveFrom: string } | null;
+}
+
 export interface TariffDetail extends TariffListItem {
   priceVersions: PriceVersionView[];
+  /** Текущая и будущая цена по каждой области (сеть / город / филиалы, категория тренера). */
+  priceSummary: PriceScopeSummary[];
   createdAt: string;
+}
+
+/** Справочник сумм доплаты «Ваучер с доплатой» (Замечания 1.6). Архив, без удаления. */
+export interface VoucherSurchargeOptionView {
+  id: string;
+  name: string;
+  amount: string;
+  status: 'ACTIVE' | 'ARCHIVED';
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Активная услуга, плановая дата окончания которой не совпадает с концом месяца (Q-CF-01). */
+export interface CalendarMismatchItem {
+  serviceId: string;
+  childId: string;
+  childName: string;
+  branch: { id: string; name: string };
+  tariffName: string;
+  startDate: string;
+  plannedEndDate: string;
+  /** Последний день месяца плановой даты — для справки. */
+  monthEnd: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -356,8 +423,21 @@ export interface QuoteRequest {
   startDate: string;
   durationMonths: number;
   discount: DiscountInput;
+  /** Время ребёнка по дням (Замечания 1.4): по умолчанию — начало занятия группы. */
+  childTimes?: ChildSlotTimeInput[];
+  /** Тип оплаты (только групповые тарифы); по умолчанию REGULAR. */
+  paymentType?: ServicePaymentType;
+  /** Сумма доплаты из справочника — обязательна для VOUCHER_WITH_SURCHARGE; ручной ввод суммы запрещён. */
+  surchargeOptionId?: string;
   /** Для перерасчёта существующей услуги (изменение условий): исключает её из классификации. */
   serviceId?: string;
+}
+
+/** Время ребёнка в одном дне занятия: начало с шагом 15 минут от начала занятия группы. */
+export interface ChildSlotTimeInput {
+  slotId: string;
+  /** Минуты от полуночи в зоне филиала. */
+  childStartMinute: number;
 }
 
 export interface QuoteResult {
@@ -383,15 +463,25 @@ export interface QuoteResult {
    * null — не назначен (продажа сохранится без атрибуции администратору).
    */
   responsibleAdmin: { id: string; fullName: string } | null;
-  /** Категория тренера, по которой определена цена (ТЗ 2.2.3). */
+  /**
+   * Категория тренера, по которой определена цена (ТЗ 2.2.3). Только для тарифов с ценой по
+   * категории тренера (индивидуальные/дополнительные); для групповых — null.
+   */
   coachCategory: { id: string; name: string } | null;
+  paymentType: ServicePaymentType;
+  /** Время ребёнка по дням (после применения шага и длительности тарифа). */
+  slots: ConditionSlotView[];
 }
 
 export interface ConditionSlotView {
   slotId: string;
   dayOfWeek: number;
+  /** Занятие группы. */
   startMinute: number;
   endMinute: number;
+  /** Время ребёнка; null — всё занятие группы. */
+  childStartMinute: number | null;
+  childEndMinute: number | null;
 }
 
 export interface ServiceConditionView {
@@ -417,8 +507,13 @@ export interface ServiceConditionView {
     /** Категория тренера на дату оформления (ТЗ 2.2.3); нет у условий до ред. 1.1. */
     coachCategory?: { id: string; name: string } | null;
   };
+  /** Категория тренера — только для тарифов с ценой по категории тренера (иначе null). */
+  coachCategory: { id: string; name: string } | null;
   durationMonths: number;
   slots: ConditionSlotView[];
+  paymentType: ServicePaymentType;
+  /** Выбранная доплата из справочника (VOUCHER_WITH_SURCHARGE). */
+  surchargeOption: { id: string; name: string; amount: string } | null;
   currency: 'KZT';
   basePrice: string;
   discountType: DiscountType;
@@ -450,6 +545,7 @@ export interface ServiceListItem {
   endedOn: string | null;
   endReason: ServiceEndReason | null;
   saleType: SaleType | null;
+  paymentType: ServicePaymentType;
   /** Ответственный администратор, которому атрибутирована продажа (снимок на дату продажи). */
   saleResponsibleAdmin: { id: string; fullName: string } | null;
   /** Текущие условия (дни, стоимость). */
@@ -556,6 +652,15 @@ export interface ServiceDetail extends ServiceListItem {
   organizationId: string;
   child: { id: string; fullName: string; status: ChildStatus };
   voucherApplicationNumber: string | null;
+  /** «Информация по ваучеру» в карточке ребёнка (Замечания 1.6); null — оплата не ваучером. */
+  voucherInfo: {
+    paymentType: ServicePaymentType;
+    applicationNumber: string | null;
+    createdAt: string;
+    surchargeAmount: string;
+    surchargeOptionName: string | null;
+    fundingAmount: string;
+  } | null;
   comment: string | null;
   endComment: string | null;
   createdBy: { id: string; fullName: string } | null;
@@ -621,6 +726,7 @@ export interface ChangeConditionsInput {
   slotIds: string[];
   durationMonths: number;
   discount: DiscountInput;
+  childTimes?: ChildSlotTimeInput[];
   comment?: string;
 }
 
@@ -631,6 +737,7 @@ export interface TransferInput {
   /** Новый тариф, если прежний несовместим с новой группой. */
   tariffId?: string;
   slotIds: string[];
+  childTimes?: ChildSlotTimeInput[];
   transferDate: string;
   reason: string;
   /** Ключ запроса (UUID формы): повтор того же запроса возвращает уже выполненный перевод. */
@@ -640,5 +747,11 @@ export interface TransferInput {
 export interface EnrollmentOptions {
   coaches: { id: string; fullName: string }[];
   groups: GroupView[];
+  /**
+   * Порядок формы (Замечания 1.3): филиал → тренер → группа → дни → тариф. Если переданы группа и
+   * дни (slotIds), compatible=false у тарифов, не подходящих по числу дней и длительности.
+   */
   tariffs: (TariffListItem & { compatible: boolean; incompatibilityReason: string | null })[];
+  /** Доплаты для типа оплаты «Ваучер с доплатой» (активные). */
+  surchargeOptions: VoucherSurchargeOptionView[];
 }

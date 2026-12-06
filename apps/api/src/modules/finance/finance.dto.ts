@@ -36,8 +36,10 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { PriceVersionInputDto } from '../enrollments-services/tariffs/tariffs.dto.js';
 import { DateOnly, OptionalText, trim } from '../children-parents/shared/validation.js';
 
 const MONEY = /^\d{1,12}([.,]\d{1,2})?$/;
@@ -129,6 +131,10 @@ export class CreatePaymentDto {
   @ArrayMaxSize(50)
   @IsUUID('all', { each: true })
   chargeIds?: string[];
+  @ApiPropertyOptional({ description: 'Запрос учёта «Проверка оплаты», который закрывает оплата' })
+  @IsOptional()
+  @IsUUID()
+  taskId?: string;
   @ApiProperty() requestKey!: string;
 }
 apply(CreatePaymentDto.prototype, 'amount', Money());
@@ -338,6 +344,10 @@ export class RecalcCreateDto {
   basisType?: 'APPLICATION' | 'MEMO';
   @ApiPropertyOptional() @IsOptional() @IsString() requestedAmount?: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() chargeId?: string;
+  @ApiPropertyOptional({ description: 'Запрос учёта, из которого проводится перерасчёт' })
+  @IsOptional()
+  @IsUUID()
+  taskId?: string;
   @ApiProperty() requestKey!: string;
 }
 apply(RecalcCreateDto.prototype, 'requestKey', RequestKey());
@@ -432,12 +442,37 @@ export class FinanceSettingsDto {
   @ApiProperty({ example: '2026-12', nullable: true })
   @IsOptional()
   @Matches(MONTH)
-  accrualStartMonth!: string | null;
+  accrualStartMonth?: string | null;
+  @ApiPropertyOptional({ description: 'Автозачёт остатка при ежемесячном начислении' })
+  @IsOptional()
+  @IsBoolean()
+  autoOffsetOnAccrual?: boolean;
 }
 
 export class MassRecalcPreviewDto {
-  @ApiProperty() @IsUUID() priceVersionId!: string;
-  @ApiProperty({ example: '2027-01-01' }) @DateOnly() effectiveFrom!: string;
+  @ApiPropertyOptional({ description: 'Существующая версия цены (обычный путь, будущий месяц)' })
+  @ValidateIf((o: MassRecalcPreviewDto) => !o.retroactive)
+  @IsUUID()
+  priceVersionId?: string;
+  @ApiPropertyOptional({ example: '2027-01-01', description: 'Первое число будущего месяца' })
+  @ValidateIf((o: MassRecalcPreviewDto) => !o.retroactive)
+  @DateOnly()
+  effectiveFrom?: string;
+  @ApiPropertyOptional({
+    description: 'Задним числом: с 1-го числа текущего или прошлого месяца (отдельное право)',
+  })
+  @IsOptional()
+  @IsBoolean()
+  retroactive?: boolean;
+  @ApiPropertyOptional({
+    type: () => PriceVersionInputDto,
+    description:
+      'Задним числом: новая цена (сумма, область, дата начала = 1-е число текущего/прошлого месяца); версия создаётся при подтверждении',
+  })
+  @ValidateIf((o: MassRecalcPreviewDto) => Boolean(o.retroactive))
+  @ValidateNested()
+  @Type(() => PriceVersionInputDto)
+  price?: PriceVersionInputDto;
 }
 
 export class MassRecalcApplyDto extends MassRecalcPreviewDto {
@@ -448,6 +483,10 @@ export class MassRecalcApplyDto extends MassRecalcPreviewDto {
   @MaxLength(2000)
   reason!: string;
   @ApiProperty() @Type(() => Number) @IsInt() @Min(0) expectedServices!: number;
+  @ApiPropertyOptional({ description: 'Ожидаемая сумма разницы из предпросмотра (задним числом)' })
+  @IsOptional()
+  @IsString()
+  expectedTotal?: string;
   @ApiProperty() requestKey!: string;
 }
 apply(MassRecalcApplyDto.prototype, 'requestKey', RequestKey());
@@ -484,3 +523,17 @@ export class BankRegisterDto {
   @ApiPropertyOptional() @OptionalText(255) payerName?: string;
 }
 apply(BankRegisterDto.prototype, 'amount', Money());
+
+export class TrialOffsetDto {
+  @ApiProperty() @IsUUID() trialBookingId!: string;
+  @ApiProperty() @IsUUID() serviceId!: string;
+  @ApiProperty() requestKey!: string;
+  @ApiPropertyOptional({ description: 'Обязательна при зачёте после окна' })
+  @OptionalText(500)
+  reason?: string | null;
+}
+apply(TrialOffsetDto.prototype, 'requestKey', RequestKey());
+
+export class TrialOffsetCandidateQueryDto {
+  @ApiProperty() @IsUUID() childId!: string;
+}

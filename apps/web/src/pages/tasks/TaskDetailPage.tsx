@@ -6,16 +6,16 @@ import {
   TASK_ATTACHMENT_KINDS,
   TASK_ATTACHMENT_KIND_LABELS,
   TASK_KIND_LABELS,
-  TASK_STATUS_LABELS,
   TASK_TRANSITIONS,
   type TaskAction,
   type TaskAttachmentKind,
   type TaskDetail,
+  type TaskOperationHint,
 } from '@izumrud/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Download, FileUp, Link2, MessageSquare, Paperclip } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
 import { TaskStatusBadge } from '@/components/care/TaskList';
 import { ErrorState } from '@/components/common/ErrorState';
@@ -76,8 +76,11 @@ function ActionDialog({
   const m = useMessages().care;
   const apply = useApply(task.id);
   const [comment, setComment] = useState('');
+  const [touched, setTouched] = useState(false);
+  const isReject = action === 'reject';
   const required =
-    TASK_TRANSITIONS[action].commentRequired && !(action === 'cancel' && task.status === 'DRAFT');
+    isReject ||
+    (TASK_TRANSITIONS[action].commentRequired && !(action === 'cancel' && task.status === 'DRAFT'));
   const mutation = useMutation({
     mutationFn: () => tasksApi.transition(task.id, action, comment.trim() || undefined),
     onSuccess: (updated) => {
@@ -95,7 +98,7 @@ function ActionDialog({
         </DialogHeader>
         <div className="space-y-1.5">
           <Label htmlFor="task-action-comment">
-            {m.common.comment}
+            {isReject ? m.tasks.rejectReasonLabel : m.common.comment}
             {required ? <span className="text-destructive"> *</span> : null}
           </Label>
           <Textarea
@@ -103,8 +106,22 @@ function ActionDialog({
             rows={3}
             maxLength={2000}
             value={comment}
-            onChange={(e) => setComment(e.target.value)}
+            required={required}
+            aria-invalid={required && touched && !comment.trim()}
+            aria-describedby={
+              required && touched && !comment.trim() ? 'task-action-error' : undefined
+            }
+            onChange={(e) => {
+              setComment(e.target.value);
+              setTouched(true);
+            }}
+            onBlur={() => setTouched(true)}
           />
+          {required && touched && !comment.trim() ? (
+            <p id="task-action-error" role="alert" className="text-xs text-destructive">
+              {isReject ? m.tasks.rejectReasonRequired : m.tasks.commentRequired}
+            </p>
+          ) : null}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
@@ -228,11 +245,28 @@ function AttachDialog({ task, onClose }: { task: TaskDetail; onClose: () => void
   );
 }
 
+/**
+ * Ссылка на выполнение операции из запроса: вкладка «Финансы» ребёнка. Окна финансов не принимают
+ * предзаполнение, поэтому параметры запроса передаются в URL (taskId закрывает запрос при проведении).
+ */
+function operationLink(hint: TaskOperationHint): string {
+  const q = new URLSearchParams({ tab: 'finance', fromTask: hint.taskId, op: hint.operation });
+  if (hint.adjustmentKind) q.set('kind', hint.adjustmentKind);
+  if (hint.serviceId) q.set('serviceId', hint.serviceId);
+  if (hint.periodFrom) q.set('periodFrom', hint.periodFrom);
+  if (hint.periodTo) q.set('periodTo', hint.periodTo);
+  if (hint.amount) q.set('amount', hint.amount);
+  if (hint.paymentRef) q.set('paymentRef', hint.paymentRef);
+  if (hint.debtRef) q.set('debtRef', hint.debtRef);
+  return `/children/${hint.childId}?${q.toString()}`;
+}
+
 /** Карточка задачи / запроса в отдел учёта (ТЗ 2.1.29). */
 export function TaskDetailPage() {
   const m = useMessages().care;
   const { id = '' } = useParams();
   const apply = useApply(id);
+  const navigate = useNavigate();
   const [action, setAction] = useState<TaskAction | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
   const [comment, setComment] = useState('');
@@ -269,6 +303,19 @@ export function TaskDetailPage() {
         description={t.title}
         actions={
           <div className="flex flex-wrap gap-2" data-testid="task-actions">
+            {t.operationHint ? (
+              <Button
+                disabled={!t.operationHint.available}
+                title={
+                  t.operationHint.available
+                    ? `${t.operationHint.label}. ${m.tasks.executeHint}`
+                    : m.tasks.executeUnavailable
+                }
+                onClick={() => void navigate(operationLink(t.operationHint as TaskOperationHint))}
+              >
+                {m.tasks.executeFromRequest}
+              </Button>
+            ) : null}
             {t.actions.map((a) => (
               <Button
                 key={a}
@@ -341,10 +388,7 @@ export function TaskDetailPage() {
           <ol className="space-y-3" data-testid="task-events">
             {t.events.map((e) => (
               <li key={e.id} className="text-sm">
-                <span className="font-medium">{m.tasks.eventLabels[e.action] ?? e.action}</span>
-                {e.toStatus && e.action !== 'created' ? (
-                  <span className="text-muted-foreground"> → {TASK_STATUS_LABELS[e.toStatus]}</span>
-                ) : null}
+                <span className="font-medium">{e.label}</span>
                 <span className="block text-xs text-muted-foreground">
                   {e.actor?.fullName ?? '—'} · {formatDateTime(e.createdAt)}
                 </span>
@@ -382,7 +426,7 @@ export function TaskDetailPage() {
           action={
             t.canAttach ? (
               <Button size="sm" variant="outline" onClick={() => setAttachOpen(true)}>
-                {m.tasks.attachments}
+                {m.tasks.addAttachment}
               </Button>
             ) : null
           }

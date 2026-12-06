@@ -268,6 +268,8 @@ export interface ChildListItem {
   primaryParent: ChildParentLink | null;
   parentsCount: number;
   medical: ChildMedicalSummary;
+  /** Текущий рабочий статус (последний по истории); null — не назначался. */
+  workStatus: { id: string; name: string; color: string } | null;
   integrations: Pick<ChildIntegrations, 'groups' | 'coaches' | 'services' | 'finance'>;
 }
 

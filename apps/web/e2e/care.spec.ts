@@ -92,5 +92,5 @@ test('Меддопуск → проверка → запрос в отдел у�
   await page.getByRole('dialog').getByRole('button', { name: 'Взять в работу' }).click();
   await expect(page.getByText('В работе').first()).toBeVisible();
   await expect(page.getByText(/ещё не подключён/)).toHaveCount(0);
-  await expect(page.getByTestId('task-events')).toContainText('Взята в работу');
+  await expect(page.getByTestId('task-events')).toContainText('Взято в работу');
 });

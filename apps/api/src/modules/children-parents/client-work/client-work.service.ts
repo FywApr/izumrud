@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   PERMISSIONS,
+  RISK_SETTINGS_NOT_APPLIED_MESSAGE,
   SLA_RUNNING_STATUSES,
   type ChildClientWorkView,
   type ChildRiskView,
@@ -8,6 +9,7 @@ import {
   type ResponsibleAdminView,
   type RiskReason,
   type RiskReasonView,
+  type RiskSettingsView,
   type WorkStatusView,
 } from '@izumrud/shared';
 import { AppException } from '../../../common/errors/app.exception.js';
@@ -18,7 +20,6 @@ import type { AccessContext } from '../../access-control/access-context.js';
 import { AccessControlService } from '../../access-control/access-control.service.js';
 import { AuditService } from '../../audit/audit.service.js';
 import { ChildrenAccessPolicy } from '../shared/access.policy.js';
-import { computeMedicalStatus } from '../shared/medical.js';
 import { dateOnly, parseDateOnly, todayIso } from '../shared/normalize.js';
 import type {
   AssignResponsibleDto,
@@ -29,14 +30,20 @@ import type {
 } from './client-work.dto.js';
 
 /**
- * Источник причины риска (ТЗ 2.4.2). Реализуются только источники с реальными данными;
- * остальные подключаются модулями «Финансы» и «Посещаемость» через этот интерфейс.
+ * Источник причины риска (ТЗ 2.4.2; Замечания 30.11, 1.7). Отсутствие или истечение медицинского
+ * допуска в зону риска НЕ входит — это отдельное предупреждение медицинского статуса.
  */
 export interface RiskSource {
   reason: RiskReason;
-  /** null — модуль-источник не подключён (риск не рассчитывается, а не «нет риска»). */
+  /** null — модуль-источник подключён (или источник собственный). */
   module: 'finance' | 'attendance' | null;
-  evaluate(childId: string, today: string): Promise<RiskReasonView | null>;
+  /** Порог не задан → правило выключено (сообщается в `disabled`, а не как «нет риска»). */
+  disabledWhen?: (settings: RiskSettingsView) => boolean;
+  evaluate(
+    childId: string,
+    today: string,
+    settings: RiskSettingsView,
+  ): Promise<RiskReasonView | null>;
 }
 
 const DEFAULT_RISK_SETTINGS = {
@@ -44,7 +51,14 @@ const DEFAULT_RISK_SETTINGS = {
   attendanceWindowDays: 30,
   unpaidCheckDayOfMonth: 16,
   clearanceExpiringDays: 14,
+  consecutiveAbsences: null,
+  noAttendanceDays: null,
+  paymentDueDay: null,
+  debtOverdueDay: null,
+  criticalDebtDay: null,
 };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const person = { select: { id: true, fullName: true } } as const;
 
@@ -65,27 +79,70 @@ export class ClientWorkService {
   ) {
     this.sources = [
       {
-        reason: 'NO_MEDICAL_CLEARANCE',
+        reason: 'CONSECUTIVE_ABSENCES',
         module: null,
-        evaluate: async (childId, today) => {
-          const [docs, suspensions] = await Promise.all([
-            this.prisma.childDocument.findMany({
-              where: { childId, documentType: 'MEDICAL_CERTIFICATE', status: 'ACTIVE' },
-              select: { validFrom: true, expiresAt: true, verificationStatus: true },
-            }),
-            this.prisma.childMedicalSuspension.findMany({
-              where: { childId, liftedAt: null },
-              select: { startsOn: true, endsOn: true, liftedAt: true },
-            }),
-          ]);
-          const status = computeMedicalStatus(docs, suspensions, today);
-          if (status.status === 'NONE') return { reason: 'NO_MEDICAL_CLEARANCE', detail: null };
-          if (status.status === 'SUSPENDED')
-            return { reason: 'NO_MEDICAL_CLEARANCE', detail: 'Временно отстранён' };
-          return null;
+        disabledWhen: (st) => st.consecutiveAbsences === null,
+        evaluate: async (childId, _today, st) => {
+          const n = st.consecutiveAbsences;
+          if (n === null) return null;
+          // Решение: пропуском считается только отметка «Не пришёл» (ABSENT). Болезнь, отпуск и
+          // «не допущен» — не пропуск и прерывают серию. Считаются только проведённые занятия
+          // (SCHEDULED) из последних отмеченных занятий ребёнка.
+          const marks = await this.prisma.attendanceMark.findMany({
+            where: { childId, lesson: { status: 'SCHEDULED', startsAt: { lte: new Date() } } },
+            orderBy: { lesson: { startsAt: 'desc' } },
+            take: n,
+            select: { status: true },
+          });
+          return marks.length === n && marks.every((m) => m.status === 'ABSENT')
+            ? { reason: 'CONSECUTIVE_ABSENCES', detail: `${n} подряд` }
+            : null;
         },
       },
       {
+        reason: 'NO_ATTENDANCE_DAYS',
+        module: null,
+        disabledWhen: (st) => st.noAttendanceDays === null,
+        evaluate: async (childId, today, st) => {
+          const days = st.noAttendanceDays;
+          if (days === null) return null;
+          // Учитывается только ребёнок с действующей услугой, начавшейся не менее N дней назад.
+          const startedBefore = parseDateOnly(today);
+          startedBefore.setUTCDate(startedBefore.getUTCDate() - days);
+          const active = await this.prisma.childService.count({
+            where: { childId, status: 'ACTIVE', startDate: { lte: startedBefore } },
+          });
+          if (!active) return null;
+          const last = await this.prisma.attendanceMark.findFirst({
+            where: { childId, status: 'PRESENT' },
+            orderBy: { lesson: { startsAt: 'desc' } },
+            select: { lesson: { select: { startsAt: true } } },
+          });
+          const cutoff = new Date(Date.now() - days * DAY_MS);
+          return !last || last.lesson.startsAt < cutoff
+            ? {
+                reason: 'NO_ATTENDANCE_DAYS',
+                detail: last ? `нет посещений более ${days} дн.` : 'посещений не было',
+              }
+            : null;
+        },
+      },
+      {
+        reason: 'WORK_STATUS_RISK',
+        module: null,
+        evaluate: async (childId) => {
+          const latest = await this.prisma.childWorkStatus.findFirst({
+            where: { childId },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            select: { definition: { select: { name: true, countsAsRisk: true } } },
+          });
+          return latest?.definition.countsAsRisk
+            ? { reason: 'WORK_STATUS_RISK', detail: latest.definition.name }
+            : null;
+        },
+      },
+      {
+        // Решение: просроченная задача сохранена (Замечания 30.11 её не упоминают).
         reason: 'OVERDUE_TASK',
         module: null,
         evaluate: async (childId) => {
@@ -102,9 +159,8 @@ export class ClientWorkService {
             : null;
         },
       },
-      // Источники будущих модулей — не рассчитываются и не подменяются нулём.
+      // Источники модуля «Финансы» подключаются через registerRiskSource (день проверки — 16-е, Q-CF-10).
       { reason: 'UNPAID_CHARGES', module: 'finance', evaluate: async () => null },
-      { reason: 'LOW_ATTENDANCE', module: 'attendance', evaluate: async () => null },
       { reason: 'OVERDUE_PROMISED_PAYMENT', module: 'finance', evaluate: async () => null },
     ];
   }
@@ -119,34 +175,65 @@ export class ClientWorkService {
     );
   }
 
-  async riskSettings(organizationId: string) {
+  /** Чтение порогов организации: организация должна входить в область пользователя. */
+  async riskSettingsFor(ctx: AccessContext, organizationId: string) {
+    const scope = ctx.scopeFilter(PERMISSIONS.CHILDREN_READ);
+    let allowed = scope.kind === 'all';
+    if (scope.kind === 'scoped')
+      allowed =
+        scope.organizationIds.includes(organizationId) ||
+        (scope.branchIds.length > 0 &&
+          (await this.prisma.branch.count({
+            where: { organizationId, id: { in: scope.branchIds } },
+          })) > 0);
+    if (!allowed) throw AppException.notFound('Организация не найдена');
+    return this.riskSettings(organizationId);
+  }
+
+  async riskSettings(organizationId: string): Promise<RiskSettingsView> {
     const row = await this.prisma.organizationRiskSettings.findUnique({
       where: { organizationId },
     });
-    return row
-      ? {
-          attendanceThresholdPercent: row.attendanceThresholdPercent,
-          attendanceWindowDays: row.attendanceWindowDays,
-          unpaidCheckDayOfMonth: row.unpaidCheckDayOfMonth,
-          clearanceExpiringDays: row.clearanceExpiringDays,
-        }
-      : { ...DEFAULT_RISK_SETTINGS };
+    const base = row ?? DEFAULT_RISK_SETTINGS;
+    return {
+      attendanceThresholdPercent: base.attendanceThresholdPercent,
+      attendanceWindowDays: base.attendanceWindowDays,
+      unpaidCheckDayOfMonth: base.unpaidCheckDayOfMonth,
+      clearanceExpiringDays: base.clearanceExpiringDays,
+      consecutiveAbsences: base.consecutiveAbsences,
+      noAttendanceDays: base.noAttendanceDays,
+      paymentDueDay: base.paymentDueDay,
+      debtOverdueDay: base.debtOverdueDay,
+      criticalDebtDay: base.criticalDebtDay,
+      notApplied: ['paymentDueDay', 'debtOverdueDay', 'criticalDebtDay'],
+      notAppliedMessage: RISK_SETTINGS_NOT_APPLIED_MESSAGE,
+    };
   }
 
   /** Несколько причин одновременно; каждая снимается автоматически после устранения. */
   async risk(childId: string, organizationId: string): Promise<ChildRiskView> {
     const today = todayIso();
+    const settings = await this.riskSettings(organizationId);
     const reasons: RiskReasonView[] = [];
     const notConnected: ChildRiskView['notConnected'] = [];
+    const disabled: ChildRiskView['disabled'] = [];
     for (const source of this.sources) {
       if (source.module) {
         notConnected.push({ reason: source.reason, module: source.module });
         continue;
       }
-      const found = await source.evaluate(childId, today);
+      if (source.disabledWhen?.(settings)) {
+        disabled.push({
+          reason: source.reason,
+          why: 'THRESHOLD_NOT_SET',
+          message: 'Порог не задан — правило выключено',
+        });
+        continue;
+      }
+      const found = await source.evaluate(childId, today, settings);
       if (found) reasons.push(found);
     }
-    return { reasons, notConnected, settings: await this.riskSettings(organizationId) };
+    return { reasons, notConnected, disabled, settings };
   }
 
   private toResponsible(
@@ -181,7 +268,11 @@ export class ClientWorkService {
         where: { childId },
         orderBy: { createdAt: 'desc' },
         take: 50,
-        include: { setBy: person, task: { select: { id: true, number: true, status: true } } },
+        include: {
+          setBy: person,
+          task: { select: { id: true, number: true, status: true } },
+          definition: { select: { id: true, name: true, color: true } },
+        },
       }),
       this.prisma.childContact.findMany({
         where: { childId },
@@ -192,7 +283,9 @@ export class ClientWorkService {
     ]);
     const workStatuses: WorkStatusView[] = statuses.map((s) => ({
       id: s.id,
+      definition: s.definition,
       status: s.status,
+      reason: s.reason,
       branchId: s.branchId,
       task: s.task,
       comment: s.comment,
@@ -379,7 +472,11 @@ export class ClientWorkService {
     return this.view(ctx, childId);
   }
 
-  /** Рабочий статус не меняет статус обучения ребёнка (ТЗ 2.4.2). */
+  /**
+   * Рабочий статус не меняет статус обучения ребёнка (ТЗ 2.4.2). Статус берётся из справочника
+   * (Замечания 30.11, 1.8): только активные; причина и комментарий — если так задано в справочнике.
+   * История append-only.
+   */
   async setWorkStatus(
     ctx: AccessContext,
     user: RequestUser,
@@ -388,10 +485,31 @@ export class ClientWorkService {
     client: ClientInfo,
   ) {
     const scope = await this.policy.assertChild(ctx, childId, PERMISSIONS.CLIENT_WORK_MANAGE);
-    if (dto.branchId && !scope.branchIds.includes(dto.branchId))
-      throw AppException.badRequest('Ребёнок не прикреплён к филиалу');
-    if (dto.status === 'ACCOUNTING_REQUEST' && !dto.taskId)
-      throw AppException.badRequest('Статус «Запрос в отдел учёта» требует ссылки на задачу');
+    if (dto.branchId) {
+      if (!scope.branchIds.includes(dto.branchId))
+        throw AppException.badRequest('Ребёнок не прикреплён к филиалу');
+      if (
+        !ctx.canAccess(PERMISSIONS.CLIENT_WORK_MANAGE, {
+          organizationId: scope.organizationId,
+          branchId: dto.branchId,
+        })
+      )
+        throw AppException.forbidden();
+    }
+    const definition = await this.prisma.workStatusDefinition.findUnique({
+      where: { id: dto.statusId },
+    });
+    if (!definition) throw AppException.badRequest('Рабочий статус не найден в справочнике');
+    if (!definition.active)
+      throw AppException.badRequest('Рабочий статус архивирован — выберите действующий');
+    const reason = dto.reason?.trim() || null;
+    const comment = dto.comment?.trim() || null;
+    const issues: { field: string; messages: string[] }[] = [];
+    if (definition.reasonRequired && !reason)
+      issues.push({ field: 'reason', messages: ['Укажите причину'] });
+    if (definition.commentRequired && !comment)
+      issues.push({ field: 'comment', messages: ['Укажите комментарий'] });
+    if (issues.length) throw AppException.validation(issues);
     if (dto.taskId) {
       const task = await this.prisma.task.findFirst({ where: { id: dto.taskId, childId } });
       if (!task) throw AppException.badRequest('Задача не найдена у этого ребёнка');
@@ -401,12 +519,14 @@ export class ClientWorkService {
         data: {
           childId,
           branchId: dto.branchId ?? null,
-          status: dto.status,
+          statusId: definition.id,
+          reason,
           taskId: dto.taskId ?? null,
-          comment: dto.comment?.trim() || null,
+          comment,
           setById: user.id,
         },
       });
+      // Причина и комментарий в журнал не пишутся (свободный текст о ребёнке и семье).
       await this.audit.record(
         {
           actorUserId: user.id,
@@ -415,7 +535,12 @@ export class ClientWorkService {
           entityId: childId,
           organizationId: scope.organizationId,
           branchId: dto.branchId ?? scope.branchIds[0] ?? null,
-          data: { workStatusId: row.id, status: dto.status, taskId: dto.taskId ?? null },
+          data: {
+            workStatusId: row.id,
+            statusId: definition.id,
+            statusName: definition.name,
+            taskId: dto.taskId ?? null,
+          },
           client,
         },
         tx,
@@ -485,11 +610,18 @@ export class ClientWorkService {
   ) {
     if (!ctx.canAccess(PERMISSIONS.CLIENT_WORK_CONFIGURE, { organizationId }))
       throw AppException.forbidden();
+    const { consecutiveAbsences, noAttendanceDays, ...rest } = dto;
+    // Порог посещаемости: undefined — не менять, null — выключить правило.
+    const data = {
+      ...rest,
+      ...(consecutiveAbsences !== undefined ? { consecutiveAbsences } : {}),
+      ...(noAttendanceDays !== undefined ? { noAttendanceDays } : {}),
+    };
     await this.prisma.$transaction(async (tx) => {
       await tx.organizationRiskSettings.upsert({
         where: { organizationId },
-        create: { organizationId, ...dto },
-        update: dto,
+        create: { organizationId, ...data },
+        update: data,
       });
       await this.audit.record(
         {
@@ -498,7 +630,7 @@ export class ClientWorkService {
           entityType: 'Organization',
           entityId: organizationId,
           organizationId,
-          data: { ...dto },
+          data: { ...data },
           client,
         },
         tx,

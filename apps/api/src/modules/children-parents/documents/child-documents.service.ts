@@ -184,6 +184,29 @@ export class ChildDocumentsService {
     file: UploadedFileLike | undefined,
     client: ClientInfo,
   ): Promise<ChildDocumentView> {
+    const prepared = await this.prepareUpload(ctx, childId, dto, file);
+    try {
+      const documentId = await this.prisma.$transaction((tx) =>
+        this.persistUpload(tx, prepared, user, client),
+      );
+      return this.toView(await this.load(documentId), todayIso());
+    } catch (error) {
+      await this.storage.deleteObject(prepared.key).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /**
+   * Первая фаза загрузки: права, валидация, обработка и запись объекта в хранилище. Вторая фаза —
+   * `persistUpload` в транзакции вызывающего (например, создание запроса с новой справкой).
+   * При ошибке транзакции вызывающий обязан удалить объект `key`.
+   */
+  async prepareUpload(
+    ctx: AccessContext,
+    childId: string,
+    dto: UploadDocumentDto,
+    file: UploadedFileLike | undefined,
+  ) {
     const scope = await this.policy.assertChild(ctx, childId, PERMISSIONS.DOCUMENTS_UPLOAD);
     const medical = isMedicalType(dto.documentType);
     if (medical && !this.canReadType(ctx, scope, dto.documentType)) {
@@ -202,75 +225,77 @@ export class ChildDocumentsService {
     const original = file as UploadedFileLike;
     // ТЗ, раздел 3: фото и сканы обрабатываются на сервере; PDF сохраняется без перекодирования.
     const processed = await this.images.process(original.buffer, detected, 'document');
-    const mime = processed.mime;
-    const buffer = processed.buffer;
-
     const key = this.storage.buildObjectKey({
       organizationId: scope.organizationId,
       category: 'child-documents',
     });
-    await this.storage.putObject(key, buffer, mime);
-    try {
-      const documentId = await this.prisma.$transaction(async (tx) => {
-        const stored = await tx.storedFile.create({
-          data: {
-            organizationId: scope.organizationId,
-            storageKey: key,
-            originalName: sanitizeFileName(original.originalname, `document-${randomUUID()}`),
-            contentType: mime,
-            sizeBytes: buffer.length,
-            checksumSha256: createHash('sha256').update(buffer).digest('hex'),
-            category: 'child-document',
-            uploadedById: user.id,
-          },
-        });
-        const document = await tx.childDocument.create({
-          data: {
-            childId,
-            documentType: dto.documentType,
-            fileId: stored.id,
-            title: dto.title?.trim() || null,
-            issuedAt: dto.issuedAt ? parseDateOnly(dto.issuedAt) : null,
-            expiresAt: dto.expiresAt ? parseDateOnly(dto.expiresAt) : null,
-            validFrom: dto.validFrom ? parseDateOnly(dto.validFrom) : null,
-            exemptionFrom: dto.exemptionFrom ? parseDateOnly(dto.exemptionFrom) : null,
-            exemptionTo: dto.exemptionTo ? parseDateOnly(dto.exemptionTo) : null,
-            comment: dto.comment?.trim() || null,
-            // Медицинский документ ожидает проверки уполномоченным сотрудником (ТЗ 2.1.28).
-            verificationStatus: medical ? 'PENDING' : null,
-            uploadedById: user.id,
-          },
-        });
-        await this.audit.record(
-          {
-            actorUserId: user.id,
-            action: 'child.document_uploaded',
-            entityType: 'Child',
-            entityId: childId,
-            organizationId: scope.organizationId,
-            branchId: scope.branchIds[0] ?? null,
-            data: {
-              documentId: document.id,
-              documentType: dto.documentType,
-              issuedAt: dto.issuedAt ?? null,
-              expiresAt: dto.expiresAt ?? null,
-              validFrom: dto.validFrom ?? null,
-              exemption: dto.exemptionFrom ? `${dto.exemptionFrom}…${dto.exemptionTo}` : null,
-              sizeBytes: buffer.length,
-              originalBytes: processed.originalBytes,
-              imageProcessed: processed.processed,
-            },
-            client,
-          },
-          tx,
-        );
-        return document.id;
-      });
-      return this.toView(await this.load(documentId), todayIso());
-    } catch (error) {
-      await this.storage.deleteObject(key).catch(() => undefined);
-      throw error;
-    }
+    await this.storage.putObject(key, processed.buffer, processed.mime);
+    return { scope, dto, medical, original, processed, key, childId };
+  }
+
+  async persistUpload(
+    tx: Prisma.TransactionClient,
+    prepared: Awaited<ReturnType<ChildDocumentsService['prepareUpload']>>,
+    user: RequestUser,
+    client: ClientInfo,
+    extraAudit: Record<string, unknown> = {},
+  ): Promise<string> {
+    const { scope, dto, medical, original, processed, key, childId } = prepared;
+    const buffer = processed.buffer;
+    const stored = await tx.storedFile.create({
+      data: {
+        organizationId: scope.organizationId,
+        storageKey: key,
+        originalName: sanitizeFileName(original.originalname, `document-${randomUUID()}`),
+        contentType: processed.mime,
+        sizeBytes: buffer.length,
+        checksumSha256: createHash('sha256').update(buffer).digest('hex'),
+        category: 'child-document',
+        uploadedById: user.id,
+      },
+    });
+    const document = await tx.childDocument.create({
+      data: {
+        childId,
+        documentType: dto.documentType,
+        fileId: stored.id,
+        title: dto.title?.trim() || null,
+        issuedAt: dto.issuedAt ? parseDateOnly(dto.issuedAt) : null,
+        expiresAt: dto.expiresAt ? parseDateOnly(dto.expiresAt) : null,
+        validFrom: dto.validFrom ? parseDateOnly(dto.validFrom) : null,
+        exemptionFrom: dto.exemptionFrom ? parseDateOnly(dto.exemptionFrom) : null,
+        exemptionTo: dto.exemptionTo ? parseDateOnly(dto.exemptionTo) : null,
+        comment: dto.comment?.trim() || null,
+        // Медицинский документ ожидает проверки уполномоченным сотрудником (ТЗ 2.1.28).
+        verificationStatus: medical ? 'PENDING' : null,
+        uploadedById: user.id,
+      },
+    });
+    await this.audit.record(
+      {
+        actorUserId: user.id,
+        action: 'child.document_uploaded',
+        entityType: 'Child',
+        entityId: childId,
+        organizationId: scope.organizationId,
+        branchId: scope.branchIds[0] ?? null,
+        data: {
+          documentId: document.id,
+          documentType: dto.documentType,
+          issuedAt: dto.issuedAt ?? null,
+          expiresAt: dto.expiresAt ?? null,
+          validFrom: dto.validFrom ?? null,
+          exemption: dto.exemptionFrom ? `${dto.exemptionFrom}…${dto.exemptionTo}` : null,
+          sizeBytes: buffer.length,
+          originalBytes: processed.originalBytes,
+          imageProcessed: processed.processed,
+          ...extraAudit,
+        },
+        client,
+      },
+      tx,
+    );
+    return document.id;
   }
 
   private load(documentId: string) {

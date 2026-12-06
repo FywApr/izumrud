@@ -1,4 +1,4 @@
-import { PERMISSIONS } from '@izumrud/shared';
+import { PERMISSIONS, type PermissionCode } from '@izumrud/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banknote, FileDown, FileText, Receipt } from 'lucide-react';
 import { useState } from 'react';
@@ -6,7 +6,7 @@ import { Link, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { ChargesPanel } from '@/pages/finance/ChargesPanel';
 import { RecalcsPanel } from '@/pages/finance/RecalcsPanel';
-import { RefundsPanel } from '@/pages/finance/RefundsPanels';
+import { RefundDialog, RefundsPanel } from '@/pages/finance/RefundsPanels';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -28,6 +28,28 @@ import { AddPaymentDialog } from './AddPaymentDialog';
 import { Field, Money, MoneyInput } from './finance-ui';
 import { isMoney, monthLabel, useFinanceMessages } from './finance-utils';
 import { RecalcDialog } from './RecalcDialog';
+import { TaskAdjustDialog, TaskOperationBanner } from './TaskOperation';
+import {
+  TASK_OPERATION_PARAM_KEYS,
+  parseTaskOperation,
+  recalcPresetFrom,
+} from './task-operation-utils';
+
+const TASK_OP_PERMISSION: Record<string, PermissionCode> = {
+  RECALCULATION: PERMISSIONS.FINANCE_RECALC_REQUEST,
+  REFUND: PERMISSIONS.FINANCE_REFUNDS_MANAGE,
+  PAYMENT: PERMISSIONS.FINANCE_PAYMENTS_CREATE,
+  DEBT_WRITE_OFF: PERMISSIONS.FINANCE_DEBT_WRITE_OFF,
+  CHARGE_CORRECTION: PERMISSIONS.FINANCE_RECALC_APPROVE,
+};
+/** Операции, передающие taskId (запрос связывается и закрывается сервером). */
+const TASK_OP_CLOSES = new Set([
+  'RECALCULATION',
+  'REFUND',
+  'DEBT_WRITE_OFF',
+  'CHARGE_CORRECTION',
+  'PAYMENT',
+]);
 
 /** Финансы ребёнка (ТЗ 2.1.2, 2.2.6, 2.2.11): единый лицевой счёт, история, выписка, операции. */
 export function ChildFinancePanel({ child }: { child: { id: string; fullName: string } }) {
@@ -47,6 +69,20 @@ export function ChildFinancePanel({ child }: { child: { id: string; fullName: st
       setParams(next, { replace: true });
     }
   };
+  // «Выполнить из запроса» (Замечания 1.9): параметры читаются один раз, затем очищаются из URL.
+  const [taskOp, setTaskOp] = useState(() => parseTaskOperation(params));
+  const taskOpAllowed = taskOp ? can(TASK_OP_PERMISSION[taskOp.op]!) : false;
+  const [taskOpOpen, setTaskOpOpen] = useState(true);
+  const closeTaskOp = (o: boolean) => {
+    if (o) return;
+    setTaskOpOpen(false);
+    setTaskOp(null);
+    const next = new URLSearchParams(params);
+    for (const k of TASK_OPERATION_PARAM_KEYS) next.delete(k);
+    setParams(next, { replace: true });
+    void qc.invalidateQueries({ queryKey: ['tasks'] });
+  };
+  const showTaskOp = (op: string) => taskOp?.op === op && taskOpAllowed && taskOpOpen;
   const account = useQuery({
     queryKey: ['finance', 'account', child.id],
     queryFn: () => financeApi.account(child.id),
@@ -70,6 +106,13 @@ export function ChildFinancePanel({ child }: { child: { id: string; fullName: st
   const a = account.data;
   return (
     <div className="space-y-4" data-testid="child-finance">
+      {taskOp ? (
+        <TaskOperationBanner
+          op={taskOp}
+          closesTask={TASK_OP_CLOSES.has(taskOp.op)}
+          allowed={taskOpAllowed}
+        />
+      ) : null}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
           [t.accounts.debt, a?.debt],
@@ -249,6 +292,35 @@ export function ChildFinancePanel({ child }: { child: { id: string; fullName: st
       </Tabs>
       <AddPaymentDialog open={payOpen} onOpenChange={setPayOpen} child={child} />
       <RecalcDialog open={recalcOpen} onOpenChange={setRecalcOpen} child={child} />
+      {taskOp ? (
+        <>
+          <RecalcDialog
+            open={showTaskOp('RECALCULATION')}
+            onOpenChange={closeTaskOp}
+            child={child}
+            preset={recalcPresetFrom(taskOp)}
+          />
+          <RefundDialog
+            open={showTaskOp('REFUND')}
+            onOpenChange={closeTaskOp}
+            child={child}
+            preset={{ ...(taskOp.amount ? { amount: taskOp.amount } : {}), taskId: taskOp.taskId }}
+          />
+          <AddPaymentDialog
+            open={showTaskOp('PAYMENT')}
+            onOpenChange={closeTaskOp}
+            child={child}
+            presetAmount={taskOp.amount ?? undefined}
+            presetTaskId={taskOp.taskId}
+          />
+          <TaskAdjustDialog
+            open={showTaskOp('DEBT_WRITE_OFF') || showTaskOp('CHARGE_CORRECTION')}
+            onOpenChange={closeTaskOp}
+            child={child}
+            op={taskOp}
+          />
+        </>
+      ) : null}
       <OffsetDialog childId={child.id} open={offsetOpen} onOpenChange={closeOffset} />
     </div>
   );

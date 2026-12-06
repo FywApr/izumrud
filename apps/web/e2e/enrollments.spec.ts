@@ -41,15 +41,16 @@ test('Дети → Карточка → Оформить абонемент → 
   await expect(page).toHaveURL(/\/enrollments\/new\?childId=/);
   await expect(page.getByText(`${lastName} Алина`)).toBeVisible();
 
-  // Каскад: группа → тариф → дни (ребёнок и филиал уже выбраны из карточки)
+  // Каскад: группа → дни → тариф (ребёнок и филиал уже выбраны из карточки)
   const submit = page.getByTestId('enrollment-submit');
   await expect(submit).toBeDisabled();
   await page.getByRole('combobox', { name: 'Группа' }).click();
   await page.getByRole('option', { name: /Вт\/Чт/ }).click();
-  await page.getByRole('radio', { name: /Групповой 2 раза/ }).click();
+  // Замечания 30.11.2026, 1.3: сначала дни занятий, затем подходящие по дням тарифы
   const days = page.getByRole('group', { name: 'Дни занятий' }).getByRole('checkbox');
   await days.nth(0).click();
   await days.nth(1).click();
+  await page.getByRole('radio', { name: /Групповой 2 раза/ }).click();
 
   // Расчёт сервера: тип продажи и итоговая стоимость
   const quote = page.getByRole('region', { name: 'Стоимость' });
@@ -61,6 +62,10 @@ test('Дети → Карточка → Оформить абонемент → 
   ).toBeVisible();
   await expect(submit).toBeEnabled();
   await submit.click();
+
+  // Шаг «Абонемент оформлен»: к оплате (замечания 30.11.2026, п. 2) → карточка ребёнка
+  await expect(page.getByTestId('enrollment-created')).toBeVisible();
+  await page.getByRole('button', { name: 'Открыть карточку ребёнка' }).click();
 
   // Услуга в карточке ребёнка
   await expect(page).toHaveURL(/\/children\/[0-9a-f-]{36}\?tab=services/);
@@ -94,11 +99,14 @@ test('Отчисление: закрываемые услуги, докумен�
   await page.goto(`${childUrl.replace(/\/children\//, '/enrollments/new?childId=')}`);
   await page.getByRole('combobox', { name: 'Группа' }).click();
   await page.getByRole('option', { name: /Вт\/Чт/ }).click();
-  await page.getByRole('radio', { name: /Групповой 2 раза/ }).click();
+  // Замечания 30.11.2026, 1.3: сначала дни занятий, затем подходящие по дням тарифы
   const days = page.getByRole('group', { name: 'Дни занятий' }).getByRole('checkbox');
   await days.nth(0).click();
   await days.nth(1).click();
+  await page.getByRole('radio', { name: /Групповой 2 раза/ }).click();
   await page.getByTestId('enrollment-submit').click();
+  await expect(page.getByTestId('enrollment-created')).toBeVisible();
+  await page.getByRole('button', { name: 'Открыть карточку ребёнка' }).click();
   await expect(page).toHaveURL(/\?tab=services/);
 
   await page.getByRole('button', { name: 'Отчислить' }).click();

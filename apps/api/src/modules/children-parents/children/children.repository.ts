@@ -81,6 +81,33 @@ export class ChildrenRepository {
     return { total, rows };
   }
 
+  /** Текущий рабочий статус (последняя запись истории) для детей; ключ — childId. */
+  async currentWorkStatuses(
+    ids: string[],
+  ): Promise<Map<string, { id: string; name: string; color: string }>> {
+    if (!ids.length) return new Map();
+    const rows = await this.prisma.$queryRaw<
+      { child_id: string; id: string; name: string; color: string }[]
+    >`
+      SELECT l.child_id, d.id, d.name, d.color
+      FROM (
+        SELECT DISTINCT ON (child_id) child_id, status_id FROM child_work_statuses
+        WHERE child_id = ANY(${ids}::uuid[])
+        ORDER BY child_id, created_at DESC, id DESC
+      ) l JOIN work_status_definitions d ON d.id = l.status_id`;
+    return new Map(rows.map((r) => [r.child_id, { id: r.id, name: r.name, color: r.color }]));
+  }
+
+  /** Дети, у которых текущий (последний) рабочий статус — `statusId`. */
+  async childIdsWithWorkStatus(statusId: string): Promise<string[]> {
+    const rows = await this.prisma.$queryRaw<{ child_id: string }[]>`
+      SELECT l.child_id FROM (
+        SELECT DISTINCT ON (child_id) child_id, status_id FROM child_work_statuses
+        ORDER BY child_id, created_at DESC, id DESC
+      ) l WHERE l.status_id = ${statusId}::uuid`;
+    return rows.map((r) => r.child_id);
+  }
+
   findMany(where: Prisma.ChildWhereInput, take: number): Promise<ChildListRow[]> {
     return this.prisma.child.findMany({
       where,

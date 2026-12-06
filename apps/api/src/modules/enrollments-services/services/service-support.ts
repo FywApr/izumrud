@@ -22,12 +22,20 @@ export const CONDITION_INCLUDE = {
   branch: { select: { id: true, name: true } },
   group: { select: { id: true, name: true } },
   coach: { select: { id: true, fullName: true } },
-  tariff: { select: { id: true, name: true, category: true } },
+  tariff: { select: { id: true, name: true, category: true, priceByCoachCategory: true } },
+  surchargeOption: { select: { id: true, name: true, amount: true } },
   relativeChild: { select: { id: true, lastName: true, firstName: true, middleName: true } },
   createdBy: { select: { id: true, fullName: true } },
   slots: {
     orderBy: { dayOfWeek: 'asc' },
-    select: { slotId: true, dayOfWeek: true, startMinute: true, endMinute: true },
+    select: {
+      slotId: true,
+      dayOfWeek: true,
+      startMinute: true,
+      endMinute: true,
+      childStartMinute: true,
+      childEndMinute: true,
+    },
   },
 } satisfies Prisma.ChildServiceConditionInclude;
 
@@ -62,8 +70,21 @@ export function toConditionView(c: ConditionRow): ServiceConditionView {
     branch: c.branch,
     group: c.group,
     coach: c.coach,
-    tariff: c.tariff,
+    tariff: { id: c.tariff.id, name: c.tariff.name, category: c.tariff.category },
     tariffSnapshot: c.tariffSnapshot as ServiceConditionView['tariffSnapshot'],
+    // Категория тренера показывается только у тарифов с ценой по категории (Замечания, раздел 2);
+    // в tariffSnapshot она сохраняется для истории.
+    coachCategory: c.tariff.priceByCoachCategory
+      ? ((c.tariffSnapshot as ServiceConditionView['tariffSnapshot']).coachCategory ?? null)
+      : null,
+    paymentType: c.paymentType,
+    surchargeOption: c.surchargeOption
+      ? {
+          id: c.surchargeOption.id,
+          name: c.surchargeOption.name,
+          amount: money(c.surchargeOption.amount),
+        }
+      : null,
     durationMonths: c.durationMonths,
     slots: c.slots,
     currency: 'KZT',
@@ -104,6 +125,7 @@ export function toServiceListItem(row: ServiceListRow): ServiceListItem {
     endedOn: row.endedOn ? dateOnly(row.endedOn) : null,
     endReason: row.endReason,
     saleType: row.saleType,
+    paymentType: row.paymentType,
     saleResponsibleAdmin: row.sale?.responsibleAdmin ?? null,
     current: {
       slots: view.slots,

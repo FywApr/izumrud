@@ -26,8 +26,10 @@ import {
   monthStart,
   nextMonth,
   type ConditionForBilling,
+  type SegmentCondition,
 } from './domain/billing.js';
-import { D, Decimal, money, parseMoney } from './domain/money.js';
+import { D, Decimal, minD, money, parseMoney } from './domain/money.js';
+import { randomUUID } from 'node:crypto';
 import {
   FinanceCore,
   asDate,
@@ -58,6 +60,8 @@ const CONDITION_SELECT = {
   finalPrice: true,
   parentAmount: true,
   voucherFundingAmount: true,
+  paymentType: true,
+  coachId: true,
   slots: { select: { dayOfWeek: true } },
 } as const;
 
@@ -81,6 +85,7 @@ export function conditionForBilling(
     voucherFundingAmount: c.voucherFundingAmount,
     weekdays: [...new Set(c.slots.map((s) => s.dayOfWeek))],
     lessonsPerMonth: snapshot.lessonsPerMonth ?? null,
+    paymentType: c.paymentType,
   };
 }
 
@@ -159,7 +164,7 @@ export class ChargesService {
       else for (let m = first; m <= month; m = nextMonth(m)) months.push(m);
       for (const m of months) {
         try {
-          const r = await this.accrueService(svc.id, m, null);
+          const r = await this.accrueService(svc.id, m, null, { autoOffset: true });
           if (r === 'created') report.created++;
           else report.existing++;
         } catch (error) {
@@ -177,6 +182,7 @@ export class ChargesService {
     serviceId: string,
     month: string,
     userId: string | null,
+    opts: { autoOffset?: boolean } = {},
   ): Promise<'created' | 'exists'> {
     const service = await this.prisma.childService.findUniqueOrThrow({
       where: { id: serviceId },
@@ -188,7 +194,7 @@ export class ChargesService {
         category: true,
         startDate: true,
         status: true,
-        conditions: { select: CONDITION_SELECT },
+        conditions: { select: { ...CONDITION_SELECT, kind: true } },
       },
     });
     const mode = BILLING_MODE_BY_CATEGORY[service.category];
@@ -208,10 +214,33 @@ export class ChargesService {
     const condition = conditionOn(service.conditions, from);
     if (!condition) throw new BillingError('Нет версии условий на начало начисляемого периода');
     const billing = conditionForBilling(service.category, condition);
+    // Перевод внутри месяца до формирования начисления: части по версиям условий (Замечания 1.1).
+    const later: SegmentCondition[] =
+      mode === 'MONTHLY'
+        ? service.conditions
+            .filter(
+              (c) =>
+                c.kind === 'TRANSFER' &&
+                dateOnly(c.validFrom) > from &&
+                dateOnly(c.validFrom) <= monthEnd(month),
+            )
+            .map((c) => ({
+              validFrom: dateOnly(c.validFrom),
+              validTo: c.validTo ? dateOnly(c.validTo) : null,
+              conditionId: c.id,
+              coachId: c.coachId,
+              tariffId: c.tariffId,
+              condition: conditionForBilling(service.category, c),
+            }))
+        : [];
     const computed =
       mode === 'ONE_TIME'
         ? computeOneTimeCharge(start, billing)
-        : computeMonthlyCharge(month, start, billing);
+        : computeMonthlyCharge(month, start, billing, later, {
+            conditionId: condition.id,
+            coachId: condition.coachId,
+            tariffId: condition.tariffId,
+          });
 
     return this.prisma.$transaction(async (tx) => {
       await this.core.lockChild(tx, service.childId);
@@ -257,8 +286,132 @@ export class ChargesService {
         },
         tx,
       );
+      if (opts.autoOffset && mode === 'MONTHLY' && computed.amount.gt(0))
+        await this.autoOffset(tx, charge.id, service.id, service.childId, service.organizationId);
       return 'created' as const;
     });
+  }
+
+  /**
+   * Автозачёт остатка (Замечания 30.11, 1.1; Q-CF-02): в той же транзакции, что создаёт
+   * ежемесячное начисление, только в него и только из доступного остатка (резерв возврата не
+   * трогается). Первое начисление новой услуги — с подтверждением (ТЗ 2.2.11). Оплаты не создаются.
+   */
+  private async autoOffset(
+    tx: Prisma.TransactionClient,
+    chargeId: string,
+    serviceId: string,
+    childId: string,
+    organizationId: string,
+  ) {
+    const settings = await tx.organizationFinanceSettings.findUnique({
+      where: { organizationId },
+      select: { autoOffsetOnAccrual: true },
+    });
+    if (settings && !settings.autoOffsetOnAccrual) return;
+    const earlier = await tx.charge.count({ where: { serviceId, id: { not: chargeId } } });
+    if (earlier === 0) return;
+    const totals = await this.core.accountTotals(tx, childId);
+    if (totals.available.lte(0)) return;
+    const [state] = await this.core.chargeStates(tx, { id: chargeId });
+    if (!state) return;
+    const amount = minD(totals.available, state.remaining);
+    if (amount.lte(0)) return;
+    await tx.paymentAllocation.create({
+      data: {
+        organizationId,
+        childId,
+        chargeId,
+        paymentId: null,
+        source: 'BALANCE',
+        amount,
+        explicit: false,
+        automatic: true,
+        operationId: randomUUID(),
+        createdById: null,
+      },
+    });
+    await this.audit.record(
+      {
+        actorUserId: null,
+        action: 'finance.balance_auto_offset',
+        entityType: 'Charge',
+        entityId: chargeId,
+        organizationId,
+        data: {
+          childId,
+          amount: money(amount),
+          availableBefore: money(totals.available),
+          remainingBefore: money(state.remaining),
+        },
+      },
+      tx,
+    );
+  }
+
+  /**
+   * «К оплате» при оформлении (Замечания 30.11, 1.1): родитель платит полную цену абонемента;
+   * начисление месяца — по занятиям ребёнка; разница остаётся на лицевом счёте. Оплат не создаёт.
+   */
+  async payable(ctx: AccessContext, serviceId: string) {
+    const service = await this.prisma.childService.findUnique({
+      where: { id: serviceId },
+      select: {
+        id: true,
+        organizationId: true,
+        branchId: true,
+        childId: true,
+        category: true,
+        startDate: true,
+        conditions: { select: CONDITION_SELECT },
+      },
+    });
+    if (
+      !service ||
+      (!ctx.canAccess(PERMISSIONS.SERVICES_ENROLL, service) &&
+        !ctx.canAccess(PERMISSIONS.FINANCE_CHARGES_MANAGE, service) &&
+        !ctx.canAccess(PERMISSIONS.FINANCE_READ, service))
+    )
+      throw AppException.notFound('Услуга не найдена');
+    const mode = BILLING_MODE_BY_CATEGORY[service.category];
+    const start = dateOnly(service.startDate);
+    const month = start > currentMonth() ? monthStart(start) : currentMonth();
+    const condition = conditionOn(service.conditions, start > month ? start : month);
+    if (!condition) throw AppException.conflict('Нет версии условий услуги');
+    const billing = conditionForBilling(service.category, condition);
+    const fullPrice = billing.parentAmount;
+    const existing = await this.prisma.charge.findUnique({
+      where: {
+        sourceKey:
+          mode === 'ONE_TIME' ? `svc:${service.id}:once` : `svc:${service.id}:${ym(month)}`,
+      },
+      select: { id: true, amount: true, calculation: true },
+    });
+    let monthCharge: Decimal | null = null;
+    let calcMode: ChargeCalculation['mode'] | null = null;
+    if (existing) {
+      monthCharge = existing.amount;
+      calcMode = (existing.calculation as unknown as ChargeCalculation).mode;
+    } else if (mode === 'MONTHLY') {
+      const c = computeMonthlyCharge(month, start, billing);
+      monthCharge = c.amount;
+      calcMode = c.calculation.mode;
+    } else if (mode === 'ONE_TIME') monthCharge = fullPrice;
+    const remainder = monthCharge && fullPrice.gt(monthCharge) ? fullPrice.sub(monthCharge) : D(0);
+    const settings = await this.prisma.organizationFinanceSettings.findUnique({
+      where: { organizationId: service.organizationId },
+      select: { autoOffsetOnAccrual: true },
+    });
+    return {
+      serviceId: service.id,
+      month: ym(month),
+      fullPrice: money(fullPrice),
+      monthCharge: monthCharge ? money(monthCharge) : null,
+      mode: calcMode,
+      expectedBalanceRemainder: money(remainder),
+      chargeId: existing?.id ?? null,
+      autoOffsetNextMonth: mode === 'MONTHLY' && (settings?.autoOffsetOnAccrual ?? true),
+    };
   }
 
   /**
@@ -314,7 +467,7 @@ export class ChargesService {
         kind: ChargeListItem['kind'];
         child_id: string;
         branch_id: string;
-        service_id: string;
+        service_id: string | null;
         tariff_id: string;
         category: TariffCategory;
         period: Date;
@@ -444,6 +597,7 @@ export class ChargesService {
       id: c.id,
       number: c.number,
       kind: c.kind,
+      trialBookingId: c.trialBookingId,
       child: childView(c.child),
       branch: c.branch,
       service: { id: c.serviceId, category: c.category },
@@ -461,16 +615,18 @@ export class ChargesService {
       calculation: c.calculation as unknown as ChargeCalculation,
       voucherFunding: money(c.voucherFundingAmount),
       reason: c.reason,
-      condition: {
-        id: c.condition.id,
-        version: c.condition.version,
-        validFrom: dateOnly(c.condition.validFrom),
-        validTo: c.condition.validTo ? dateOnly(c.condition.validTo) : null,
-        basePrice: money(c.condition.basePrice),
-        finalPrice: money(c.condition.finalPrice),
-        discountType: c.condition.discountType,
-        discountPercent: money(c.condition.discountPercent),
-      },
+      condition: c.condition
+        ? {
+            id: c.condition.id,
+            version: c.condition.version,
+            validFrom: dateOnly(c.condition.validFrom),
+            validTo: c.condition.validTo ? dateOnly(c.condition.validTo) : null,
+            basePrice: money(c.condition.basePrice),
+            finalPrice: money(c.condition.finalPrice),
+            discountType: c.condition.discountType,
+            discountPercent: money(c.condition.discountPercent),
+          }
+        : null,
       priceVersion: {
         id: c.priceVersion.id,
         amount: money(c.priceVersion.amount),
@@ -647,7 +803,13 @@ export class ChargesService {
   }
 
   /** Задача учёта, которую закрывает операция (ТЗ 2.1.29): одна задача — одна операция. */
-  async linkableTask(tx: Prisma.TransactionClient, taskId: string, childId: string, kind: string) {
+  async linkableTask(
+    tx: Prisma.TransactionClient,
+    taskId: string,
+    childId: string,
+    kind: string,
+    types?: readonly string[],
+  ) {
     const task = await tx.task.findUnique({
       where: { id: taskId },
       select: {
@@ -661,8 +823,12 @@ export class ChargesService {
     });
     if (!task || task.kind !== 'ACCOUNTING_REQUEST' || task.childId !== childId)
       throw AppException.badRequest('Задача учёта не относится к этому ребёнку');
+    if (types && (!task.requestType || !types.includes(task.requestType)))
+      throw AppException.badRequest('Тип запроса учёта не подходит для этой операции');
     if (task.financialOperationRef)
       throw AppException.conflict('По этой задаче операция уже проведена — повтор невозможен');
+    if (await tx.recalculationRequest.findFirst({ where: { taskId }, select: { id: true } }))
+      throw AppException.conflict('К этой задаче уже привязан перерасчёт — повтор невозможен');
     if (!['SUBMITTED', 'IN_PROGRESS', 'ON_APPROVAL'].includes(task.status))
       throw AppException.conflict('Задача уже закрыта');
     void kind;
@@ -746,6 +912,7 @@ export function allocationView(
     source: a.source,
     amount: money(a.amount),
     explicit: a.explicit,
+    automatic: a.automatic,
     author: a.createdBy,
     createdAt: a.createdAt.toISOString(),
     revokedAt: a.revokedAt?.toISOString() ?? null,

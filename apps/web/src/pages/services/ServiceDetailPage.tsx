@@ -18,6 +18,7 @@ import {
   History,
   Layers,
   Pencil,
+  Ticket,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
@@ -36,6 +37,7 @@ import {
   ServiceStatusBadge,
   TariffCategoryBadge,
 } from '@/components/enrollments/badges';
+import { VoucherInfoList } from '@/components/enrollments/ChildVoucherInfo';
 import { slotsSummary } from '@/components/enrollments/schedule';
 import { Button } from '@/components/ui/button';
 import {
@@ -197,7 +199,9 @@ function ChangeRequestCard({
       <p className="text-sm">{request.reason}</p>
       {p ? (
         <dl className="grid gap-3 rounded-xl bg-muted/40 p-3 sm:grid-cols-4">
-          <Item label={m.detail.proposed}>{m.common.months(request.proposed.durationMonths)}</Item>
+          <Item label={m.detail.proposed}>
+            {m.common.calendarMonths(request.proposed.durationMonths)}
+          </Item>
           <Item label={m.form.discount}>{DISCOUNT_TYPE_LABELS[p.discountType]}</Item>
           <Item label={m.quote.base}>{formatMoney(p.basePrice)}</Item>
           <Item label={m.quote.final}>{formatMoney(p.finalPrice)}</Item>
@@ -321,7 +325,20 @@ export function ServiceDetailPage() {
             {s.group ? ` · ${s.group.name}` : ''}
           </Item>
           <Item label={m.form.coach}>{s.coach?.fullName ?? '—'}</Item>
-          <Item label={m.form.days}>{slotsSummary(current.slots)}</Item>
+          <Item label={m.form.days}>
+            <span data-testid="service-days">{slotsSummary(current.slots)}</span>
+          </Item>
+          <Item label={m.cf.paymentTypeLabel}>
+            {m.cf.paymentTypes[s.paymentType] ?? s.paymentType}
+            {current.surchargeOption ? (
+              <span className="block text-xs font-normal text-muted-foreground">
+                {current.surchargeOption.name} · {formatMoney(current.surchargeOption.amount)}
+              </span>
+            ) : null}
+          </Item>
+          {current.coachCategory ? (
+            <Item label={m.v2.coachCategory}>{current.coachCategory.name}</Item>
+          ) : null}
           <Item label={m.detail.period}>
             {formatDate(s.startDate, UTC)} — {formatDate(s.endedOn ?? s.plannedEndDate, UTC)}
           </Item>
@@ -352,6 +369,11 @@ export function ServiceDetailPage() {
         </div>
 
         <aside className="space-y-4">
+          {s.voucherInfo ? (
+            <PanelCard icon={Ticket} title={m.cf.voucherInfo}>
+              <VoucherInfoList info={s.voucherInfo} />
+            </PanelCard>
+          ) : null}
           <PanelCard icon={BadgeCheck} title={m.detail.sale}>
             {s.sale ? (
               <dl className="space-y-2">
@@ -444,8 +466,14 @@ export function ServiceDetailPage() {
                   <td className="px-3 py-2.5">
                     {c.tariffSnapshot.name}
                     <span className="block text-xs text-muted-foreground">
-                      {formatMoney(c.basePrice)} · {m.common.months(c.durationMonths)}
+                      {formatMoney(c.basePrice)} · {m.common.calendarMonths(c.durationMonths)}
                     </span>
+                    {c.paymentType !== 'REGULAR' ? (
+                      <span className="block text-xs text-muted-foreground">
+                        {m.cf.paymentTypes[c.paymentType]}
+                        {c.surchargeOption ? `: ${c.surchargeOption.name}` : ''}
+                      </span>
+                    ) : null}
                   </td>
                   <td className="px-3 py-2.5 whitespace-nowrap">{slotsSummary(c.slots)}</td>
                   <td className="px-3 py-2.5">

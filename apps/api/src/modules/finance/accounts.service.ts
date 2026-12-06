@@ -124,7 +124,10 @@ export class AccountsService {
         entry: {
           kind: 'CHARGE',
           ref: { type: 'charge', id: c.id, number: c.number },
-          description: `Начисление ${c.tariff.name} за ${ym(c.period)}`,
+          description:
+            c.kind === 'TRIAL'
+              ? `Пробное занятие: ${c.tariff.name}`
+              : `Начисление ${c.tariff.name} за ${ym(c.period)}`,
           debtDelta: money(c.amount),
           balanceDelta: '0.00',
           author: u(c.createdById),
@@ -163,8 +166,9 @@ export class AccountsService {
         entry: {
           kind: 'ALLOCATION',
           ref: { type: 'allocation', id: a.id, number: a.charge.number },
-          description:
-            a.source === 'BALANCE'
+          description: a.automatic
+            ? `Автозачёт остатка в ${a.charge.number}`
+            : a.source === 'BALANCE'
               ? `Зачёт остатка лицевого счёта в ${a.charge.number}`
               : `Распределение оплаты ${a.payment?.number ?? ''} в ${a.charge.number}`,
           debtDelta: neg(a.amount),

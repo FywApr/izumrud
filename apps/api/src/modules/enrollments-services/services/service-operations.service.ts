@@ -301,6 +301,12 @@ export class ServiceOperationsService {
         coachId: dto.coachId ?? null,
         tariffId,
         slotIds: dto.slotIds,
+        childTimes: dto.childTimes,
+        payment: {
+          type: current.paymentType,
+          surchargeOptionId: current.surchargeOptionId,
+          carried: true,
+        },
         validFrom: dto.transferDate,
         priceDate: dto.transferDate,
         durationMonths: current.durationMonths,
@@ -442,6 +448,7 @@ export class ServiceOperationsService {
     return {
       tariffId: dto.tariffId,
       slotIds: dto.slotIds,
+      ...(dto.childTimes?.length ? { childTimes: dto.childTimes } : {}),
       durationMonths: dto.durationMonths,
       discount: { ...dto.discount },
       ...(dto.comment ? { comment: dto.comment } : {}),

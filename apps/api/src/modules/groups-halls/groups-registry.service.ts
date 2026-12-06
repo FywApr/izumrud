@@ -487,6 +487,7 @@ export class GroupsRegistryService {
         include: {
           condition: {
             include: {
+              slots: { orderBy: { dayOfWeek: 'asc' } },
               service: {
                 include: {
                   child: {
@@ -510,7 +511,18 @@ export class GroupsRegistryService {
         serviceId: u.condition.service.id,
         child: { id: u.condition.service.child.id, fullName: fullName(u.condition.service.child) },
         tariffName: u.condition.service.tariff.name,
+        serviceStatus: u.condition.service.status,
+        startDate: dateOnly(u.condition.service.startDate),
+        days: u.condition.slots.map((c) => ({
+          slotId: c.slotId,
+          dayOfWeek: c.dayOfWeek,
+          startMinute: c.startMinute,
+          endMinute: c.endMinute,
+          childStartMinute: c.childStartMinute,
+          childEndMinute: c.childEndMinute,
+        })),
       })),
+      total: used.length,
       futureLessons,
       blocked: used.length > 0,
     };

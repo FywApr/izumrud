@@ -73,7 +73,17 @@ export function ChargeDetailPage() {
             <Link to={`/children/${c.child.id}?tab=finance`} className="hover:underline">
               {c.child.fullName}
             </Link>{' '}
-            · {c.tariff.name} · {c.period} · {c.branch.name}
+            · {c.service.id === null ? t.charges.trialService : c.tariff.name} · {c.period} ·{' '}
+            {c.branch.name}
+            {c.trialBookingId ? (
+              <>
+                {' '}
+                ·{' '}
+                <Link to={`/trials?booking=${c.trialBookingId}`} className="hover:underline">
+                  {t.charges.trialLink}
+                </Link>
+              </>
+            ) : null}
           </>
         }
         actions={<ChargeActions c={c} />}
@@ -184,9 +194,11 @@ export function ChargeDetailPage() {
                   <li key={a.id} className={a.revokedAt ? 'text-muted-foreground' : ''}>
                     <span className="flex justify-between gap-2">
                       <span className={a.revokedAt ? 'line-through' : ''}>
-                        {a.source === 'BALANCE'
-                          ? 'Зачёт с лицевого счёта'
-                          : `Оплата ${a.paymentNumber}`}{' '}
+                        {a.automatic
+                          ? t.charges.automaticAllocation
+                          : a.source === 'BALANCE'
+                            ? 'Зачёт с лицевого счёта'
+                            : `Оплата ${a.paymentNumber}`}{' '}
                         · {formatDateTime(a.createdAt)}
                       </span>
                       <Money value={a.amount} />
@@ -217,6 +229,8 @@ function Calculation({ c }: { c: ChargeDetail }) {
     PRORATED: t.charges.calcProrated,
     ONE_TIME: t.charges.calcOneTime,
     MANUAL: t.charges.calcManual,
+    TRANSFER: t.charges.calcTransfer,
+    TRIAL: t.charges.calcTrial,
   }[k.mode];
   return (
     <div className="space-y-3 text-sm" data-testid="charge-calculation">
@@ -279,6 +293,54 @@ function Calculation({ c }: { c: ChargeDetail }) {
             <li key={n}>{n}</li>
           ))}
         </ul>
+      ) : null}
+      {k.segments?.length ? (
+        <div className="space-y-1" data-testid="charge-segments">
+          <h4 className="text-xs font-medium">{t.charges.segmentsTitle}</h4>
+          <div className="overflow-x-auto rounded-md border">
+            <table className="w-full min-w-[32rem] text-left text-xs">
+              <caption className="sr-only">{t.charges.segmentsTitle}</caption>
+              <thead className="bg-muted">
+                <tr>
+                  <th scope="col" className="p-2">
+                    {t.charges.segFrom}
+                  </th>
+                  <th scope="col" className="p-2">
+                    {t.charges.weekdays}
+                  </th>
+                  <th scope="col" className="p-2 text-right">
+                    {t.charges.segLessons}
+                  </th>
+                  <th scope="col" className="p-2 text-right">
+                    {t.charges.segPrice}
+                  </th>
+                  <th scope="col" className="p-2 text-right">
+                    {t.charges.segAmount}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {k.segments.map((sg) => (
+                  <tr key={`${sg.from}-${sg.to}-${sg.conditionId ?? ''}`}>
+                    <td className="p-2">
+                      {ruDay(sg.from)} — {ruDay(sg.to)}
+                    </td>
+                    <td className="p-2">{sg.weekdays.map((d) => WEEKDAY_SHORT[d]).join(', ')}</td>
+                    <td className="p-2 text-right tabular-nums">
+                      {sg.lessons} / {sg.lessonsInMonth}
+                    </td>
+                    <td className="p-2 text-right">
+                      <Money value={sg.monthlyPrice} />
+                    </td>
+                    <td className="p-2 text-right">
+                      <Money value={sg.amount} strong />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       ) : null}
       <div className="grid gap-2 border-t pt-3 sm:grid-cols-2">
         {c.condition ? (

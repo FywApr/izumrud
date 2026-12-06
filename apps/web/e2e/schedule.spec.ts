@@ -218,6 +218,12 @@ test('Группа → расписание → отмена и замена →
   const trialDialog = page.getByRole('dialog').last();
   await trialDialog.getByLabel('Поиск ребёнка по ФИО').fill(trialName);
   await trialDialog.getByTestId('trial-child-results').getByRole('button').first().click();
+  // Замечания 30.11.2026, 1.5: если для филиала несколько тарифов пробного — выбор обязателен.
+  const trialTariff = trialDialog.getByRole('combobox', { name: 'Тариф пробного занятия' });
+  if (await trialTariff.isVisible()) {
+    await trialTariff.click();
+    await page.getByRole('option').first().click();
+  }
   await page.getByTestId('trial-submit').click();
   await expect(page.getByText('Ребёнок записан на пробное')).toBeVisible();
   await page.goto('/children?trial=UPCOMING');

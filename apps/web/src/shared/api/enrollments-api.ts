@@ -3,6 +3,7 @@ import type {
   ChildServicesView,
   CoachCategoryView,
   CoachView,
+  CalendarMismatchItem,
   CreateEnrollmentInput,
   DirectionView,
   EnrollmentOptions,
@@ -18,8 +19,10 @@ import type {
   TariffCategory,
   TariffDetail,
   TariffListItem,
+  TariffTab,
   TrainingLevel,
   TransferInput,
+  VoucherSurchargeOptionView,
 } from '@izumrud/shared';
 import { http } from './http';
 
@@ -86,7 +89,12 @@ export interface ServiceHistoryEntry {
 }
 
 export const tariffsApi = {
-  async list(query: { category?: TariffCategory; search?: string; includeArchived?: boolean }) {
+  async list(query: {
+    tab?: TariffTab;
+    category?: TariffCategory;
+    search?: string;
+    includeArchived?: boolean;
+  }) {
     return (await http.get<TariffListItem[]>('/tariffs', { params: clean(query) })).data;
   },
   async get(id: string) {
@@ -106,6 +114,20 @@ export const tariffsApi = {
   },
   async addPriceVersion(id: string, body: PriceVersionInput) {
     return (await http.post<TariffDetail>(`/tariffs/${id}/price-versions`, body)).data;
+  },
+  async surchargeOptions(includeArchived = false) {
+    return (
+      await http.get<VoucherSurchargeOptionView[]>('/voucher-surcharge-options', {
+        params: clean({ includeArchived }),
+      })
+    ).data;
+  },
+  async createSurchargeOption(body: { name: string; amount: string }) {
+    return (await http.post<VoucherSurchargeOptionView>('/voucher-surcharge-options', body)).data;
+  },
+  async updateSurchargeOption(id: string, body: { name?: string; status?: 'ACTIVE' | 'ARCHIVED' }) {
+    return (await http.patch<VoucherSurchargeOptionView>(`/voucher-surcharge-options/${id}`, body))
+      .data;
   },
   async coachCategories(includeArchived = false) {
     return (
@@ -198,9 +220,18 @@ export const catalogApi = {
 };
 
 export const enrollmentsApi = {
-  async options(query: { branchId: string; coachId?: string; groupId?: string }) {
-    return (await http.get<EnrollmentOptions>('/enrollments/options', { params: clean(query) }))
-      .data;
+  async options(query: {
+    branchId: string;
+    coachId?: string;
+    groupId?: string;
+    slotIds?: string[];
+  }) {
+    const { slotIds, ...rest } = query;
+    return (
+      await http.get<EnrollmentOptions>('/enrollments/options', {
+        params: clean({ ...rest, slotIds: slotIds?.length ? slotIds.join(',') : undefined }),
+      })
+    ).data;
   },
   async quote(body: QuoteRequest) {
     return (await http.post<QuoteResult>('/enrollments/quote', body)).data;
@@ -224,6 +255,9 @@ export const enrollmentsApi = {
 type RequestAction = 'check' | 'approve' | 'execute' | 'reject' | 'cancel' | 'notify-parent';
 
 export const servicesApi = {
+  async calendarMismatch() {
+    return (await http.get<CalendarMismatchItem[]>('/services/calendar-mismatch')).data;
+  },
   async get(id: string) {
     return (await http.get<ServiceDetail>(`/services/${id}`)).data;
   },

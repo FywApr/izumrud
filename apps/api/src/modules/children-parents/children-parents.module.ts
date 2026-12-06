@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { ChildrenController } from './children/children.controller.js';
 import { ClientWorkController } from './client-work/client-work.controller.js';
 import { ClientWorkService } from './client-work/client-work.service.js';
+import { WorkStatusService } from './client-work/work-status.service.js';
+import { WorkStatusesController } from './client-work/work-statuses.controller.js';
 import { MedicalController } from './medical/medical.controller.js';
 import { MedicalService } from './medical/medical.service.js';
 import { ChildrenRepository } from './children/children.repository.js';
@@ -31,6 +33,7 @@ import { PiiCryptoService } from './shared/pii-crypto.service.js';
     CommunicationsController,
     MedicalController,
     ClientWorkController,
+    WorkStatusesController,
   ],
   providers: [
     ChildrenAccessPolicy,
@@ -47,6 +50,7 @@ import { PiiCryptoService } from './shared/pii-crypto.service.js';
     CommunicationsService,
     MedicalService,
     ClientWorkService,
+    WorkStatusService,
   ],
   exports: [
     ChildrenAccessPolicy,

@@ -29,10 +29,16 @@ export function AddPaymentDialog({
   open,
   onOpenChange,
   child,
+  presetAmount,
+  presetTaskId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   child?: { id: string; fullName: string } | null;
+  /** Сумма из запроса отдела учёта. */
+  presetAmount?: string;
+  /** Запрос «Проверить оплату» из отдела учёта. */
+  presetTaskId?: string;
 }) {
   const t = useFinanceMessages();
   return (
@@ -43,7 +49,12 @@ export function AddPaymentDialog({
           <DialogDescription>{t.payments.dialogText}</DialogDescription>
         </DialogHeader>
         {open ? (
-          <PaymentForm presetChild={child ?? null} onDone={() => onOpenChange(false)} />
+          <PaymentForm
+            presetChild={child ?? null}
+            presetAmount={presetAmount}
+            presetTaskId={presetTaskId}
+            onDone={() => onOpenChange(false)}
+          />
         ) : null}
       </DialogContent>
     </Dialog>
@@ -52,9 +63,13 @@ export function AddPaymentDialog({
 
 function PaymentForm({
   presetChild,
+  presetAmount,
+  presetTaskId,
   onDone,
 }: {
   presetChild: { id: string; fullName: string } | null;
+  presetAmount?: string;
+  presetTaskId?: string;
   onDone: () => void;
 }) {
   const t = useFinanceMessages();
@@ -64,7 +79,7 @@ function PaymentForm({
   const [picked, setPicked] = useState<PickedEntity | null>(
     presetChild ? { id: presetChild.id, label: presetChild.fullName } : null,
   );
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(presetAmount ?? '');
   const [methodId, setMethodId] = useState('');
   const [paidOn, setPaidOn] = useState(today);
   const [purpose, setPurpose] = useState('');
@@ -98,6 +113,7 @@ function PaymentForm({
           purpose: purpose.trim() || undefined,
           comment: comment.trim() || undefined,
           chargeIds: explicit.length ? explicit : undefined,
+          taskId: presetTaskId,
           requestKey,
         },
         receipt,

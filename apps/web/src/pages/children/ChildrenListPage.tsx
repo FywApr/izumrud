@@ -23,6 +23,7 @@ import {
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ChildStatusBadge } from '@/components/children-parents/ChildStatusBadge';
+import { WorkStatusChip } from '@/components/care/WorkStatusChip';
 import { ClientsSectionNav } from '@/components/children-parents/ClientsSectionNav';
 import { MedicalIndicator } from '@/components/children-parents/MedicalIndicator';
 import { parseMedicalFilter } from '@/components/children-parents/child-status';
@@ -127,6 +128,7 @@ export function ChildrenListPage() {
         ? (params.get('trial') as 'UPCOMING' | 'ANY')
         : undefined,
     debt: params.get('debt') === 'WITH_DEBT' ? 'WITH_DEBT' : undefined,
+    workStatusId: params.get('workStatus') ?? undefined,
     sortBy:
       sortParam === 'birthDate' ||
       sortParam === 'createdAt' ||
@@ -164,6 +166,7 @@ export function ChildrenListPage() {
     if ('medical' in patch) next.medical = patch.medical;
     if ('trial' in patch) next.trial = patch.trial;
     if ('debt' in patch) next.debt = patch.debt;
+    if ('workStatusId' in patch) next.workStatus = patch.workStatusId;
     if ('search' in patch) {
       if (patch.search && IIN_PATTERN.test(patch.search)) {
         setIinTerm(patch.search);
@@ -211,6 +214,7 @@ export function ChildrenListPage() {
         medical: filters.medical,
         trial: filters.trial,
         debt: filters.debt,
+        workStatusId: filters.workStatusId,
         sortBy: filters.sortBy,
         sortOrder: filters.sortOrder,
       }),
@@ -380,6 +384,16 @@ export function ChildrenListPage() {
             render={(fin) => fin.debt}
           />
         ),
+      },
+      {
+        id: 'workStatus',
+        header: l.columns.workStatus,
+        cell: ({ row }) =>
+          row.original.workStatus ? (
+            <WorkStatusChip status={row.original.workStatus} />
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          ),
       },
       {
         id: 'medical',

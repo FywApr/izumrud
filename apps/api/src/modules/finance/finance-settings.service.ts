@@ -34,13 +34,18 @@ export class FinanceSettingsService {
       accrualStartMonth: row?.accrualStartMonth
         ? dateOnly(row.accrualStartMonth).slice(0, 7)
         : null,
+      autoOffsetOnAccrual: row?.autoOffsetOnAccrual ?? true,
     };
   }
 
   async set(
     ctx: AccessContext,
     user: RequestUser,
-    dto: { organizationId: string; accrualStartMonth: string | null },
+    dto: {
+      organizationId: string;
+      accrualStartMonth?: string | null;
+      autoOffsetOnAccrual?: boolean;
+    },
     client: ClientInfo,
   ) {
     if (!ctx.canAccess(PERMISSIONS.FINANCE_CHARGES_MANAGE, { organizationId: dto.organizationId }))
@@ -48,31 +53,43 @@ export class FinanceSettingsService {
     const prev = await this.prisma.organizationFinanceSettings.findUnique({
       where: { organizationId: dto.organizationId },
     });
-    if (prev?.accrualStartMonth && dto.accrualStartMonth === null)
-      throw AppException.conflict('Автоначисление уже запущено: отключение не предусмотрено ТЗ');
-    if (prev?.accrualStartMonth) {
-      const exists = await this.prisma.charge.count({
-        where: { organizationId: dto.organizationId },
-      });
-      if (exists)
-        throw AppException.conflict('Месяц запуска нельзя изменить: начисления уже сформированы');
+    const prevMonth = prev?.accrualStartMonth ? dateOnly(prev.accrualStartMonth) : null;
+    const month =
+      dto.accrualStartMonth === undefined
+        ? prevMonth
+        : dto.accrualStartMonth
+          ? monthStart(
+              dto.accrualStartMonth.length === 7
+                ? `${dto.accrualStartMonth}-01`
+                : dto.accrualStartMonth,
+            )
+          : null;
+    if (month !== prevMonth) {
+      if (prevMonth && month === null)
+        throw AppException.conflict('Автоначисление уже запущено: отключение не предусмотрено ТЗ');
+      if (prevMonth) {
+        const exists = await this.prisma.charge.count({
+          where: { organizationId: dto.organizationId },
+        });
+        if (exists)
+          throw AppException.conflict('Месяц запуска нельзя изменить: начисления уже сформированы');
+      }
     }
-    const month = dto.accrualStartMonth
-      ? monthStart(
-          dto.accrualStartMonth.length === 7
-            ? `${dto.accrualStartMonth}-01`
-            : dto.accrualStartMonth,
-        )
-      : null;
+    const autoOffset = dto.autoOffsetOnAccrual ?? prev?.autoOffsetOnAccrual ?? true;
     await this.prisma.$transaction(async (tx) => {
       await tx.organizationFinanceSettings.upsert({
         where: { organizationId: dto.organizationId },
         create: {
           organizationId: dto.organizationId,
           accrualStartMonth: month ? asDate(month) : null,
+          autoOffsetOnAccrual: autoOffset,
           updatedById: user.id,
         },
-        update: { accrualStartMonth: month ? asDate(month) : null, updatedById: user.id },
+        update: {
+          accrualStartMonth: month ? asDate(month) : null,
+          autoOffsetOnAccrual: autoOffset,
+          updatedById: user.id,
+        },
       });
       await this.audit.record(
         {
@@ -82,9 +99,10 @@ export class FinanceSettingsService {
           entityId: dto.organizationId,
           organizationId: dto.organizationId,
           before: {
-            accrualStartMonth: prev?.accrualStartMonth ? dateOnly(prev.accrualStartMonth) : null,
+            accrualStartMonth: prevMonth,
+            autoOffsetOnAccrual: prev?.autoOffsetOnAccrual ?? true,
           },
-          after: { accrualStartMonth: month },
+          after: { accrualStartMonth: month, autoOffsetOnAccrual: autoOffset },
           client,
         },
         tx,

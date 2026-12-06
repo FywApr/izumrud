@@ -18,6 +18,7 @@ import {
   useFinanceMessages,
 } from '@/components/finance/finance-utils';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -206,6 +207,15 @@ export function ReconciliationPanel({
     },
     onError: (e) => toast.error(toApiError(e).message),
   });
+  const autoOffset = useMutation({
+    mutationFn: (value: boolean) =>
+      financeApi.setSettings({ organizationId: org, autoOffsetOnAccrual: value }),
+    onSuccess: () => {
+      toast.success(t.settings.saved);
+      void qc.invalidateQueries({ queryKey: ['finance', 'settings'] });
+    },
+    onError: (e) => toast.error(toApiError(e).message),
+  });
   const r = rec.data;
   const current = todayInAlmaty().slice(0, 7);
   return (
@@ -300,6 +310,20 @@ export function ReconciliationPanel({
               </p>
             </div>
           ) : null}
+        </div>
+        <div className="space-y-2 rounded-md border p-3 text-sm" data-testid="auto-offset-setting">
+          <h4 className="font-medium">{t.settings.autoOffsetTitle}</h4>
+          <label className="flex items-start gap-2">
+            <Checkbox
+              checked={settings.data?.autoOffsetOnAccrual ?? false}
+              disabled={
+                !settings.data || autoOffset.isPending || !can(PERMISSIONS.FINANCE_CHARGES_MANAGE)
+              }
+              onCheckedChange={(v) => autoOffset.mutate(v === true)}
+            />
+            <span>{t.settings.autoOffsetLabel}</span>
+          </label>
+          <p className="text-xs text-muted-foreground">{t.settings.autoOffsetText}</p>
         </div>
         <h4 className="font-medium">{t.reconciliation.periods}</h4>
         <ul className="divide-y text-sm">

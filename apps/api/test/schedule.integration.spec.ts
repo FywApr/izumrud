@@ -226,6 +226,17 @@ describe('Группы, расписание, посещаемость, проб
           ...(availability ? { availability: availability as object } : {}),
         },
       });
+    // Замечания 1.5: запись на пробное требует тарифа «Пробное» с ценой.
+    await t.prisma.tariff.create({
+      data: {
+        name: 'Пробное',
+        category: 'TRIAL',
+        lessonsPerWeek: 1,
+        priceVersions: {
+          create: { amount: '2000', effectiveFrom: new Date('2026-01-01'), scope: 'NETWORK' },
+        },
+      },
+    });
     const h1 = await hall(a1, 'Большой', allDays);
     const h2 = await hall(a1, 'Без графика', null);
     const h3 = await hall(a2, 'Северный зал', allDays);

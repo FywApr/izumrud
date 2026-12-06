@@ -98,6 +98,7 @@ export function TariffDetailPage() {
       <section className="surface p-4 sm:p-5" aria-label={t.name}>
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <TariffCategoryBadge category={t.category} />
+          {t.legacy ? <StatusBadge label={m.cf.legacyBadge} tone="warning" /> : null}
           <StatusBadge
             label={active ? m.common.active : m.common.archived}
             tone={active ? 'success' : 'neutral'}
@@ -109,7 +110,11 @@ export function TariffDetailPage() {
           <Item label={f.perWeek}>{t.lessonsPerWeek ?? '—'}</Item>
           <Item label={f.perMonth}>{t.lessonsPerMonth ?? '—'}</Item>
           <Item label={f.duration}>{t.lessonDurationMinutes ?? '—'}</Item>
-          <Item label={f.validity}>{t.validityDays ?? '—'}</Item>
+          {t.validityDays ? (
+            <Item label={m.cf.validityLegacy}>
+              <span className="text-muted-foreground">{m.common.days(t.validityDays)}</span>
+            </Item>
+          ) : null}
           <Item label={f.territory}>
             {PRICE_SCOPE_LABELS[t.territory]}
             {t.territoryCity ? `: ${t.territoryCity}` : ''}
@@ -120,6 +125,58 @@ export function TariffDetailPage() {
           <Item label={m.tariffs.columns.price}>{formatMoney(t.currentNetworkPrice)}</Item>
         </dl>
       </section>
+      {t.legacy ? (
+        <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{m.cf.legacyNote}</p>
+      ) : null}
+      <PanelCard icon={Tags} title={m.cf.priceByScope}>
+        {t.priceSummary.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{m.common.noData}</p>
+        ) : (
+          <ul className="grid gap-3 md:grid-cols-2" data-testid="price-summary">
+            {t.priceSummary.map((p, i) => (
+              <li
+                key={`${p.scope}-${p.city ?? ''}-${p.coachCategory?.id ?? ''}-${i}`}
+                className="min-w-0 space-y-2 rounded-xl border border-border/70 p-3"
+              >
+                <p className="text-sm font-medium break-words">
+                  {PRICE_SCOPE_LABELS[p.scope]}
+                  {p.city ? `: ${p.city}` : ''}
+                  {p.branches.length ? `: ${p.branches.map((b) => b.name).join(', ')}` : ''}
+                  {p.coachCategory ? (
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      {m.v2.coachCategory}: {p.coachCategory.name}
+                    </span>
+                  ) : null}
+                </p>
+                <dl className="grid grid-cols-2 gap-2 text-sm">
+                  <div>
+                    <dt className="text-xs text-muted-foreground">{m.cf.currentPrice}</dt>
+                    <dd className="font-semibold tabular-nums" data-testid="price-current">
+                      {p.current ? formatMoney(p.current.amount) : m.cf.noCurrentPrice}
+                      {p.current ? (
+                        <span className="block text-xs font-normal text-muted-foreground">
+                          {m.cf.since(formatDate(p.current.effectiveFrom, { timeZone: 'UTC' }))}
+                        </span>
+                      ) : null}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">{m.cf.futurePrice}</dt>
+                    <dd className="font-semibold tabular-nums" data-testid="price-future">
+                      {p.future ? formatMoney(p.future.amount) : m.cf.noFuturePrice}
+                      {p.future ? (
+                        <span className="block text-xs font-normal text-muted-foreground">
+                          {m.cf.since(formatDate(p.future.effectiveFrom, { timeZone: 'UTC' }))}
+                        </span>
+                      ) : null}
+                    </dd>
+                  </div>
+                </dl>
+              </li>
+            ))}
+          </ul>
+        )}
+      </PanelCard>
       <PanelCard icon={Tags} title={m.tariffs.versions}>
         <div className="-mx-4 overflow-x-auto sm:-mx-5">
           <table className="w-full min-w-[720px] text-sm">

@@ -81,9 +81,13 @@ export function ChargesPanel({ branchId, childId }: { branchId?: string; childId
         header: t.charges.service,
         cell: ({ row }) => (
           <span className="block min-w-32">
-            {row.original.tariff.name}
+            {row.original.kind === 'TRIAL' || row.original.service.id === null
+              ? t.charges.trialService
+              : row.original.tariff.name}
             <span className="block text-[11px] text-muted-foreground">
-              {TARIFF_CATEGORY_LABELS[row.original.service.category]}
+              {row.original.service.id === null
+                ? row.original.tariff.name
+                : TARIFF_CATEGORY_LABELS[row.original.service.category]}
             </span>
           </span>
         ),

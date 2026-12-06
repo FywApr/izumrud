@@ -1,9 +1,10 @@
-import { PARENT_RELATION_LABELS, type ChildDetail } from '@izumrud/shared';
+import { PARENT_RELATION_LABELS, PERMISSIONS, type ChildDetail } from '@izumrud/shared';
 import { Mail, Phone, ReceiptText, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import { useAuth } from '@/shared/auth/auth-context';
 import { useMessages } from '@/shared/i18n';
 import { initials } from '@/shared/lib/format';
 import { ClientWorkCard } from './ClientWorkCard';
@@ -47,6 +48,7 @@ export function ChildSidePanel({
   showParents: boolean;
 }) {
   const m = useMessages();
+  const { can } = useAuth();
   const p = m.cp.detail.parents;
   return (
     <div className="space-y-4">
@@ -126,7 +128,13 @@ export function ChildSidePanel({
       ) : null}
       <ClientWorkCard child={child} />
       <PanelCard icon={ReceiptText} title={m.cp.detail.lastPayments}>
-        <p className="text-sm text-muted-foreground">{m.cp.notConnected.paymentsText}</p>
+        {can(PERMISSIONS.FINANCE_READ) ? (
+          <Link to={`/children/${child.id}?tab=finance`} className="text-sm text-primary underline">
+            {m.cp.detail.paymentsOpenFinance}
+          </Link>
+        ) : (
+          <p className="text-sm text-muted-foreground">{m.cp.detail.paymentsNoAccess}</p>
+        )}
       </PanelCard>
     </div>
   );

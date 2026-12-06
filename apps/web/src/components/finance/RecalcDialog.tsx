@@ -29,14 +29,27 @@ type Kind = 'SICK' | 'VACATION' | 'INDIVIDUAL';
  * загружается — сохраняется в «Документы» ребёнка и связывается с заявлением. Сумма по справке и
  * отпуску не проводится автоматически — решение за согласующим.
  */
+export interface RecalcPreset {
+  kind?: Kind;
+  serviceId?: string;
+  periodFrom?: string;
+  periodTo?: string;
+  amount?: string;
+  /** Запрос отдела учёта, связываемый с заявлением. */
+  taskId?: string;
+}
+
 export function RecalcDialog({
   open,
   onOpenChange,
   child,
+  preset,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   child: { id: string; fullName: string };
+  /** Предзаполнение из запроса отдела учёта. */
+  preset?: RecalcPreset;
 }) {
   const t = useFinanceMessages();
   return (
@@ -46,26 +59,36 @@ export function RecalcDialog({
           <DialogTitle>{t.recalcs.add}</DialogTitle>
           <DialogDescription>{child.fullName}</DialogDescription>
         </DialogHeader>
-        {open ? <RecalcForm child={child} onDone={() => onOpenChange(false)} /> : null}
+        {open ? (
+          <RecalcForm child={child} preset={preset} onDone={() => onOpenChange(false)} />
+        ) : null}
       </DialogContent>
     </Dialog>
   );
 }
 
-function RecalcForm({ child, onDone }: { child: { id: string }; onDone: () => void }) {
+function RecalcForm({
+  child,
+  preset,
+  onDone,
+}: {
+  child: { id: string };
+  preset?: RecalcPreset;
+  onDone: () => void;
+}) {
   const t = useFinanceMessages();
   const qc = useQueryClient();
   const today = todayInAlmaty();
   const [requestKey] = useState(newRequestKey);
-  const [kind, setKind] = useState<Kind>('SICK');
-  const [serviceId, setServiceId] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const [kind, setKind] = useState<Kind>(preset?.kind ?? 'SICK');
+  const [serviceId, setServiceId] = useState(preset?.serviceId ?? '');
+  const [from, setFrom] = useState(preset?.periodFrom ?? '');
+  const [to, setTo] = useState(preset?.periodTo ?? '');
   const [basis, setBasis] = useState('');
   const [documentId, setDocumentId] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [basisType, setBasisType] = useState<'APPLICATION' | 'MEMO'>('APPLICATION');
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(preset?.amount ?? '');
   const services = useQuery({
     queryKey: ['children', child.id, 'services'],
     queryFn: () => enrollmentsApi.childServices(child.id),
@@ -108,6 +131,7 @@ function RecalcForm({ child, onDone }: { child: { id: string }; onDone: () => vo
         childDocumentId: docId || undefined,
         basisType: kind === 'INDIVIDUAL' ? basisType : undefined,
         requestedAmount: kind === 'INDIVIDUAL' ? amount : undefined,
+        taskId: preset?.taskId,
         requestKey,
       });
     },

@@ -7,6 +7,7 @@ import {
   TARIFF_CATEGORY_LABELS,
   TRAINING_LEVEL_LABELS,
   TRAINING_LEVELS,
+  VOUCHER_CATEGORIES,
   type PriceScope,
   type TariffCategory,
   type TariffDetail,
@@ -40,6 +41,8 @@ import { accessBranchesApi } from '@/shared/api/children-api';
 import { catalogApi, tariffsApi, type PriceVersionInput } from '@/shared/api/enrollments-api';
 import { toApiError } from '@/shared/api/errors';
 import { useMessages } from '@/shared/i18n';
+import { formatDate } from '@/shared/lib/format';
+import { isValidFutureMonthStart, nextMonthStart } from './price-date';
 
 const NONE = '__none__';
 const MONEY = /^\d{1,12}(\.\d{1,2})?$/;
@@ -169,7 +172,6 @@ export function TariffFormDialog({
   const [perWeek, setPerWeek] = useState(tariff?.lessonsPerWeek?.toString() ?? '');
   const [perMonth, setPerMonth] = useState(tariff?.lessonsPerMonth?.toString() ?? '');
   const [duration, setDuration] = useState(tariff?.lessonDurationMinutes?.toString() ?? '60');
-  const [validity, setValidity] = useState(tariff?.validityDays?.toString() ?? '30');
   const [territory, setTerritory] = useState<{
     scope: PriceScope;
     city: string;
@@ -199,7 +201,6 @@ export function TariffFormDialog({
     lessonsPerWeek: numberOrNull(perWeek),
     lessonsPerMonth: numberOrNull(perMonth),
     lessonDurationMinutes: numberOrNull(duration),
-    validityDays: numberOrNull(validity),
     territory: territory.scope,
     ...(territory.scope === 'CITY' ? { territoryCity: territory.city } : {}),
     ...(territory.scope === 'BRANCHES' ? { territoryBranchIds: territory.branchIds } : {}),
@@ -260,7 +261,10 @@ export function TariffFormDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {TARIFF_CATEGORIES.map((c) => (
+                {/* Ваучер — тип оплаты, а не категория: новые тарифы в ваучерных категориях не создаются. */}
+                {TARIFF_CATEGORIES.filter(
+                  (c) => Boolean(tariff) || !VOUCHER_CATEGORIES.includes(c),
+                ).map((c) => (
                   <SelectItem key={c} value={c}>
                     {TARIFF_CATEGORY_LABELS[c]}
                   </SelectItem>
@@ -322,14 +326,14 @@ export function TariffFormDialog({
               onChange={(e) => setDuration(e.target.value)}
             />
           </Field>
-          <Field label={f.validity} htmlFor="tariff-validity">
-            <Input
-              id="tariff-validity"
-              inputMode="numeric"
-              value={validity}
-              onChange={(e) => setValidity(e.target.value)}
-            />
-          </Field>
+          {tariff?.validityDays ? (
+            <div className="space-y-1.5" data-testid="legacy-validity">
+              <Label>{m.cf.validityLegacy}</Label>
+              <p className="flex h-9 items-center text-sm text-muted-foreground">
+                {m.common.days(tariff.validityDays)}
+              </p>
+            </div>
+          ) : null}
           <div className="sm:col-span-2">
             <ScopeFields
               label={f.territory}
@@ -446,7 +450,8 @@ export function PriceVersionDialog({
   const queryClient = useQueryClient();
   const [amount, setAmount] = useState('');
   const [surcharge, setSurcharge] = useState('');
-  const [effectiveFrom, setEffectiveFrom] = useState(todayAlmaty());
+  // Замечания 30.11.2026, 1.2: только 1-е число месяца; по умолчанию — 1-е число следующего месяца.
+  const [effectiveFrom, setEffectiveFrom] = useState(nextMonthStart(todayAlmaty()));
   const [scope, setScope] = useState<{ scope: PriceScope; city: string; branchIds: string[] }>({
     scope: 'NETWORK',
     city: '',
@@ -483,7 +488,7 @@ export function PriceVersionDialog({
   const valid =
     MONEY.test(amount) &&
     (!voucher || MONEY.test(surcharge)) &&
-    effectiveFrom &&
+    isValidFutureMonthStart(effectiveFrom, todayAlmaty()) &&
     (!tariff.priceByCoachCategory || categoryId);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -494,7 +499,7 @@ export function PriceVersionDialog({
           </DialogTitle>
           <DialogDescription>{m.quote.priceFixed}</DialogDescription>
         </DialogHeader>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid min-w-0 gap-3 sm:grid-cols-2">
           <Field label={f.price} htmlFor="version-amount">
             <Input
               id="version-amount"
@@ -503,14 +508,28 @@ export function PriceVersionDialog({
               onChange={(e) => setAmount(e.target.value.replace(',', '.'))}
             />
           </Field>
-          <Field label={f.effectiveFrom} htmlFor="version-from">
+          <Field label={m.cf.priceMonth} htmlFor="version-from">
             <Input
               id="version-from"
-              type="date"
-              min={todayAlmaty()}
-              value={effectiveFrom}
-              onChange={(e) => setEffectiveFrom(e.target.value)}
+              type="month"
+              min={nextMonthStart(todayAlmaty()).slice(0, 7)}
+              value={effectiveFrom.slice(0, 7)}
+              aria-describedby="version-from-hint"
+              onChange={(e) => setEffectiveFrom(e.target.value ? `${e.target.value}-01` : '')}
             />
+            <p
+              id="version-from-hint"
+              className={
+                isValidFutureMonthStart(effectiveFrom, todayAlmaty())
+                  ? 'text-xs text-muted-foreground'
+                  : 'text-xs text-destructive'
+              }
+              data-testid="version-from-hint"
+            >
+              {isValidFutureMonthStart(effectiveFrom, todayAlmaty())
+                ? `${f.effectiveFrom}: ${formatDate(effectiveFrom, { timeZone: 'UTC' })}. ${m.cf.priceFirstOfMonth}`
+                : m.cf.priceFirstOfMonthError}
+            </p>
           </Field>
           {voucher ? (
             <Field label={f.surcharge} htmlFor="version-surcharge">
@@ -540,6 +559,14 @@ export function PriceVersionDialog({
               onChange={(patch) => setScope((s) => ({ ...s, ...patch }))}
             />
           </div>
+          {/* Изменение цены задним числом — отдельный поток раздела «Массовый перерасчёт»
+              (модуль «Финансы», право tariffs.price.retroactive); здесь не реализуется. */}
+          <p
+            className="rounded-lg bg-muted/60 p-2 text-xs text-muted-foreground sm:col-span-2"
+            data-testid="retroactive-note"
+          >
+            <span className="font-medium">{m.cf.priceRetroTitle}.</span> {m.cf.priceRetroText}
+          </p>
           <Field label={f.versionComment} htmlFor="version-comment" className="sm:col-span-2">
             <Textarea
               id="version-comment"

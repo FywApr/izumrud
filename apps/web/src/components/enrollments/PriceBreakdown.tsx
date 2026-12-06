@@ -3,6 +3,7 @@ import { AlertTriangle, HeartPulse, Loader2, ReceiptText, UserCog } from 'lucide
 import { useMessages } from '@/shared/i18n';
 import { formatDate, formatMoney } from '@/shared/lib/format';
 import { SaleTypeBadge } from './badges';
+import { slotsSummary } from './schedule';
 
 interface PriceBreakdownProps {
   quote: QuoteResult | null | undefined;
@@ -84,9 +85,24 @@ export function PriceBreakdown({ quote, loading, error, placeholder }: PriceBrea
                 </span>
               </p>
             ) : null}
+            {/* Категория тренера — только если она определяет цену тарифа (индив./доп.). */}
             {quote.coachCategory ? (
-              <p className="text-muted-foreground">
-                {v2.coachCategory}: {quote.coachCategory.name}
+              <p className="text-muted-foreground" data-testid="quote-coach-category">
+                {m.cf.coachCategoryShown}: {quote.coachCategory.name}
+              </p>
+            ) : null}
+            {quote.paymentType !== 'REGULAR' ? (
+              <p className="text-muted-foreground" data-testid="quote-payment-type">
+                {m.cf.paymentTypeLabel}:{' '}
+                <span className="font-medium text-foreground">
+                  {m.cf.paymentTypes[quote.paymentType]}
+                </span>
+              </p>
+            ) : null}
+            {quote.slots.length > 0 ? (
+              <p className="text-muted-foreground" data-testid="quote-slots">
+                {m.form.days}:{' '}
+                <span className="font-medium text-foreground">{slotsSummary(quote.slots)}</span>
               </p>
             ) : null}
           </div>
@@ -111,10 +127,14 @@ export function PriceBreakdown({ quote, loading, error, placeholder }: PriceBrea
             {quote.discountValidUntil
               ? row(m.quote.promoUntil, formatDate(quote.discountValidUntil, { timeZone: 'UTC' }))
               : null}
-            {row(m.quote.plannedEnd, formatDate(quote.plannedEndDate, { timeZone: 'UTC' }))}
+            {row(m.cf.endOfPeriod, formatDate(quote.plannedEndDate, { timeZone: 'UTC' }))}
           </dl>
           {quote.notes.length ? (
-            <ul className="mt-3 space-y-1 text-xs text-amber-700">
+            <ul
+              className="mt-3 space-y-1 rounded-lg bg-amber-50 p-2 text-xs text-amber-800"
+              aria-label={m.cf.notes}
+              data-testid="quote-notes"
+            >
               {quote.notes.map((note) => (
                 <li key={note}>• {note}</li>
               ))}

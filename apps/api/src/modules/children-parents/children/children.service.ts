@@ -126,6 +126,8 @@ export class ChildrenService {
           },
         },
       });
+    if (query.workStatusId)
+      and.push({ id: { in: await this.repository.childIdsWithWorkStatus(query.workStatusId) } });
     if (query.search) and.push(...this.searchWhere(ctx, query.search));
     // ТЗ 2.1.1: фильтр «Задолженность» — по реальным начислениям модуля «Финансы».
     if (query.debt) {
@@ -154,10 +156,14 @@ export class ChildrenService {
       (query.page - 1) * query.pageSize,
       query.pageSize,
     );
+    const current = await this.repository.currentWorkStatuses(rows.map((r) => r.id));
     return {
       items: await this.integrations.enrich(
         ctx,
-        rows.map((row) => this.toListItem(ctx, row, today)),
+        rows.map((row) => ({
+          ...this.toListItem(ctx, row, today),
+          workStatus: current.get(row.id) ?? null,
+        })),
       ),
       meta: {
         page: query.page,
@@ -252,6 +258,7 @@ export class ChildrenService {
       branches: base.branches,
       parentsCount: base.parentsCount,
       medical: base.medical,
+      workStatus: (await this.repository.currentWorkStatuses([row.id])).get(row.id) ?? null,
       organization: row.organization,
       notes: row.notes,
       hasPhoto: row.photoFileId !== null,

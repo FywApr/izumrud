@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { EnrollmentsServicesModule } from '../enrollments-services/enrollments-services.module.js';
 import { TasksModule } from '../tasks/tasks.module.js';
 import { AttendanceService } from './attendance.service.js';
 import { LessonGeneratorService } from './lesson-generator.service.js';
@@ -10,6 +11,7 @@ import {
   ScheduleController,
   TrialsController,
 } from './schedule.controller.js';
+import { TrialBillingRegistry } from './trial-billing.registry.js';
 import { TransferRequestsService } from './transfer-requests.service.js';
 import { TrialsService } from './trials.service.js';
 
@@ -18,7 +20,7 @@ import { TrialsService } from './trials.service.js';
  * (модули «Группы и залы» и «Филиалы»); здесь — календарь занятий поверх регулярного шаблона.
  */
 @Module({
-  imports: [TasksModule],
+  imports: [TasksModule, EnrollmentsServicesModule],
   controllers: [ScheduleController, AttendanceController, TrialsController],
   providers: [
     // Аренда залов не подключена: модуль «Аренда» заменит источник своей реализацией.
@@ -30,6 +32,7 @@ import { TrialsService } from './trials.service.js';
     TransferRequestsService,
     AttendanceService,
     TrialsService,
+    TrialBillingRegistry,
   ],
   exports: [
     OccupancyService,
@@ -37,6 +40,7 @@ import { TrialsService } from './trials.service.js';
     RosterService,
     AttendanceService,
     TrialsService,
+    TrialBillingRegistry,
   ],
 })
 export class ScheduleModule {}

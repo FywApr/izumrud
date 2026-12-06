@@ -7,6 +7,7 @@ import {
   VACATION_DAYS_PER_YEAR,
   VOUCHER_CATEGORIES,
   type ChargeCalculation,
+  type MonthSegment,
   type TariffCategory,
 } from '@izumrud/shared';
 import { D, Decimal, ZERO, maxD, minD, money, round2 } from './money.js';
@@ -78,6 +79,20 @@ export interface ConditionForBilling {
   weekdays: number[];
   /** Занятий в месяц по тарифу (снимок условий). */
   lessonsPerMonth: number | null;
+  /**
+   * Тип оплаты (Замечания 30.11, 1.6). VOUCHER / VOUCHER_WITH_SURCHARGE — ваучер независимо от
+   * категории тарифа; источник сумм — `parentAmount` (родитель) и `voucherFundingAmount`
+   * (финансирование). Для прежних ваучерных категорий без типа — по категории (история).
+   */
+  paymentType?: 'REGULAR' | 'VOUCHER' | 'VOUCHER_WITH_SURCHARGE';
+}
+
+/** Ваучерный расчёт: по типу оплаты, иначе — по прежней ваучерной категории (ТЗ 2.1.13). */
+export function isVoucherCondition(c: Pick<ConditionForBilling, 'category' | 'paymentType'>) {
+  return (
+    (c.paymentType !== undefined && c.paymentType !== 'REGULAR') ||
+    VOUCHER_CATEGORIES.includes(c.category)
+  );
 }
 
 export interface ComputedCharge {
@@ -113,16 +128,22 @@ export function computeMonthlyCharge(
   period: string,
   serviceStart: string,
   c: ConditionForBilling,
+  later: readonly SegmentCondition[] = [],
+  firstIds: SegmentIds = { conditionId: null, coachId: null, tariffId: null },
 ): ComputedCharge {
   const mStart = monthStart(period);
   const mEnd = monthEnd(period);
   if (serviceStart > mEnd) throw new BillingError('Услуга начинается после расчётного месяца');
   const from = serviceStart > mStart ? serviceStart : mStart;
-  const voucher = VOUCHER_CATEGORIES.includes(c.category);
+  // Перевод внутри месяца до формирования начисления: части по версиям условий (Замечания 1.1).
+  if (later.length > 0) return computeTransferredMonth(period, from, c, later, firstIds);
+  const voucher = isVoucherCondition(c);
   const notes: string[] = [];
 
-  let base = c.basePrice;
-  let surcharge = voucher ? c.surchargeAmount : ZERO;
+  // Тип оплаты: родитель платит `parentAmount`, финансирование — `voucherFundingAmount`.
+  const byPaymentType = c.paymentType !== undefined && c.paymentType !== 'REGULAR';
+  let base = byPaymentType ? c.voucherFundingAmount : c.basePrice;
+  let surcharge = voucher ? (byPaymentType ? c.parentAmount : c.surchargeAmount) : ZERO;
   let n: number | null = null;
   let k: number | null = null;
   let scheduleLessons: number | null = null;
@@ -164,7 +185,7 @@ export function computeMonthlyCharge(
     calculation: {
       mode,
       basePrice: money(c.basePrice),
-      surcharge: money(voucher ? c.surchargeAmount : ZERO),
+      surcharge: money(voucher ? (byPaymentType ? c.parentAmount : c.surchargeAmount) : ZERO),
       from,
       to: mEnd,
       weekdays: [...c.weekdays].sort((a, b) => a - b),
@@ -182,6 +203,242 @@ export function computeMonthlyCharge(
       voucherFunding: money(voucherFunding),
       total: money(total),
       notes,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Месяц с переводом: части по занятиям (Замечания 30.11, 1.1; Q-CF-03, Q-CF-04)
+// ---------------------------------------------------------------------------
+export interface MonthSegmentInput {
+  conditionId: string | null;
+  coachId: string | null;
+  tariffId: string | null;
+  from: string;
+  to: string;
+  weekdays: number[];
+  /** Месячная цена части (часть родителя, после скидки). */
+  monthlyPrice: Decimal;
+  /** Месячное ваучерное финансирование части (0 для обычных услуг). */
+  monthlyFunding?: Decimal;
+}
+
+export interface SegmentedMonth {
+  /** Итог месяца для родителя. */
+  total: Decimal;
+  /** Итог ваучерного финансирования. */
+  funding: Decimal;
+  segments: MonthSegment[];
+  /** Все части — один тариф и одна цена. */
+  sameTariff: boolean;
+  /** Части покрывают месяц с первого до последнего дня. */
+  fullMonth: boolean;
+}
+
+function splitMonth(
+  prices: readonly Decimal[],
+  lessons: readonly number[],
+  inMonth: readonly number[],
+  exactPrice: boolean,
+): { total: Decimal; parts: Decimal[] } {
+  const exact = prices.map((p, i) =>
+    inMonth[i]! > 0 ? p.mul(lessons[i]!).div(inMonth[i]!) : ZERO,
+  );
+  let total: Decimal;
+  let target: Decimal[];
+  if (exactPrice) {
+    // Неизменный тариф: за месяц ровно цена; части делят её пропорционально занятиям/занятиям месяца.
+    total = prices[0]!;
+    const weightSum = exact.reduce(
+      (a, x, i) => a.add(prices[i]!.eq(0) ? ZERO : x.div(prices[i]!)),
+      ZERO,
+    );
+    target = exact.map((x, i) =>
+      weightSum.gt(0) ? total.mul(x.div(prices[i]!)).div(weightSum) : i === 0 ? total : ZERO,
+    );
+  } else {
+    total = round2(exact.reduce((a, x) => a.add(x), ZERO));
+    target = exact;
+  }
+  const parts = target.map((x) => round2(x));
+  // Округление частей не меняет итог: последняя часть — остаток до итога.
+  const last = parts.length - 1;
+  parts[last] = total.sub(parts.slice(0, last).reduce((a, x) => a.add(x), ZERO));
+  return { total, parts };
+}
+
+/**
+ * Часть 1 = цена старых условий ÷ все занятия месяца по старому расписанию × занятия до даты
+ * перевода; часть 2 — по новым условиям и расписанию с даты перевода. Тот же тариф и та же цена
+ * на всём месяце — ровно цена. Сумма частей всегда равна итогу (округление — до тиына, вверх).
+ */
+export function computeSegmentedMonth(
+  period: string,
+  inputs: readonly MonthSegmentInput[],
+): SegmentedMonth {
+  if (inputs.length === 0) throw new BillingError('Нет частей месяца');
+  const mStart = monthStart(period);
+  const mEnd = monthEnd(period);
+  const inMonth = inputs.map((s) => countLessons(mStart, mEnd, s.weekdays));
+  const lessons = inputs.map((s) => countLessons(s.from, s.to, s.weekdays));
+  const sameTariff = inputs.every(
+    (s) =>
+      s.tariffId === inputs[0]!.tariffId &&
+      s.monthlyPrice.eq(inputs[0]!.monthlyPrice) &&
+      (s.monthlyFunding ?? ZERO).eq(inputs[0]!.monthlyFunding ?? ZERO),
+  );
+  const sorted = [...inputs].sort((a, b) => a.from.localeCompare(b.from));
+  const fullMonth = sorted[0]!.from <= mStart && sorted.at(-1)!.to >= mEnd;
+  const exactPrice = sameTariff && fullMonth;
+  const parent = splitMonth(
+    inputs.map((s) => s.monthlyPrice),
+    lessons,
+    inMonth,
+    exactPrice,
+  );
+  const funding = splitMonth(
+    inputs.map((s) => s.monthlyFunding ?? ZERO),
+    lessons,
+    inMonth,
+    exactPrice,
+  );
+  return {
+    total: parent.total,
+    funding: funding.total,
+    sameTariff,
+    fullMonth,
+    segments: inputs.map((s, i) => ({
+      conditionId: s.conditionId,
+      coachId: s.coachId,
+      tariffId: s.tariffId,
+      from: s.from,
+      to: s.to,
+      weekdays: [...s.weekdays].sort((a, b) => a - b),
+      lessonsInMonth: inMonth[i]!,
+      lessons: lessons[i]!,
+      monthlyPrice: money(s.monthlyPrice),
+      amount: money(parent.parts[i]!),
+    })),
+  };
+}
+
+export interface SegmentIds {
+  conditionId: string | null;
+  coachId: string | null;
+  tariffId: string | null;
+}
+
+/** Версия условий, вступившая в силу внутри месяца (перевод) — следующая часть месяца. */
+export interface SegmentCondition {
+  validFrom: string;
+  /** Окончание действия версии (включительно), если известно. */
+  validTo: string | null;
+  conditionId: string | null;
+  coachId: string | null;
+  tariffId: string | null;
+  condition: ConditionForBilling;
+}
+
+/** Начисление месяца, в котором до формирования начисления был перевод: части по версиям условий. */
+function computeTransferredMonth(
+  period: string,
+  from: string,
+  first: ConditionForBilling,
+  later: readonly SegmentCondition[],
+  firstIds: SegmentIds,
+): ComputedCharge {
+  const mEnd = monthEnd(period);
+  const ordered = [...later].sort((a, b) => a.validFrom.localeCompare(b.validFrom));
+  const inputs: MonthSegmentInput[] = [];
+  const toInput = (
+    cond: ConditionForBilling,
+    ids: Pick<SegmentCondition, 'conditionId' | 'coachId' | 'tariffId'>,
+    start: string,
+    end: string,
+  ): MonthSegmentInput => {
+    const byPaymentType = cond.paymentType !== undefined && cond.paymentType !== 'REGULAR';
+    const voucher = isVoucherCondition(cond);
+    return {
+      ...ids,
+      from: start,
+      to: end,
+      weekdays: cond.weekdays,
+      monthlyPrice: byPaymentType || !voucher ? cond.parentAmount : cond.surchargeAmount,
+      monthlyFunding: voucher ? cond.voucherFundingAmount : ZERO,
+    };
+  };
+  // Первая часть — условия на начало начисления; id/тренер первой части задаёт вызывающий код.
+  inputs.push(toInput(first, firstIds, from, addDays(ordered[0]!.validFrom, -1)));
+  ordered.forEach((l, i) => {
+    const end = ordered[i + 1] ? addDays(ordered[i + 1]!.validFrom, -1) : mEnd;
+    inputs.push(
+      toInput(l.condition, l, l.validFrom, l.validTo && l.validTo < end ? l.validTo : end),
+    );
+  });
+  const r = computeSegmentedMonth(period, inputs);
+  return {
+    amount: r.total,
+    voucherFunding: r.funding,
+    calculation: {
+      mode: 'TRANSFER',
+      basePrice: money(first.basePrice),
+      surcharge: money(first.surchargeAmount),
+      from,
+      to: mEnd,
+      weekdays: [...first.weekdays].sort((a, b) => a - b),
+      n: null,
+      tariffLessons: first.lessonsPerMonth,
+      scheduleLessons: null,
+      k: null,
+      proratedAmount: null,
+      capped: false,
+      beforeDiscount: money(r.total),
+      discountType: first.discountType,
+      discountPercent: money(first.discountPercent),
+      discountAmount: money(ZERO),
+      discountApplied: false,
+      voucherFunding: money(r.funding),
+      total: money(r.total),
+      notes: [
+        r.sameTariff && r.fullMonth
+          ? 'Перевод в месяце без смены тарифа: за месяц ровно цена абонемента'
+          : 'Перевод в месяце: части по занятиям месяца по расписанию каждой части',
+      ],
+      segments: r.segments,
+    },
+  };
+}
+
+/** Платное пробное занятие: одно начисление по цене тарифа «Пробное» на момент записи. */
+export function computeTrialCharge(
+  lessonDate: string,
+  price: Decimal,
+  notes: string[] = [],
+): ComputedCharge {
+  return {
+    amount: price,
+    voucherFunding: ZERO,
+    calculation: {
+      mode: 'TRIAL',
+      basePrice: money(price),
+      surcharge: money(ZERO),
+      from: lessonDate,
+      to: lessonDate,
+      weekdays: [],
+      n: null,
+      tariffLessons: null,
+      scheduleLessons: null,
+      k: null,
+      proratedAmount: null,
+      capped: false,
+      beforeDiscount: money(price),
+      discountType: 'NONE',
+      discountPercent: money(ZERO),
+      discountAmount: money(ZERO),
+      discountApplied: false,
+      voucherFunding: money(ZERO),
+      total: money(price),
+      notes: ['Платное пробное занятие (Замечания 30.11, 1.5)', ...notes],
     },
   };
 }

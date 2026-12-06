@@ -29,6 +29,7 @@ import { attendanceApi } from '@/shared/api/schedule-api';
 import { useMessages } from '@/shared/i18n';
 import { formatDateTime } from '@/shared/lib/format';
 import { TrialFeedbackDialog } from './TrialFeedbackDialog';
+import { clockOf } from './schedule-dates';
 import { FeedbackIcon } from './schedule-ui';
 
 const ACTIVE: Record<AttendanceStatus, string> = {
@@ -144,6 +145,18 @@ export function AttendanceMarker({ lessonId }: { lessonId: string }) {
                         ? a.trial
                         : row.services.map((s) => s.tariffName).join(', ') || '—'}
                     </span>
+                    {/* Время ребёнка внутри занятия группы (Замечания 30.11.2026, 1.4). */}
+                    {row.childTime ? (
+                      <span
+                        className="mt-0.5 inline-block rounded-md bg-accent px-1.5 py-0.5 text-xs font-medium tabular-nums"
+                        data-testid="roster-child-time"
+                      >
+                        {a.childTime(
+                          clockOf(row.childTime.startMinute),
+                          row.childTime.durationMinutes,
+                        )}
+                      </span>
+                    ) : null}
                     {warn || med === 'EXPIRING' ? (
                       <span
                         className={cn(

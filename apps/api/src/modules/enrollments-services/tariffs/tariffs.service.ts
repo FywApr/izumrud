@@ -2,10 +2,13 @@ import { Injectable } from '@nestjs/common';
 import {
   COACH_CATEGORY_PRICED_CATEGORIES,
   PERMISSIONS,
+  VOUCHER_CATEGORIES,
   type CoachCategoryView,
+  type PriceScopeSummary,
   type PriceVersionView,
   type TariffDetail,
   type TariffListItem,
+  type VoucherSurchargeOptionView,
 } from '@izumrud/shared';
 import { AppException } from '../../../common/errors/app.exception.js';
 import type { ClientInfo, RequestUser } from '../../../common/http/request-context.js';
@@ -15,10 +18,12 @@ import type { AccessContext } from '../../access-control/access-context.js';
 import { AuditService } from '../../audit/audit.service.js';
 import { dateOnly, parseDateOnly, todayIso } from '../../children-parents/shared/normalize.js';
 import { isRealDate } from '../../children-parents/shared/validation.js';
-import { selectPriceVersion } from '../domain/enrollment-rules.js';
+import { addMonths, isFirstOfMonth, selectPriceVersion } from '../domain/enrollment-rules.js';
 import type {
   CoachCategoryDto,
+  CreateSurchargeOptionDto,
   CreateTariffDto,
+  UpdateSurchargeOptionDto,
   UpdateCoachCategoryDto,
   PriceVersionInputDto,
   TariffsQueryDto,
@@ -93,10 +98,69 @@ export function toTariffListItem(row: TariffRow, today: string): TariffListItem 
     territoryBranches: row.branches.map((b) => b.branch),
     priceByCoachCategory: row.priceByCoachCategory,
     status: row.status,
+    legacy: row.status === 'ACTIVE' && VOUCHER_CATEGORIES.includes(row.category),
     currentNetworkPrice: current ? current.amount.toFixed(2) : null,
     versionsCount: row.priceVersions.length,
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+export function toSurchargeOptionView(o: {
+  id: string;
+  name: string;
+  amount: Prisma.Decimal;
+  status: 'ACTIVE' | 'ARCHIVED';
+  createdAt: Date;
+  updatedAt: Date;
+}): VoucherSurchargeOptionView {
+  return {
+    id: o.id,
+    name: o.name,
+    amount: o.amount.toFixed(2),
+    status: o.status,
+    createdAt: o.createdAt.toISOString(),
+    updatedAt: o.updatedAt.toISOString(),
+  };
+}
+
+/** Текущая и будущая цена по каждой области действия (Замечания 1.2). */
+export function priceSummary(row: TariffRow, today: string): PriceScopeSummary[] {
+  const groups = new Map<string, TariffRow['priceVersions']>();
+  for (const v of row.priceVersions) {
+    const key = [
+      v.scope,
+      v.city ?? '',
+      v.branches
+        .map((b) => b.branch.id)
+        .sort()
+        .join(','),
+      v.coachCategoryId ?? '',
+    ].join('|');
+    groups.set(key, [...(groups.get(key) ?? []), v]);
+  }
+  const brief = (v: TariffRow['priceVersions'][number]) => ({
+    versionId: v.id,
+    amount: v.amount.toFixed(2),
+    effectiveFrom: dateOnly(v.effectiveFrom),
+  });
+  return [...groups.values()].map((versions) => {
+    const asc = [...versions].sort(
+      (a, b) =>
+        dateOnly(a.effectiveFrom).localeCompare(dateOnly(b.effectiveFrom)) ||
+        a.createdAt.getTime() - b.createdAt.getTime(),
+    );
+    const current = [...asc].reverse().find((v) => dateOnly(v.effectiveFrom) <= today) ?? null;
+    const future = asc.find((v) => dateOnly(v.effectiveFrom) > today) ?? null;
+    const head = versions[0] as TariffRow['priceVersions'][number];
+    return {
+      scope: head.scope,
+      city: head.city,
+      branches: head.branches.map((b) => b.branch),
+      coachCategory: head.coachCategory,
+      current: current ? brief(current) : null,
+      future: future ? brief(future) : null,
+    };
+  });
 }
 
 /**
@@ -118,9 +182,20 @@ export class TariffsService {
 
   async list(query: TariffsQueryDto): Promise<TariffListItem[]> {
     const search = query.search?.trim();
+    // Вкладки (Замечания 1.6): категория — только действующие; ARCHIVE — архив любой категории;
+    // LEGACY_VOUCHER — действующие тарифы прежних ваучерных категорий (отметка legacy).
+    const tab = query.tab;
+    const tabWhere: Prisma.TariffWhereInput =
+      tab === 'ARCHIVE'
+        ? { status: 'ARCHIVED' }
+        : tab === 'LEGACY_VOUCHER'
+          ? { status: 'ACTIVE', category: { in: [...VOUCHER_CATEGORIES] } }
+          : tab
+            ? { status: 'ACTIVE', category: tab }
+            : {};
     const rows = await this.prisma.tariff.findMany({
       where: {
-        ...(query.includeArchived ? {} : { status: 'ACTIVE' }),
+        ...(tab ? tabWhere : query.includeArchived ? {} : { status: 'ACTIVE' }),
         ...(query.category ? { category: query.category } : {}),
         ...(search ? { name: { contains: search, mode: 'insensitive' } } : {}),
       },
@@ -137,6 +212,7 @@ export class TariffsService {
     return {
       ...toTariffListItem(row, todayIso()),
       priceVersions: row.priceVersions.map(toVersionView),
+      priceSummary: priceSummary(row, todayIso()),
       createdAt: row.createdAt.toISOString(),
     };
   }
@@ -174,32 +250,49 @@ export class TariffsService {
   }
 
   private async validateVersion(
+    db: Tx | PrismaService,
     category: string,
     dto: PriceVersionInputDto,
     isInitial: boolean,
     priceByCoachCategory: boolean,
+    retroactive = false,
   ) {
     if (!isRealDate(dto.effectiveFrom)) throw AppException.badRequest('Некорректная дата начала');
     // ТЗ 2.2.3: цена по категории тренера — версия цены относится к категории.
     if (priceByCoachCategory) {
       if (!dto.coachCategoryId)
         throw AppException.badRequest('Укажите категорию тренера для этой цены');
-      const cat = await this.prisma.coachCategory.findFirst({
+      const cat = await db.coachCategory.findFirst({
         where: { id: dto.coachCategoryId, status: 'ACTIVE' },
       });
       if (!cat) throw AppException.badRequest('Категория тренера не найдена или в архиве');
     } else if (dto.coachCategoryId)
       throw AppException.badRequest('Цена по категории тренера не включена для этого тарифа');
-    // ТЗ 2.2.1: новая цена не меняет прошлое — версию нельзя начать задним числом.
-    if (!isInitial && dto.effectiveFrom < todayIso())
-      throw AppException.badRequest('Дата начала новой цены не может быть в прошлом');
+    if (!isInitial) {
+      // Замечания 30.11.2026, 1.2: новая цена начинается только с 1-го числа месяца; по умолчанию —
+      // будущий месяц. Текущий и прошлые месяцы — только «задним числом» (право, причина, перерасчёт
+      // — модуль «Финансы»); обычное добавление версии такой даты не принимает.
+      if (!isFirstOfMonth(dto.effectiveFrom))
+        throw AppException.badRequest('Новая цена начинает действовать только с 1-го числа месяца');
+      const nextMonthStart = addMonths(`${todayIso().slice(0, 7)}-01`, 1);
+      if (retroactive) {
+        if (dto.effectiveFrom >= nextMonthStart)
+          throw AppException.badRequest(
+            'Цена «задним числом» — с 1-го числа текущего или прошлого месяца',
+          );
+      } else if (dto.effectiveFrom < nextMonthStart)
+        throw AppException.badRequest(
+          'Дата начала новой цены — не раньше 1-го числа следующего месяца. Изменение с текущего или прошлого месяца выполняется перерасчётом задним числом (модуль «Финансы»)',
+        );
+    }
     if (category === 'VOUCHER_WITH_SURCHARGE' && !dto.surchargeAmount)
       throw AppException.badRequest('Для «Ваучер с доплатой» укажите сумму доплаты');
     if (category !== 'VOUCHER_WITH_SURCHARGE' && dto.surchargeAmount)
       throw AppException.badRequest('Доплата задаётся только для «Ваучер с доплатой»');
     if (dto.scope === 'BRANCHES') {
       if (!dto.branchIds?.length) throw AppException.badRequest('Выберите филиалы цены');
-      await this.assertBranchesExist(dto.branchIds);
+      const count = await db.branch.count({ where: { id: { in: dto.branchIds } } });
+      if (count !== dto.branchIds.length) throw AppException.badRequest('Филиал не найден');
     }
   }
 
@@ -222,13 +315,18 @@ export class TariffsService {
 
   async create(ctx: AccessContext, user: RequestUser, dto: CreateTariffDto, client: ClientInfo) {
     this.assertManage(ctx);
+    // Замечания 1.6, Q-CF-09: ваучер — тип оплаты, новые ваучерные тарифы не создаются.
+    if (VOUCHER_CATEGORIES.includes(dto.category))
+      throw AppException.badRequest(
+        'Ваучер — тип оплаты группового тарифа: создайте групповой тариф, ваучер выбирается при оформлении',
+      );
     await this.validateFields(dto, dto.category);
     const byCategory = dto.priceByCoachCategory ?? false;
     if (byCategory && !COACH_CATEGORY_PRICED_CATEGORIES.includes(dto.category))
       throw AppException.badRequest(
         'Цена по категории тренера — только для индивидуальных и дополнительных занятий',
       );
-    await this.validateVersion(dto.category, dto.price, true, byCategory);
+    await this.validateVersion(this.prisma, dto.category, dto.price, true, byCategory);
     const territory = dto.territory ?? 'NETWORK';
     const id = await this.prisma.$transaction(async (tx: Tx) => {
       const tariff = await tx.tariff.create({
@@ -332,28 +430,154 @@ export class TariffsService {
     client: ClientInfo,
   ) {
     this.assertManage(ctx);
-    const tariff = await this.prisma.tariff.findUnique({ where: { id } });
+    await this.prisma.$transaction(async (tx: Tx) => {
+      await this.createPriceVersionTx(tx, id, dto, { retroactive: false, client }, user);
+    });
+    return this.get(id);
+  }
+
+  /**
+   * Создание версии цены внутри чужой транзакции (Замечания 1.2). Права НЕ проверяются: вызывающий
+   * отвечает за tariffs.manage / право «задним числом». retroactive=true — первое число текущего или
+   * прошлого месяца (модуль «Финансы» выполняет перерасчёт и корректировки в той же транзакции).
+   * Аудит записывается здесь же, в транзакции вызывающего.
+   */
+  async createPriceVersionTx(
+    tx: Tx,
+    tariffId: string,
+    dto: PriceVersionInputDto,
+    opts: { retroactive: boolean; client?: ClientInfo; reason?: string },
+    user: { id: string },
+  ): Promise<{ versionId: string }> {
+    const tariff = await tx.tariff.findUnique({ where: { id: tariffId } });
     if (!tariff) throw AppException.notFound('Тариф не найден');
     if (tariff.status !== 'ACTIVE') throw AppException.badRequest('Тариф в архиве');
-    await this.validateVersion(tariff.category, dto, false, tariff.priceByCoachCategory);
-    await this.prisma.$transaction(async (tx: Tx) => {
-      const version = await tx.tariffPriceVersion.create({
-        data: { tariffId: id, ...this.versionData(dto, user.id) },
+    await this.validateVersion(
+      tx,
+      tariff.category,
+      dto,
+      false,
+      tariff.priceByCoachCategory,
+      opts.retroactive,
+    );
+    const version = await tx.tariffPriceVersion.create({
+      data: { tariffId, ...this.versionData(dto, user.id) },
+    });
+    await tx.tariff.update({ where: { id: tariffId }, data: { updatedAt: new Date() } });
+    await this.audit.record(
+      {
+        actorUserId: user.id,
+        action: 'tariff.price_version_created',
+        entityType: 'Tariff',
+        entityId: tariffId,
+        data: {
+          versionId: version.id,
+          retroactive: opts.retroactive,
+          ...(opts.reason ? { reason: opts.reason } : {}),
+          ...dto,
+        },
+        client: opts.client,
+      },
+      tx,
+    );
+    return { versionId: version.id };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Справочник сумм доплаты «Ваучер с доплатой» (Замечания 1.6)
+  // ---------------------------------------------------------------------------
+  async listSurchargeOptions(includeArchived = false): Promise<VoucherSurchargeOptionView[]> {
+    const rows = await this.prisma.voucherSurchargeOption.findMany({
+      where: includeArchived ? {} : { status: 'ACTIVE' },
+      orderBy: [{ status: 'asc' }, { amount: 'asc' }],
+    });
+    return rows.map(toSurchargeOptionView);
+  }
+
+  async createSurchargeOption(
+    ctx: AccessContext,
+    user: RequestUser,
+    dto: CreateSurchargeOptionDto,
+    client: ClientInfo,
+  ): Promise<VoucherSurchargeOptionView> {
+    this.assertManage(ctx);
+    const amount = new Prisma.Decimal(dto.amount);
+    if (amount.lte(0)) throw AppException.badRequest('Сумма доплаты должна быть больше нуля');
+    if (await this.prisma.voucherSurchargeOption.findFirst({ where: { amount, status: 'ACTIVE' } }))
+      throw AppException.conflict('Активная доплата с такой суммой уже есть');
+    try {
+      return await this.prisma.$transaction(async (tx: Tx) => {
+        const row = await tx.voucherSurchargeOption.create({
+          data: { name: dto.name, amount, createdById: user.id },
+        });
+        await this.audit.record(
+          {
+            actorUserId: user.id,
+            action: 'voucher_surcharge_option.created',
+            entityType: 'VoucherSurchargeOption',
+            entityId: row.id,
+            data: { name: dto.name, amount: amount.toFixed(2) },
+            client,
+          },
+          tx,
+        );
+        return toSurchargeOptionView(row);
       });
-      await tx.tariff.update({ where: { id }, data: { updatedAt: new Date() } });
+    } catch (error) {
+      if (
+        String((error as { message?: string })?.message).includes(
+          'voucher_surcharge_options_active_amount_key',
+        )
+      )
+        throw AppException.conflict('Активная доплата с такой суммой уже есть');
+      throw error;
+    }
+  }
+
+  /**
+   * Название и статус. Сумма не меняется (на неё ссылаются снимки условий услуг): для новой суммы
+   * создаётся новая запись, прежняя архивируется. Удаления нет.
+   */
+  async updateSurchargeOption(
+    ctx: AccessContext,
+    user: RequestUser,
+    id: string,
+    dto: UpdateSurchargeOptionDto,
+    client: ClientInfo,
+  ): Promise<VoucherSurchargeOptionView> {
+    this.assertManage(ctx);
+    const current = await this.prisma.voucherSurchargeOption.findUnique({ where: { id } });
+    if (!current) throw AppException.notFound('Доплата не найдена');
+    if (dto.status === 'ACTIVE' && current.status === 'ARCHIVED') {
+      const dup = await this.prisma.voucherSurchargeOption.findFirst({
+        where: { amount: current.amount, status: 'ACTIVE', id: { not: id } },
+      });
+      if (dup) throw AppException.conflict('Активная доплата с такой суммой уже есть');
+    }
+    return this.prisma.$transaction(async (tx: Tx) => {
+      const row = await tx.voucherSurchargeOption.update({
+        where: { id },
+        data: {
+          ...(dto.name ? { name: dto.name } : {}),
+          ...(dto.status ? { status: dto.status } : {}),
+        },
+      });
       await this.audit.record(
         {
           actorUserId: user.id,
-          action: 'tariff.price_version_created',
-          entityType: 'Tariff',
+          action:
+            dto.status === 'ARCHIVED'
+              ? 'voucher_surcharge_option.archived'
+              : 'voucher_surcharge_option.updated',
+          entityType: 'VoucherSurchargeOption',
           entityId: id,
-          data: { versionId: version.id, ...dto },
+          data: { ...dto },
           client,
         },
         tx,
       );
+      return toSurchargeOptionView(row);
     });
-    return this.get(id);
   }
 
   // ---------------------------------------------------------------------------

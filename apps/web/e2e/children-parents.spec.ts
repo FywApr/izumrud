@@ -122,12 +122,12 @@ test('Поиск и фильтры синхронизируются с URL', asy
   // На узких экранах фильтры свёрнуты за кнопкой «Фильтры».
   const filtersToggle = page.getByRole('button', { name: /^Фильтры/ });
   if (await filtersToggle.isVisible()) await filtersToggle.click();
-  await page.getByRole('combobox', { name: 'Статус' }).click();
+  await page.getByRole('combobox', { name: 'Статус', exact: true }).click();
   await page.getByRole('option', { name: 'Холодная база' }).click();
   await expect(page).toHaveURL(/status=COLD/);
   await expect(page.getByText('Дети не найдены')).toBeVisible();
 
-  await page.getByRole('combobox', { name: 'Статус' }).click();
+  await page.getByRole('combobox', { name: 'Статус', exact: true }).click();
   await page.getByRole('option', { name: 'Пробное занятие' }).click();
   await expect(page.getByRole('link', { name: `${lastName} Ерлан`, exact: true })).toBeVisible();
 

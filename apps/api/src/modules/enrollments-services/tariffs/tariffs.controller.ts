@@ -22,7 +22,9 @@ import { AccessControlService } from '../../access-control/access-control.servic
 import { RequirePermissions } from '../../access-control/require-permissions.decorator.js';
 import {
   CoachCategoryDto,
+  CreateSurchargeOptionDto,
   CreateTariffDto,
+  UpdateSurchargeOptionDto,
   UpdateCoachCategoryDto,
   PriceVersionInputDto,
   TariffsQueryDto,
@@ -140,6 +142,54 @@ export class CoachCategoriesController {
     @Client() client: ClientInfo,
   ) {
     return this.tariffs.updateCoachCategory(
+      await this.access.getContext(req),
+      user,
+      id,
+      dto,
+      client,
+    );
+  }
+}
+
+@ApiTags('tariffs')
+@ApiBearerAuth()
+@Controller('voucher-surcharge-options')
+export class VoucherSurchargeOptionsController {
+  constructor(
+    private readonly tariffs: TariffsService,
+    private readonly access: AccessControlService,
+  ) {}
+
+  @Get()
+  @RequirePermissions(PERMISSIONS.TARIFFS_READ)
+  @ApiOperation({ summary: 'Справочник сумм доплаты «Ваучер с доплатой» (Замечания 1.6)' })
+  list(@Query('includeArchived') includeArchived?: string) {
+    return this.tariffs.listSurchargeOptions(includeArchived === 'true');
+  }
+
+  @Post()
+  @RequirePermissions(PERMISSIONS.TARIFFS_MANAGE)
+  @ApiOperation({ summary: 'Добавить сумму доплаты (уровень «Сеть»)' })
+  async create(
+    @Req() req: Request,
+    @Body() dto: CreateSurchargeOptionDto,
+    @CurrentUser() user: RequestUser,
+    @Client() client: ClientInfo,
+  ) {
+    return this.tariffs.createSurchargeOption(await this.access.getContext(req), user, dto, client);
+  }
+
+  @Patch(':id')
+  @RequirePermissions(PERMISSIONS.TARIFFS_MANAGE)
+  @ApiOperation({ summary: 'Переименовать или архивировать доплату (удаления нет)' })
+  async update(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateSurchargeOptionDto,
+    @CurrentUser() user: RequestUser,
+    @Client() client: ClientInfo,
+  ) {
+    return this.tariffs.updateSurchargeOption(
       await this.access.getContext(req),
       user,
       id,
