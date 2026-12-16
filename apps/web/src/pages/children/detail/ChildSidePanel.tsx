@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/shared/auth/auth-context';
 import { useMessages } from '@/shared/i18n';
 import { initials } from '@/shared/lib/format';
+import { ChildCrmCard } from './ChildCrmCard';
 import { ClientWorkCard } from './ClientWorkCard';
 
 export function PanelCard({
@@ -127,6 +128,7 @@ export function ChildSidePanel({
         </PanelCard>
       ) : null}
       <ClientWorkCard child={child} />
+      <ChildCrmCard child={child} />
       <PanelCard icon={ReceiptText} title={m.cp.detail.lastPayments}>
         {can(PERMISSIONS.FINANCE_READ) ? (
           <Link to={`/children/${child.id}?tab=finance`} className="text-sm text-primary underline">

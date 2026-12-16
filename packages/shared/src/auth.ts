@@ -31,4 +31,11 @@ export interface CurrentUser {
   lastLoginAt: string | null;
   permissions: PermissionCode[];
   assignments: AccessAssignmentView[];
+  /** true — пароль временный: доступны только `GET /auth/me`, `POST /auth/change-password`, выход. */
+  passwordChangeRequired: boolean;
+}
+
+export interface ChangePasswordRequest {
+  currentPassword: string;
+  newPassword: string;
 }

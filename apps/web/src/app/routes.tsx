@@ -9,6 +9,7 @@ import {
 } from '@/shared/auth/route-guards';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { LoginPage } from '@/pages/LoginPage';
+import { ChangePasswordPage } from '@/pages/account/ChangePasswordPage';
 import { ChildCreatePage } from '@/pages/children/ChildCreatePage';
 import { ChildDetailPage } from '@/pages/children/ChildDetailPage';
 import { ChildrenListPage } from '@/pages/children/ChildrenListPage';
@@ -19,6 +20,13 @@ import { GroupsPage } from '@/pages/groups/GroupsPage';
 import { GroupDetailPage } from '@/pages/groups/GroupDetailPage';
 import { HallPage } from '@/pages/groups/HallPage';
 import { SchedulePage } from '@/pages/schedule/SchedulePage';
+import { MyEarningsBasisPage } from '@/pages/payroll/attribution/MyEarningsBasisPage';
+import { MyPayslipsPage } from '@/pages/me/payslips/MyPayslipsPage';
+import { PayrollPage } from '@/pages/payroll/PayrollPage';
+import { RankApplicationPage } from '@/pages/ranks/RankApplicationPage';
+import { RankNewPage } from '@/pages/ranks/RankNewPage';
+import { RanksListPage } from '@/pages/ranks/RanksListPage';
+import { SubstitutionsPage } from '@/pages/schedule/substitutions/SubstitutionsPage';
 import { AttendancePage } from '@/pages/attendance/AttendancePage';
 import { TrialsPage } from '@/pages/trials/TrialsPage';
 import { ChargeDetailPage } from '@/pages/finance/ChargeDetailPage';
@@ -27,6 +35,8 @@ import { ServiceDetailPage } from '@/pages/services/ServiceDetailPage';
 import { RiskSettingsPage } from '@/pages/settings/RiskSettingsPage';
 import { TaskSettingsPage } from '@/pages/settings/TaskSettingsPage';
 import { WorkStatusesSettingsPage } from '@/pages/settings/WorkStatusesSettingsPage';
+import { LeaveReasonsSettingsPage } from '@/pages/settings/LeaveReasonsSettingsPage';
+import { LeaveReasonsReportPage } from '@/pages/children/lifecycle/LeaveReasonsReportPage';
 import { TemplatesSettingsPage } from '@/pages/settings/TemplatesSettingsPage';
 import { TaskDetailPage } from '@/pages/tasks/TaskDetailPage';
 import { TasksPage } from '@/pages/tasks/TasksPage';
@@ -41,6 +51,33 @@ import { ProfileSettingsPage } from '@/pages/settings/ProfileSettingsPage';
 import { RolesSettingsPage } from '@/pages/settings/RolesSettingsPage';
 import { SecuritySettingsPage } from '@/pages/settings/SecuritySettingsPage';
 import { SettingsLayout } from '@/pages/settings/SettingsLayout';
+import { CrmBulkPage } from '@/pages/settings/integrations/CrmBulkPage';
+import { CrmJournalPage } from '@/pages/settings/integrations/CrmJournalPage';
+import {
+  IntegrationsIndex,
+  IntegrationsLayout,
+} from '@/pages/settings/integrations/IntegrationsLayout';
+import { EmployeeDetailPage } from '@/pages/employees/EmployeeDetailPage';
+import { EmployeesAnalyticsPage } from '@/pages/employees/EmployeesAnalyticsPage';
+import { EmployeesListPage } from '@/pages/employees/EmployeesListPage';
+import {
+  DepartmentsSettingsPage,
+  PositionsSettingsPage,
+} from '@/pages/employees/settings/DirectorySettingsPage';
+import { HrSettingsPage } from '@/pages/employees/settings/HrSettingsPage';
+
+import { ClientWorkAnalyticsPage } from '@/pages/analytics/ClientWorkAnalyticsPage';
+import { MyBasePage } from '@/pages/my-base/MyBasePage';
+import { CareSettingsPage } from '@/pages/my-base/CareSettingsPage';
+import { CoachAnalyticsDetailPage } from '@/pages/analytics/CoachAnalyticsDetailPage';
+import { CoachesAnalyticsPage } from '@/pages/analytics/CoachesAnalyticsPage';
+import { MyCoachDashboardPage } from '@/pages/analytics/MyCoachDashboardPage';
+
+const RANKS_ANY = [
+  PERMISSIONS.RANKS_APPLICATIONS_CREATE,
+  PERMISSIONS.RANKS_APPLICATIONS_READ,
+  PERMISSIONS.RANKS_APPLICATIONS_PROCESS,
+] as const;
 
 const crumb = (fn: RouteHandle['crumb']): RouteHandle => ({ crumb: fn });
 
@@ -58,6 +95,7 @@ export const routes: RouteObject[] = [
     element: <RequireAuth />,
     errorElement: <RouteErrorPage />,
     children: [
+      { path: 'account/password', element: <ChangePasswordPage /> },
       {
         element: <ApplicationShell />,
         handle: crumb((m) => m.nav.home),
@@ -254,6 +292,52 @@ export const routes: RouteObject[] = [
             handle: crumb((m) => m.nav.schedule),
           },
           {
+            path: 'schedule/substitutions',
+            element: (
+              <RequirePermission
+                anyOf={[
+                  PERMISSIONS.SCHEDULE_SUBSTITUTIONS_MANAGE,
+                  PERMISSIONS.SCHEDULE_SUBSTITUTIONS_APPROVE,
+                  PERMISSIONS.SCHEDULE_SUBSTITUTIONS_CONFIRM_OWN,
+                ]}
+              >
+                <SubstitutionsPage />
+              </RequirePermission>
+            ),
+            handle: crumb((m) => m.subs.title),
+          },
+          {
+            path: 'ranks',
+            handle: crumb((m) => m.ranks.title),
+            children: [
+              {
+                index: true,
+                element: (
+                  <RequirePermission anyOf={RANKS_ANY}>
+                    <RanksListPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: 'new',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.RANKS_APPLICATIONS_CREATE}>
+                    <RankNewPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.ranks.create),
+              },
+              {
+                path: ':id',
+                element: (
+                  <RequirePermission anyOf={RANKS_ANY}>
+                    <RankApplicationPage />
+                  </RequirePermission>
+                ),
+              },
+            ],
+          },
+          {
             path: 'attendance',
             element: (
               <RequirePermission
@@ -307,6 +391,166 @@ export const routes: RouteObject[] = [
             ],
           },
           {
+            path: 'payroll',
+            element: (
+              <RequirePermission
+                anyOf={[
+                  PERMISSIONS.PAYROLL_SETTINGS_READ,
+                  PERMISSIONS.PAYROLL_ATTRIBUTION_READ,
+                  PERMISSIONS.PAYROLL_READ,
+                  PERMISSIONS.PAYROLL_CALCULATE,
+                  PERMISSIONS.PAYROLL_APPROVE,
+                  PERMISSIONS.PAYROLL_CORRECTIONS_MANAGE,
+                ]}
+              >
+                <PayrollPage />
+              </RequirePermission>
+            ),
+            handle: crumb((m) => m.nav.payroll),
+          },
+          {
+            path: 'me/earnings-basis',
+            element: (
+              <RequirePermission permission={PERMISSIONS.PAYROLL_ATTRIBUTION_READ_OWN}>
+                <MyEarningsBasisPage />
+              </RequirePermission>
+            ),
+            handle: crumb((m) => m.nav.earningsBasis),
+          },
+          {
+            path: 'me/coach-dashboard',
+            element: (
+              <RequirePermission
+                anyOf={[PERMISSIONS.SCHEDULE_READ_OWN, PERMISSIONS.COACHES_ANALYTICS_READ]}
+              >
+                <MyCoachDashboardPage />
+              </RequirePermission>
+            ),
+            handle: crumb((m) => m.nav.myCoachDashboard),
+          },
+          {
+            path: 'me/payslips',
+            handle: crumb((m) => m.nav.myPayslips),
+            children: [
+              {
+                index: true,
+                element: (
+                  <RequirePermission permission={PERMISSIONS.PAYROLL_READ_OWN}>
+                    <MyPayslipsPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: ':id',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.PAYROLL_READ_OWN}>
+                    <MyPayslipsPage />
+                  </RequirePermission>
+                ),
+              },
+            ],
+          },
+          {
+            path: 'employees',
+            handle: crumb((m) => m.nav.employees),
+            children: [
+              {
+                index: true,
+                element: (
+                  <RequirePermission permission={PERMISSIONS.EMPLOYEES_READ}>
+                    <EmployeesListPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: 'analytics',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.EMPLOYEES_ANALYTICS_READ}>
+                    <EmployeesAnalyticsPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.emp.analytics.title),
+              },
+              {
+                path: ':id',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.EMPLOYEES_READ}>
+                    <EmployeeDetailPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.emp.card.title),
+              },
+            ],
+          },
+          {
+            path: 'my-base',
+            handle: crumb((m) => m.mb.title),
+            children: [
+              {
+                index: true,
+                element: (
+                  <RequirePermission
+                    anyOf={[PERMISSIONS.CLIENT_WORK_MANAGE, PERMISSIONS.CLIENT_WORK_ANALYTICS_READ]}
+                  >
+                    <MyBasePage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: 'settings',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.CLIENT_WORK_CONFIGURE}>
+                    <CareSettingsPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.mb.settings.title),
+              },
+            ],
+          },
+          {
+            path: 'analytics/client-work',
+            element: (
+              <RequirePermission
+                anyOf={[PERMISSIONS.CLIENT_WORK_ANALYTICS_READ, PERMISSIONS.CLIENT_WORK_MANAGE]}
+              >
+                <ClientWorkAnalyticsPage />
+              </RequirePermission>
+            ),
+            handle: crumb((m) => m.an.clientWork.title),
+          },
+          {
+            path: 'analytics/leave-reasons',
+            element: (
+              <RequirePermission permission={PERMISSIONS.CLIENT_WORK_ANALYTICS_READ}>
+                <LeaveReasonsReportPage />
+              </RequirePermission>
+            ),
+            handle: crumb((m) => m.lc.report.title),
+          },
+          {
+            path: 'coaches/analytics',
+            handle: crumb((m) => m.an.coaches.title),
+            children: [
+              {
+                index: true,
+                element: (
+                  <RequirePermission permission={PERMISSIONS.COACHES_ANALYTICS_READ}>
+                    <CoachesAnalyticsPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: ':coachId',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.COACHES_ANALYTICS_READ}>
+                    <CoachAnalyticsDetailPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.an.coaches.detailTitle),
+              },
+            ],
+          },
+          {
             path: 'settings',
             element: <SettingsLayout />,
             handle: crumb((m) => m.nav.settings),
@@ -354,6 +598,15 @@ export const routes: RouteObject[] = [
                 handle: crumb((m) => m.care.riskSettings.tab),
               },
               {
+                path: 'leave-reasons',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.CLIENT_WORK_CONFIGURE}>
+                    <LeaveReasonsSettingsPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.lc.dictionary.tab),
+              },
+              {
                 path: 'task-settings',
                 element: (
                   <RequirePermission permission={PERMISSIONS.TASKS_CONFIGURE}>
@@ -361,6 +614,59 @@ export const routes: RouteObject[] = [
                   </RequirePermission>
                 ),
                 handle: crumb((m) => m.care.taskSettings.tab),
+              },
+              {
+                path: 'departments',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.EMPLOYEES_READ}>
+                    <DepartmentsSettingsPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.emp.settings.departmentsTab),
+              },
+              {
+                path: 'positions',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.EMPLOYEES_READ}>
+                    <PositionsSettingsPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.emp.settings.positionsTab),
+              },
+              {
+                path: 'hr',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.EMPLOYEES_READ}>
+                    <HrSettingsPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.emp.settings.hrTab),
+              },
+              {
+                path: 'integrations',
+                element: <IntegrationsLayout />,
+                handle: crumb((m) => m.crm.tab),
+                children: [
+                  { index: true, element: <IntegrationsIndex /> },
+                  {
+                    path: 'log',
+                    element: (
+                      <RequirePermission permission={PERMISSIONS.INTEGRATIONS_CRM_LOG_READ}>
+                        <CrmJournalPage />
+                      </RequirePermission>
+                    ),
+                    handle: crumb((m) => m.crm.nav.journal),
+                  },
+                  {
+                    path: 'bulk',
+                    element: (
+                      <RequirePermission permission={PERMISSIONS.CLIENT_WORK_BULK_REMINDERS}>
+                        <CrmBulkPage />
+                      </RequirePermission>
+                    ),
+                    handle: crumb((m) => m.crm.nav.bulk),
+                  },
+                ],
               },
               {
                 path: 'audit',

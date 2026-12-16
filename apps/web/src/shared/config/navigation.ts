@@ -4,10 +4,21 @@ import {
   CalendarRange,
   ClipboardCheck,
   ClipboardList,
+  Award,
+  BarChart3,
+  LineChart,
   Dumbbell,
+  DoorOpen,
+  Gauge,
+  HandCoins,
+  HeartHandshake,
   LayoutDashboard,
+  PiggyBank,
+  ReceiptText,
   Settings,
   Sparkles,
+  UserCog,
+  UserRoundCog,
   Users,
   Wallet,
   type LucideIcon,
@@ -16,8 +27,24 @@ import type { Messages } from '../i18n';
 
 export type ModuleKey = 'childrenParents' | 'enrollments' | 'branches' | 'groupsHalls';
 
+/** Группы бокового меню (заголовки разделов). `main` — без заголовка. */
+export type NavGroupKey =
+  'main' | 'mine' | 'clients' | 'lessons' | 'finance' | 'staff' | 'analytics' | 'organization';
+
+export const NAV_GROUP_ORDER: readonly NavGroupKey[] = [
+  'main',
+  'mine',
+  'clients',
+  'lessons',
+  'finance',
+  'staff',
+  'analytics',
+  'organization',
+];
+
 export interface NavItem {
   key: keyof Messages['nav'];
+  group: NavGroupKey;
   path: string;
   icon: LucideIcon;
   /** Пункт скрывается без разрешения (сервер всё равно проверяет доступ). */
@@ -30,24 +57,65 @@ export interface NavItem {
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [
-  { key: 'home', path: '/', icon: LayoutDashboard, end: true },
-  { key: 'childrenParents', path: '/children', icon: Users, activePaths: ['/parents'] },
+  { key: 'home', group: 'main', path: '/', icon: LayoutDashboard, end: true },
+  {
+    key: 'myCoachDashboard',
+    group: 'mine',
+    path: '/me/coach-dashboard',
+    icon: Gauge,
+    anyOf: [PERMISSIONS.SCHEDULE_READ_OWN, PERMISSIONS.COACHES_ANALYTICS_READ],
+  },
+  {
+    key: 'childrenParents',
+    group: 'clients',
+    path: '/children',
+    icon: Users,
+    activePaths: ['/parents'],
+  },
+  {
+    key: 'myBase',
+    group: 'clients',
+    path: '/my-base',
+    icon: HeartHandshake,
+    anyOf: [PERMISSIONS.CLIENT_WORK_MANAGE, PERMISSIONS.CLIENT_WORK_ANALYTICS_READ],
+  },
   {
     key: 'enrollments',
+    group: 'clients',
     path: '/enrollments',
     icon: ClipboardList,
     activePaths: ['/services'],
   },
-  { key: 'branches', path: '/branches', icon: Building2 },
-  { key: 'groupsHalls', path: '/groups', icon: Dumbbell, activePaths: ['/halls'] },
+  { key: 'branches', group: 'organization', path: '/branches', icon: Building2 },
+  {
+    key: 'groupsHalls',
+    group: 'lessons',
+    path: '/groups',
+    icon: Dumbbell,
+    activePaths: ['/halls'],
+  },
   {
     key: 'schedule',
+    group: 'lessons',
     path: '/schedule',
     icon: CalendarRange,
     anyOf: [PERMISSIONS.SCHEDULE_READ, PERMISSIONS.SCHEDULE_READ_OWN],
+    end: true,
+  },
+  {
+    key: 'substitutions',
+    group: 'lessons',
+    path: '/schedule/substitutions',
+    icon: UserRoundCog,
+    anyOf: [
+      PERMISSIONS.SCHEDULE_SUBSTITUTIONS_MANAGE,
+      PERMISSIONS.SCHEDULE_SUBSTITUTIONS_APPROVE,
+      PERMISSIONS.SCHEDULE_SUBSTITUTIONS_CONFIRM_OWN,
+    ],
   },
   {
     key: 'attendance',
+    group: 'lessons',
     path: '/attendance',
     icon: ClipboardCheck,
     anyOf: [
@@ -58,6 +126,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   {
     key: 'trials',
+    group: 'lessons',
     path: '/trials',
     icon: Sparkles,
     anyOf: [
@@ -66,8 +135,81 @@ export const NAV_ITEMS: readonly NavItem[] = [
       PERMISSIONS.TRIALS_ANALYTICS_READ,
     ],
   },
-  { key: 'finance', path: '/finance', icon: Wallet, permission: PERMISSIONS.FINANCE_READ },
-  { key: 'settings', path: '/settings', icon: Settings },
+  {
+    key: 'finance',
+    group: 'finance',
+    path: '/finance',
+    icon: Wallet,
+    permission: PERMISSIONS.FINANCE_READ,
+  },
+  {
+    key: 'employees',
+    group: 'staff',
+    path: '/employees',
+    icon: UserCog,
+    permission: PERMISSIONS.EMPLOYEES_READ,
+  },
+  {
+    key: 'ranks',
+    group: 'lessons',
+    path: '/ranks',
+    icon: Award,
+    anyOf: [
+      PERMISSIONS.RANKS_APPLICATIONS_CREATE,
+      PERMISSIONS.RANKS_APPLICATIONS_READ,
+      PERMISSIONS.RANKS_APPLICATIONS_PROCESS,
+    ],
+  },
+  {
+    key: 'payroll',
+    group: 'finance',
+    path: '/payroll',
+    icon: HandCoins,
+    anyOf: [
+      PERMISSIONS.PAYROLL_SETTINGS_READ,
+      PERMISSIONS.PAYROLL_ATTRIBUTION_READ,
+      PERMISSIONS.PAYROLL_READ,
+      PERMISSIONS.PAYROLL_CALCULATE,
+      PERMISSIONS.PAYROLL_APPROVE,
+      PERMISSIONS.PAYROLL_CORRECTIONS_MANAGE,
+    ],
+  },
+  {
+    key: 'earningsBasis',
+    group: 'mine',
+    path: '/me/earnings-basis',
+    icon: PiggyBank,
+    permission: PERMISSIONS.PAYROLL_ATTRIBUTION_READ_OWN,
+  },
+  {
+    key: 'myPayslips',
+    group: 'mine',
+    path: '/me/payslips',
+    icon: ReceiptText,
+    permission: PERMISSIONS.PAYROLL_READ_OWN,
+  },
+  {
+    key: 'clientWorkAnalytics',
+    group: 'analytics',
+    path: '/analytics/client-work',
+    icon: LineChart,
+    anyOf: [PERMISSIONS.CLIENT_WORK_ANALYTICS_READ, PERMISSIONS.CLIENT_WORK_MANAGE],
+  },
+  {
+    key: 'leaveReasonsReport',
+    group: 'analytics',
+    path: '/analytics/leave-reasons',
+    icon: DoorOpen,
+    permission: PERMISSIONS.CLIENT_WORK_ANALYTICS_READ,
+  },
+  {
+    key: 'coachesAnalytics',
+    group: 'analytics',
+    path: '/coaches/analytics',
+    icon: BarChart3,
+    anyOf: [PERMISSIONS.COACHES_ANALYTICS_READ],
+  },
+  { key: 'settings', group: 'organization', path: '/settings', icon: Settings },
 ];
 
 /** Бизнес-модули первого этапа и ссылки на пункты ТЗ (без реализации на этом шаге). */

@@ -25,6 +25,15 @@ export function onSessionExpired(handler: () => void): () => void {
   };
 }
 
+let passwordChangeRequiredHandler: (() => void) | null = null;
+/** Любой ответ 403 PASSWORD_CHANGE_REQUIRED: пароль временный, нужно перейти к его смене. */
+export function onPasswordChangeRequired(handler: () => void): () => void {
+  passwordChangeRequiredHandler = handler;
+  return () => {
+    if (passwordChangeRequiredHandler === handler) passwordChangeRequiredHandler = null;
+  };
+}
+
 function csrfHeaders(): Record<string, string> {
   const csrf = readCookie(AUTH_COOKIES.CSRF);
   return csrf ? { [CSRF_HEADER]: csrf } : {};
@@ -89,7 +98,11 @@ http.interceptors.response.use(
         return Promise.reject(toApiError(refreshError));
       }
     }
-    return Promise.reject(toApiError(error));
+    const apiError = toApiError(error);
+    if (apiError.status === 403 && apiError.code === 'PASSWORD_CHANGE_REQUIRED') {
+      passwordChangeRequiredHandler?.();
+    }
+    return Promise.reject(apiError);
   },
 );
 

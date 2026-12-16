@@ -4,6 +4,8 @@ import type { Job, Queue } from 'bullmq';
 import { AppConfig } from '../../config/app-config.service.js';
 import { ChildrenParentsModule } from '../children-parents/children-parents.module.js';
 import { MedicalService } from '../children-parents/medical/medical.service.js';
+import { AnalyticsModule } from '../analytics/analytics.module.js';
+import { RiskSnapshotsService } from '../analytics/risk-snapshots.service.js';
 import { AttendanceService } from '../schedule/attendance.service.js';
 import { LessonGeneratorService } from '../schedule/lesson-generator.service.js';
 import { ScheduleModule } from '../schedule/schedule.module.js';
@@ -15,6 +17,10 @@ import { DebtorsService } from '../finance/debtors.service.js';
 import { FinanceModule } from '../finance/finance.module.js';
 import { TasksModule } from '../tasks/tasks.module.js';
 import { TasksService } from '../tasks/tasks.service.js';
+import { CrmDispatcherService } from '../integrations/crm/crm-dispatcher.service.js';
+import { IntegrationsModule } from '../integrations/integrations.module.js';
+import { ClientWorkEventsService } from '../children-parents/client-work/my-base/client-work-events.service.js';
+import { MyBaseModule } from '../children-parents/client-work/my-base/my-base.module.js';
 
 export const SCHEDULER_QUEUE = 'scheduler';
 export const JOBS = {
@@ -38,6 +44,14 @@ export const JOBS = {
   BANK_POLL: 'bank-poll',
   /** Замечания 1.5, Q-CF-07: «Пробное» → «Холодная база» через N дней без абонемента. */
   TRIAL_COLD_BASE: 'trial-cold-base',
+  /** ТЗ 2.4.2, 2.4.3 (B7): ежедневный снимок причин риска закреплённых детей («устранённые риски»). */
+  RISK_SNAPSHOTS: 'risk-snapshots',
+  /** ТЗ 2.4.4, 2.4.5 (B12): события учёта → outbox CRM, отправка и автоповтор с backoff. */
+  INTEGRATIONS_DISPATCH: 'integrations-dispatch',
+  /** ТЗ 2.4.2 (B10): плановая забота и позитивные поводы «Моей базы» (идемпотентно, dedupe_key). */
+  CLIENT_WORK_EVENTS: 'client-work-events',
+  /** ТЗ 2.4.2 (B10): выполненный запрос в отдел учёта → «сообщить результат родителю». */
+  CLIENT_WORK_FOLLOW_UPS: 'client-work-follow-ups',
 } as const;
 
 /**
@@ -120,6 +134,28 @@ export class SchedulerRegistrar implements OnApplicationBootstrap {
         { pattern: '20 1 * * *', tz: 'Asia/Almaty' },
         { name: JOBS.TRIAL_COLD_BASE },
       );
+      // 23:30 по Алматы: состояние дня (оплаты, посещаемость, задачи) к концу суток.
+      await this.queue.upsertJobScheduler(
+        JOBS.RISK_SNAPSHOTS,
+        { pattern: '30 23 * * *', tz: 'Asia/Almaty' },
+        { name: JOBS.RISK_SNAPSHOTS },
+      );
+      await this.queue.upsertJobScheduler(
+        JOBS.INTEGRATIONS_DISPATCH,
+        { every: 60_000 },
+        { name: JOBS.INTEGRATIONS_DISPATCH },
+      );
+      // 06:00 по Алматы: события дня готовы к началу работы администраторов.
+      await this.queue.upsertJobScheduler(
+        JOBS.CLIENT_WORK_EVENTS,
+        { pattern: '0 6 * * *', tz: 'Asia/Almaty' },
+        { name: JOBS.CLIENT_WORK_EVENTS },
+      );
+      await this.queue.upsertJobScheduler(
+        JOBS.CLIENT_WORK_FOLLOW_UPS,
+        { every: 15 * 60_000 },
+        { name: JOBS.CLIENT_WORK_FOLLOW_UPS },
+      );
       await this.queue.add(JOBS.FINANCE_ACCRUAL, {}, { removeOnComplete: 100, removeOnFail: 100 });
       await this.queue.add(JOBS.DEBT_SNAPSHOTS, {}, { removeOnComplete: 100, removeOnFail: 100 });
       // Первый запуск после старта: календарь формируется, не дожидаясь ночи (идемпотентно).
@@ -143,6 +179,9 @@ export class SchedulerProcessor extends WorkerHost {
     private readonly debtors: DebtorsService,
     private readonly accounts: AccountsService,
     private readonly bank: BankPaymentsService,
+    private readonly riskSnapshots: RiskSnapshotsService,
+    private readonly crm: CrmDispatcherService,
+    private readonly clientWorkEvents: ClientWorkEventsService,
   ) {
     super();
   }
@@ -171,6 +210,14 @@ export class SchedulerProcessor extends WorkerHost {
         return this.trials.runColdBase();
       case JOBS.BANK_POLL:
         return this.bank.poll();
+      case JOBS.RISK_SNAPSHOTS:
+        return this.riskSnapshots.run();
+      case JOBS.INTEGRATIONS_DISPATCH:
+        return this.crm.run();
+      case JOBS.CLIENT_WORK_EVENTS:
+        return this.clientWorkEvents.runAll();
+      case JOBS.CLIENT_WORK_FOLLOW_UPS:
+        return this.clientWorkEvents.generateFollowUps();
       default:
         return null;
     }
@@ -186,6 +233,9 @@ const jobsEnabled = process.env.JOBS_ENABLED !== 'false' && process.env.JOBS_ENA
     TasksModule,
     ScheduleModule,
     FinanceModule,
+    AnalyticsModule,
+    IntegrationsModule,
+    MyBaseModule,
   ],
   // Воркер не поднимается, если фоновые задания выключены (интеграционные тесты).
   providers: jobsEnabled ? [SchedulerRegistrar, SchedulerProcessor] : [SchedulerRegistrar],

@@ -8,6 +8,7 @@ import type { AccessContext } from '../access-control/access-context.js';
 import { AuditService } from '../audit/audit.service.js';
 import { ChildrenAccessPolicy } from '../children-parents/shared/access.policy.js';
 import { dateOnly, parseDateOnly } from '../children-parents/shared/normalize.js';
+import { recordGroupCoachChange, recordGroupCoachCreated } from './group-coach-history.js';
 import { LessonGeneratorService } from '../schedule/lesson-generator.service.js';
 import { OccupancyService, conflictError } from '../schedule/occupancy.service.js';
 import {
@@ -628,6 +629,13 @@ export class GroupsCatalogService {
           })),
           select: { id: true },
         });
+        // История тренеров группы для атрибуции оплат (ТЗ 2.3.10, M6) — в той же транзакции.
+        await recordGroupCoachCreated(tx, {
+          organizationId: branch.organizationId,
+          groupId: group.id,
+          coachId: dto.coachId,
+          userId: user.id,
+        });
         // Конкретные занятия по шаблону — сразу, в той же транзакции (ТЗ 2.1.20).
         await this.generator.generateForSlots(
           tx,
@@ -741,7 +749,14 @@ export class GroupsCatalogService {
           });
           // Будущие занятия шаблона следуют за тренером и залом; прошлые не меняются.
           const moved = await this.generator.retargetFuture(tx, id, { coachId, hallId });
-          if (dto.coachId && dto.coachId !== group.coachId)
+          if (dto.coachId && dto.coachId !== group.coachId) {
+            // История тренеров группы для атрибуции оплат (ТЗ 2.3.10, M6) — в той же транзакции.
+            await recordGroupCoachChange(tx, {
+              organizationId: group.organizationId,
+              groupId: id,
+              coachId: dto.coachId,
+              userId: user.id,
+            });
             await tx.scheduleOutboxEvent.createMany({
               data: [
                 {
@@ -760,6 +775,7 @@ export class GroupsCatalogService {
               ],
               skipDuplicates: true,
             });
+          }
         }
         if (dto.status === 'ARCHIVED') {
           const slotIds = (

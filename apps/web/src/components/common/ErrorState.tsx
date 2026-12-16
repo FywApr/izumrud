@@ -1,6 +1,7 @@
 import { AlertTriangle, Lock, RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { clientErrorMessage, toApiError } from '@/shared/api/errors';
 import { useMessages } from '@/shared/i18n';
 
 interface ErrorStateProps {
@@ -11,6 +12,11 @@ interface ErrorStateProps {
   onRetry?: () => void;
   variant?: 'error' | 'forbidden';
   className?: string;
+  /**
+   * Исходная ошибка запроса. Для ответов 4xx показывается сообщение сервера (AppException) вместо
+   * общего текста о подключении; 403 — вариант «нет доступа»; requestId берётся из ошибки.
+   */
+  error?: unknown;
 }
 
 export function ErrorState({
@@ -18,10 +24,15 @@ export function ErrorState({
   description,
   requestId,
   onRetry,
-  variant = 'error',
+  variant: variantProp,
   className,
+  error,
 }: ErrorStateProps) {
   const m = useMessages();
+  const apiError = error ? toApiError(error) : null;
+  const variant = variantProp ?? (apiError?.status === 403 ? 'forbidden' : 'error');
+  const text = description ?? clientErrorMessage(error);
+  const reqId = requestId ?? apiError?.requestId;
   const Icon = variant === 'forbidden' ? Lock : AlertTriangle;
   return (
     <div
@@ -41,10 +52,10 @@ export function ErrorState({
       </div>
       <div className="max-w-md space-y-1">
         <h2 className="text-base font-semibold">{title ?? m.common.errorTitle}</h2>
-        <p className="text-sm text-muted-foreground">{description ?? m.common.errorText}</p>
-        {requestId ? (
+        <p className="text-sm text-muted-foreground">{text ?? m.common.errorText}</p>
+        {reqId ? (
           <p className="text-xs text-muted-foreground">
-            {m.audit.requestId}: <code className="font-mono">{requestId}</code>
+            {m.audit.requestId}: <code className="font-mono">{reqId}</code>
           </p>
         ) : null}
       </div>

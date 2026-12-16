@@ -11,6 +11,9 @@ export const DOCUMENT_TEMPLATE_TYPES = [
   'EXPULSION_ORDER',
   'DETACHMENT_SHEET',
   'MEMO',
+  'RANK_APPLICATION',
+  'RANK_PETITION',
+  'PAYSLIP',
 ] as const;
 export type DocumentTemplateType = (typeof DOCUMENT_TEMPLATE_TYPES)[number];
 export const DOCUMENT_TEMPLATE_TYPE_LABELS: Record<DocumentTemplateType, string> = {
@@ -18,6 +21,9 @@ export const DOCUMENT_TEMPLATE_TYPE_LABELS: Record<DocumentTemplateType, string>
   EXPULSION_ORDER: 'Приказ на отчисление',
   DETACHMENT_SHEET: 'Открепительный лист',
   MEMO: 'Докладная',
+  RANK_APPLICATION: 'Заявление на разряд',
+  RANK_PETITION: 'Ходатайство (Қолдау хат) на разряд',
+  PAYSLIP: 'Расчётный лист',
 };
 
 /**
@@ -38,6 +44,33 @@ export const TEMPLATE_PLACEHOLDERS = {
   'memo.addressee': 'Адресат докладной',
   'memo.event': 'Описание события',
   'memo.proposals': 'Предложения автора',
+  // Заявки на разряды (ТЗ 2.3.7)
+  'rank.competition': 'Соревнование',
+  'rank.competitionDate': 'Дата соревнования',
+  'rank.result': 'Результат',
+  'rank.requested': 'Запрашиваемый разряд',
+  'rank.notes': 'Дополнительные подтверждения и примечания (необязательно)',
+  'rank.addressee': 'Адресат (председатель комиссии)',
+  'school.name': 'Школа (организация)',
+  'school.address': 'Адрес школы',
+  'school.directorName': 'Руководитель школы',
+  // Расчётный лист (ТЗ 2.3.17)
+  'payslip.period': 'Расчётный период (месяц)',
+  'payslip.employee': 'Сотрудник',
+  'payslip.personnelNumber': 'Табельный номер',
+  'payslip.position': 'Должность',
+  'payslip.payType': 'Тип оплаты',
+  'payslip.accrued': 'Итого начислено',
+  'payslip.bonuses': 'Бонусы и доплаты',
+  'payslip.deductions': 'Удержания',
+  'payslip.taxes': 'Налоги',
+  'payslip.net': 'К выплате',
+  'payslip.paid': 'Фактически выплачено',
+  'payslip.remaining': 'Остаток к выплате',
+  'payslip.payoutStatus': 'Статус выплаты',
+  'payslip.lines': 'Строки расчёта (список)',
+  'payslip.comment': 'Комментарий руководителя',
+  'payslip.coach': 'Тренер: занятия, замены, недополученное по долгам (список)',
 } as const;
 export type TemplatePlaceholder = keyof typeof TEMPLATE_PLACEHOLDERS;
 export const TEMPLATE_SIGNATURE_MARKER = '[[подпись]]';

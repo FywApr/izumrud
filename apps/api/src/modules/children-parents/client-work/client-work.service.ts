@@ -170,9 +170,11 @@ export class ClientWorkService {
    * «не подключено» той же причины. Вызывается модулем «Финансы» при старте.
    */
   registerRiskSource(reason: RiskReason, evaluate: RiskSource['evaluate']) {
-    this.sources = this.sources.map((s) =>
-      s.reason === reason ? { reason, module: null, evaluate } : s,
-    );
+    // Источник, которого ещё нет в списке (LOW_ATTENDANCE, NO_MEDICAL_CLEARANCE — модуль аналитики B7),
+    // добавляется; он сам возвращает null, пока правило выключено настройкой организации.
+    this.sources = this.sources.some((s) => s.reason === reason)
+      ? this.sources.map((s) => (s.reason === reason ? { reason, module: null, evaluate } : s))
+      : [...this.sources, { reason, module: null, evaluate }];
   }
 
   /** Чтение порогов организации: организация должна входить в область пользователя. */

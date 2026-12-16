@@ -64,6 +64,19 @@ export const envSchema = z
       'PII_ENCRYPTION_KEY должен быть ровно 32 байта (AES-256)',
     ),
     PII_HMAC_KEY: base64Key(32),
+    /**
+     * Ключ шифрования доступов внешней CRM (AES-256, ровно 32 байта base64; ТЗ 2.4.4, ADR B12).
+     * Не задан — доступы сохранить нельзя, интеграция остаётся «не подключена».
+     */
+    INTEGRATION_SECRET_KEY: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      base64Key(32)
+        .refine(
+          (value) => Buffer.from(value, 'base64').length === 32,
+          'INTEGRATION_SECRET_KEY должен быть ровно 32 байта (AES-256)',
+        )
+        .optional(),
+    ),
     AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).max(10_000).default(10),
 
     /** Фоновые проверки сроков (BullMQ). В интеграционных тестах выключены — логика вызывается напрямую. */

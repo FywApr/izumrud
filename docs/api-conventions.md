@@ -42,13 +42,38 @@
 | 400  | `VALIDATION_ERROR`, `BAD_REQUEST`                        | Некорректные данные; значения полей в ответ не возвращаются       |
 | 401  | `UNAUTHORIZED`, `INVALID_CREDENTIALS`, `SESSION_EXPIRED` | Нет/недействителен токен; неверный логин; сессия истекла/отозвана |
 | 403  | `FORBIDDEN`, `CSRF_TOKEN_INVALID`                        | Нет разрешения или ресурс вне области; CSRF                       |
+| 403  | `PAYROLL_SELF_ACTION_FORBIDDEN`                          | Зарплата: действие над собственной ведомостью (см. ниже)          |
+| 403  | `PAYROLL_SELF_APPROVAL_FORBIDDEN`                        | Зарплата: утверждающий = передавший период на утверждение         |
 | 404  | `NOT_FOUND`                                              |                                                                   |
 | 409  | `CONFLICT`                                               | Нарушение уникальности (P2002)                                    |
+| 409  | `PAYROLL_*`, `IDEMPOTENCY_KEY_REUSED`                    | Зарплата: уточнённые конфликты (см. ниже)                         |
 | 429  | `TOO_MANY_REQUESTS`                                      | Rate limit                                                        |
 | 503  | `SERVICE_UNAVAILABLE`                                    |                                                                   |
 | 500  | `INTERNAL_ERROR`                                         | Детали только в логах по `requestId`                              |
 
 Коды перечислены в `packages/shared/src/api.ts` (`ERROR_CODES`).
+
+Зарплата (`/payroll`, ADR-057) — 409 с кодом вместо разбора текста:
+`PAYROLL_RUN_IN_PROGRESS` (расчёт/переход периода уже выполняется — повторить позже),
+`PAYROLL_RUN_STALE` (настройки, разовые, корректировки или состав утверждённых периодов изменились — перезапустить расчёт;
+проверяется раньше нерешённых строк), `PAYROLL_RUN_REQUIRED` (нет завершённого расчёта),
+`PAYROLL_UNRESOLVED_LINES` (нерешённые строки), `PAYROLL_PERIOD_LOCKED` (статус периода не допускает действие: запуск,
+передача, утверждение, возврат, разовые, изменение настроек закрытого месяца), `PAYROLL_PAYOUT_NOT_ALLOWED` (период не
+утверждён/уже выплачен, ведомость не актуальна, выплата уже отменена), `PAYROLL_PAYOUT_LIMIT_EXCEEDED` (Σ выплат > «К выплате»),
+`IDEMPOTENCY_KEY_REUSED` (ключ запроса использован с другими данными). Прочие конфликты — `CONFLICT`.
+Разделение обязанностей (403, security review M1/L6): `PAYROLL_SELF_ACTION_FORBIDDEN` — пользователь, связанный с
+карточкой сотрудника (`employees.user_id`), не может по собственной карточке создавать/отменять разовые начисления и
+удержания, создавать корректировки, регистрировать и отменять выплаты, утверждать период со своей ведомостью (ранее —
+`FORBIDDEN`); `PAYROLL_SELF_APPROVAL_FORBIDDEN` — период утверждает не тот, кто передал его на утверждение
+(`submitted_by_id`; решение ожидает подтверждения заказчика, Q-SEC-01). Проверка выполняется до идемпотентного повтора.
+Предупреждения расчёта (`warnings[]` в предпросмотре, запуске и обзоре периода): `{code, severity, employeeId?, coachId?,
+message, params?}`; `message` не содержит сумм, денежные `params` (`oldValue`, `newValue` у `CORRECTION_STALE`)
+возвращаются только при `payroll.read` организации. `GET /payroll/statements/:id`: `projection = FULL` (payroll.read)
+или `OWN` (своя ведомость по payroll.read.own: безопасные ключи `basis`, пустые `basisItems`/`snapshot`/`corrections`/
+`oneOffItems`/`notes`, `note = null`, у комментариев `authorId = ""`). Право payroll.read.own может быть выдано на
+организацию или на филиал назначения сотрудника.
+Документы по шаблонам (расчётный лист, документы на разряд): нет действующего шаблона — 409 `TEMPLATE_NOT_UPLOADED`
+(текст «Шаблон не загружен: …» сохранён).
 
 ## Аутентификация
 

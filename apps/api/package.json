@@ -19,6 +19,8 @@
     "prisma:seed": "prisma db seed",
     "prisma:seed:demo": "tsx prisma/seed-demo.ts",
     "prisma:studio": "prisma studio",
+    "payroll:backfill-group-coaches": "tsx src/modules/payroll/cli/backfill-group-coaches.ts",
+    "employees:map-coaches": "tsx src/modules/employees/cli/map-coaches-to-employees.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

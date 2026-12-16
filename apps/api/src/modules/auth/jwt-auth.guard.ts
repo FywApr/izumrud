@@ -1,6 +1,7 @@
-import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
+import { type CanActivate, type ExecutionContext, HttpStatus, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
+import { ALLOW_PASSWORD_CHANGE_REQUIRED_KEY } from '../../common/decorators/allow-password-change.decorator.js';
 import { IS_PUBLIC_KEY } from '../../common/decorators/public.decorator.js';
 import { AppException } from '../../common/errors/app.exception.js';
 import { UsersService } from '../users/users.service.js';
@@ -50,6 +51,20 @@ export class JwtAuthGuard implements CanActivate {
       this.sessions.isFamilyActive(payload.sid, payload.sub),
     ]);
     if (!user || !sessionActive) throw AppException.unauthorized('Сессия завершена');
+
+    if (
+      user.mustChangePassword &&
+      !this.reflector.getAllAndOverride<boolean>(ALLOW_PASSWORD_CHANGE_REQUIRED_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ])
+    ) {
+      throw new AppException(
+        'PASSWORD_CHANGE_REQUIRED',
+        'Необходимо сменить временный пароль',
+        HttpStatus.FORBIDDEN,
+      );
+    }
 
     request.user = {
       id: user.id,

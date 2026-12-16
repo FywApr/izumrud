@@ -471,6 +471,9 @@ async function seedDemoCatalog(
       const g = await tx.group.create({
         data: { organizationId, branchId, name, directionId: direction.id, level, coachId, hallId },
       });
+      await tx.groupCoachAssignment.create({
+        data: { organizationId, groupId: g.id, coachId, validFrom: new Date(), source: 'CREATED' },
+      });
       await tx.scheduleSlot.createMany({
         data: days.map((dayOfWeek) => ({
           groupId: g.id,

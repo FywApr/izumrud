@@ -622,9 +622,17 @@ describe('Замечания 30.11.2026: финансы (integration, PostgreSQL
   });
 
   describe('платное пробное', () => {
+    // БД очищается перед каждым тестом, поэтому счётчик тоже сбрасывается: пробные занятия идут с 06:00
+    // шагом 90 мин и обязаны закончиться до 16:00 — иначе в Вт/Чт/Сб (зона Asia/Almaty) они пересекаются
+    // с занятиями групп фикстуры в том же зале у того же тренера (16:00–17:30, 18:00–19:30).
     let lessonSeq = 0;
+    beforeEach(() => {
+      lessonSeq = 0;
+    });
     async function booking(childId: string, lessonDate: string, price: string | null = '5000') {
       const startMinute = 360 + 90 * lessonSeq++;
+      if (startMinute + 60 > 960)
+        throw new Error('Фикстура: пробные занятия должны заканчиваться до занятий групп (16:00)');
       const at = (m: number) =>
         new Date(new Date(`${lessonDate}T00:00:00Z`).getTime() + (m - 300) * 60_000);
       const lesson = await t.prisma.lesson.create({

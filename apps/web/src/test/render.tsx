@@ -15,6 +15,7 @@ export const testUser: CurrentUser = {
   lastLoginAt: null,
   permissions: [],
   assignments: [],
+  passwordChangeRequired: false,
 };
 
 export function renderWithAuth(path: string, auth: Partial<AuthContextValue>) {

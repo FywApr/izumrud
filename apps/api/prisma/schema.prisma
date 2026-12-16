@@ -63,6 +63,32 @@ model Organization {
   financePeriods  FinancePeriod[]
   paymentMethods  PaymentMethod[]
 
+  employees   Employee[]
+  departments Department[]
+  positions   Position[]
+  hrSettings  OrganizationHrSettings?
+
+  payrollItemTypes      PayrollItemType[]
+  payrollTaxRules       PayrollTaxRule[]
+  payrollTemplates      PayrollMotivationTemplate[]
+  payrollPeriods        PayrollPeriod[]
+  groupCoachAssignments GroupCoachAssignment[]
+
+  analyticsSettings OrganizationAnalyticsSettings?
+  riskSnapshots     ChildRiskSnapshot[]
+
+  integrationConnections IntegrationConnection[]
+  integrationEvents      IntegrationOutboxEvent[]
+  integrationLog         IntegrationLog[]
+  externalReferences     ExternalReference[]
+
+  leaveReasons      LeaveReason[]
+  childLeaveReasons ChildLeaveReason[]
+
+  clientWorkEvents   ClientWorkEvent[]
+  npsResponses       NpsResponse[]
+  clientCareSettings OrganizationClientCareSettings?
+
   @@map("organizations")
 }
 
@@ -95,39 +121,43 @@ model Branch {
   createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization      Organization               @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  administrator     User?                      @relation("BranchAdministrator", fields: [administratorId], references: [id], onDelete: Restrict)
-  createdBy         User?                      @relation("BranchCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  updatedBy         User?                      @relation("BranchUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
-  profile           BranchProfile?
-  areaChanges       BranchAreaChange[]
-  profilePhotos     BranchProfilePhoto[]
-  equipment         EquipmentItem[]
-  movementsFrom     EquipmentMovement[]        @relation("MovementFromBranch")
-  movementsTo       EquipmentMovement[]        @relation("MovementToBranch")
-  assignments       AccessAssignment[]
-  childBranches     ChildBranch[]
-  homeParents       Parent[]
-  coaches           CoachBranch[]
-  halls             Hall[]
-  groups            Group[]
-  tariffs           TariffBranch[]
-  priceVersions     TariffPriceVersionBranch[]
-  services          ChildService[]
-  conditions        ChildServiceCondition[]    @relation("ConditionBranch")
-  tasks             Task[]
-  responsibleAdmins ChildResponsibleAdmin[]
-  expulsions        ChildExpulsion[]
-  sales             ServiceSale[]
-  lessons           Lesson[]
-  trialBookings     TrialBooking[]
-  scheduleState     ScheduleGenerationState?
+  organization        Organization               @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  administrator       User?                      @relation("BranchAdministrator", fields: [administratorId], references: [id], onDelete: Restrict)
+  createdBy           User?                      @relation("BranchCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy           User?                      @relation("BranchUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  profile             BranchProfile?
+  areaChanges         BranchAreaChange[]
+  profilePhotos       BranchProfilePhoto[]
+  equipment           EquipmentItem[]
+  movementsFrom       EquipmentMovement[]        @relation("MovementFromBranch")
+  movementsTo         EquipmentMovement[]        @relation("MovementToBranch")
+  assignments         AccessAssignment[]
+  childBranches       ChildBranch[]
+  homeParents         Parent[]
+  coaches             CoachBranch[]
+  employeeAssignments EmployeeAssignment[]
+  coachSubstitutions  CoachSubstitution[]
+  rankApplications    RankApplication[]
+  halls               Hall[]
+  groups              Group[]
+  tariffs             TariffBranch[]
+  priceVersions       TariffPriceVersionBranch[]
+  services            ChildService[]
+  conditions          ChildServiceCondition[]    @relation("ConditionBranch")
+  tasks               Task[]
+  responsibleAdmins   ChildResponsibleAdmin[]
+  expulsions          ChildExpulsion[]
+  sales               ServiceSale[]
+  lessons             Lesson[]
+  trialBookings       TrialBooking[]
+  scheduleState       ScheduleGenerationState?
 
   // Нужен для составного FK из access_assignments: филиал обязан принадлежать указанной организации.
   charges           Charge[]
   chargeAdjustments ChargeAdjustment[]
   payments          Payment[]
   recalculations    RecalculationRequest[]
+  clientWorkEvents  ClientWorkEvent[]
 
   @@unique([id, organizationId])
   @@index([organizationId])
@@ -136,35 +166,59 @@ model Branch {
 
 /// Учётная запись сотрудника.
 model User {
-  id                String     @id @default(uuid(7)) @db.Uuid
+  id                 String     @id @default(uuid(7)) @db.Uuid
   /// Хранится в нижнем регистре (нормализация на уровне приложения).
-  email             String     @unique @db.VarChar(320)
-  passwordHash      String     @map("password_hash") @db.VarChar(255)
-  fullName          String     @map("full_name") @db.VarChar(255)
-  status            UserStatus @default(ACTIVE)
-  lastLoginAt       DateTime?  @map("last_login_at") @db.Timestamptz(3)
-  passwordChangedAt DateTime?  @map("password_changed_at") @db.Timestamptz(3)
-  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  email              String     @unique @db.VarChar(320)
+  passwordHash       String     @map("password_hash") @db.VarChar(255)
+  fullName           String     @map("full_name") @db.VarChar(255)
+  status             UserStatus @default(ACTIVE)
+  lastLoginAt        DateTime?  @map("last_login_at") @db.Timestamptz(3)
+  passwordChangedAt  DateTime?  @map("password_changed_at") @db.Timestamptz(3)
+  /// Временный пароль (создание аккаунта / сброс администратором): до смены доступен только change-password.
+  mustChangePassword Boolean    @default(false) @map("must_change_password")
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   assignments        AccessAssignment[] @relation("AssignmentUser")
   createdAssignments AccessAssignment[] @relation("AssignmentCreatedBy")
   refreshSessions    RefreshSession[]
   auditLogs          AuditLog[]
 
-  childrenCreated      Child[]               @relation("ChildCreatedBy")
-  childrenUpdated      Child[]               @relation("ChildUpdatedBy")
-  childBranchesCreated ChildBranch[]
-  parentsCreated       Parent[]              @relation("ParentCreatedBy")
-  parentsUpdated       Parent[]              @relation("ParentUpdatedBy")
-  parentPortalLinks    Parent[]              @relation("ParentPortalUser")
-  relationsCreated     ChildParentRelation[] @relation("RelationCreatedBy")
-  statusChanges        ChildStatusHistory[]
-  childComments        ChildComment[]
-  childDocuments       ChildDocument[]
-  consentsRecorded     ParentConsent[]
-  filesUploaded        StoredFile[]
-  importBatches        ImportBatch[]
+  childrenCreated                  Child[]                   @relation("ChildCreatedBy")
+  childrenUpdated                  Child[]                   @relation("ChildUpdatedBy")
+  childBranchesCreated             ChildBranch[]
+  parentsCreated                   Parent[]                  @relation("ParentCreatedBy")
+  parentsUpdated                   Parent[]                  @relation("ParentUpdatedBy")
+  parentPortalLinks                Parent[]                  @relation("ParentPortalUser")
+  relationsCreated                 ChildParentRelation[]     @relation("RelationCreatedBy")
+  statusChanges                    ChildStatusHistory[]
+  childComments                    ChildComment[]
+  childDocuments                   ChildDocument[]
+  consentsRecorded                 ParentConsent[]
+  filesUploaded                    StoredFile[]
+  employeeProfile                  Employee?                 @relation("EmployeeUser")
+  employeesCreated                 Employee[]                @relation("EmployeeCreatedBy")
+  employeesUpdated                 Employee[]                @relation("EmployeeUpdatedBy")
+  employeeAssignmentsCreated       EmployeeAssignment[]      @relation("EmployeeAssignmentCreatedBy")
+  employeeDocumentsUploaded        EmployeeDocument[]        @relation("EmployeeDocumentUploadedBy")
+  employeeDocumentsVerified        EmployeeDocument[]        @relation("EmployeeDocumentVerifiedBy")
+  employeeAbsencesCreated          EmployeeAbsence[]         @relation("EmployeeAbsenceCreatedBy")
+  employeeAbsenceDecisions         EmployeeAbsenceDecision[] @relation("EmployeeAbsenceDecisionBy")
+  employeeSchedulesCreated         EmployeeWorkSchedule[]    @relation("EmployeeScheduleCreatedBy")
+  employeeCommentsAuthored         EmployeeComment[]         @relation("EmployeeCommentAuthor")
+  employeeAchievementsCreated      EmployeeAchievement[]     @relation("EmployeeAchievementCreatedBy")
+  hrSettingsUpdated                OrganizationHrSettings[]  @relation("HrSettingsUpdatedBy")
+  substitutionsCreated             CoachSubstitution[]       @relation("SubstitutionCreatedBy")
+  substitutionsSubstituteConfirmed CoachSubstitution[]       @relation("SubstitutionSubstituteConfirmedBy")
+  substitutionsMethodistConfirmed  CoachSubstitution[]       @relation("SubstitutionMethodistConfirmedBy")
+  substitutionsCancelled           CoachSubstitution[]       @relation("SubstitutionCancelledBy")
+  substitutionEvents               CoachSubstitutionEvent[]
+  rankApplicationsCreated          RankApplication[]         @relation("RankApplicationCreatedBy")
+  groupCoachAssignmentsCreated     GroupCoachAssignment[]    @relation("GroupCoachAssignmentCreatedBy")
+  rankApplicationEvents            RankApplicationEvent[]
+  rankItemsDecided                 RankApplicationItem[]     @relation("RankItemDecidedBy")
+  childRanksRecorded               ChildRankRecord[]
+  importBatches                    ImportBatch[]
 
   priceVersionsCreated         TariffPriceVersion[]          @relation("PriceVersionCreatedBy")
   servicesCreated              ChildService[]                @relation("ServiceCreatedBy")
@@ -468,18 +522,21 @@ model StoredFile {
   uploadedById   String?  @map("uploaded_by_id") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  organization      Organization              @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  uploadedBy        User?                     @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
-  childPhotos       Child[]
-  childDocument     ChildDocument?
-  consentEvidence   ParentConsent[]
-  taskAttachment    TaskAttachment?
-  templateStamps    DocumentTemplateVersion[] @relation("TemplateStamp")
-  generatedDocument GeneratedDocument?        @relation("GeneratedDocumentFile")
-  branchPhoto       BranchProfilePhoto?
-  equipmentPhoto    EquipmentItem?
-  paymentReceipt    Payment?                  @relation("PaymentReceipt")
-  refundApplication Refund?                   @relation("RefundApplication")
+  organization            Organization              @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  uploadedBy              User?                     @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  childPhotos             Child[]
+  childDocument           ChildDocument?
+  consentEvidence         ParentConsent[]
+  taskAttachment          TaskAttachment?
+  templateStamps          DocumentTemplateVersion[] @relation("TemplateStamp")
+  generatedDocument       GeneratedDocument?        @relation("GeneratedDocumentFile")
+  branchPhoto             BranchProfilePhoto?
+  equipmentPhoto          EquipmentItem?
+  paymentReceipt          Payment?                  @relation("PaymentReceipt")
+  refundApplication       Refund?                   @relation("RefundApplication")
+  employeePhoto           Employee?                 @relation("EmployeePhoto")
+  employeeDocument        EmployeeDocument?
+  employeeAbsenceDocument EmployeeAbsence?          @relation("EmployeeAbsenceDocument")
 
   @@index([organizationId])
   @@map("files")
@@ -522,6 +579,8 @@ model Child {
   comments           ChildComment[]
   documents          ChildDocument[]
   services           ChildService[]
+  rankItems          RankApplicationItem[]
+  rankRecords        ChildRankRecord[]
   discountFor        ChildServiceCondition[]  @relation("ConditionRelativeChild")
   suspensions        ChildMedicalSuspension[]
   tasks              Task[]
@@ -545,6 +604,10 @@ model Child {
   invoices           PaymentInvoice[]
   bankSuggested      BankOperation[]          @relation("BankOperationSuggested")
   bankOperations     BankOperation[]          @relation("BankOperationChild")
+  riskSnapshots      ChildRiskSnapshot[]
+  leaveReasons       ChildLeaveReason[]
+  clientWorkEvents   ClientWorkEvent[]
+  npsResponses       NpsResponse[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, iinHash])
@@ -602,6 +665,7 @@ model Parent {
   updatedBy    User?                 @relation("ParentUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
   children     ChildParentRelation[]
   consents     ParentConsent[]
+  npsResponses NpsResponse[]
 
   @@unique([id, organizationId])
   @@index([organizationId])
@@ -741,19 +805,27 @@ model ImportBatch {
 }
 
 /// Внешний идентификатор записи старой системы: обеспечивает идемпотентность повторного импорта.
+/// Уникальность — частичными индексами в SQL миграции 20261214150000_external_refs_org_scope:
+///  - источники кроме CRM (`source <> 'amocrm'`): UNIQUE (source, entity_type, external_id) — как раньше;
+///  - CRM (`source = 'amocrm'`): UNIQUE (source, entity_type, external_id, organization_id) NULLS NOT DISTINCT —
+///    у каждой организации свой аккаунт amoCRM, ID лидов разных аккаунтов могут совпадать.
+/// CHECK: для CRM organization_id обязателен (NOT VALID для исторических строк без организации).
 model ExternalReference {
-  id            String   @id @default(uuid(7)) @db.Uuid
-  source        String   @db.VarChar(50)
-  entityType    String   @map("entity_type") @db.VarChar(50)
-  externalId    String   @map("external_id") @db.VarChar(100)
-  entityId      String   @map("entity_id") @db.Uuid
-  importBatchId String?  @map("import_batch_id") @db.Uuid
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  id             String   @id @default(uuid(7)) @db.Uuid
+  source         String   @db.VarChar(50)
+  entityType     String   @map("entity_type") @db.VarChar(50)
+  externalId     String   @map("external_id") @db.VarChar(100)
+  entityId       String   @map("entity_id") @db.Uuid
+  /// Организация-владелец связи. Обязательна для CRM (лид принадлежит аккаунту CRM организации).
+  organizationId String?  @map("organization_id") @db.Uuid
+  importBatchId  String?  @map("import_batch_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  importBatch ImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+  importBatch  ImportBatch?  @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
-  @@unique([source, entityType, externalId])
   @@index([entityType, entityId])
+  @@index([organizationId])
   @@map("external_references")
 }
 
@@ -795,23 +867,32 @@ model Coach {
   /// Учётная запись тренера (ТЗ 2.1.21, 2.2.2: «тренер видит свои группы и занятия»).
   /// Пусто — тренер без доступа в систему; права «*.own» к нему не применяются.
   userId         String?      @unique @map("user_id") @db.Uuid
+  /// Кадровая карточка сотрудника (ТЗ 2.3.1). Заполняется идемпотентной командой сопоставления,
+  /// а не миграцией: ФИО не уникально.
+  employeeId     String?      @unique @map("employee_id") @db.Uuid
   status         RecordStatus @default(ACTIVE)
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user                  User?                       @relation("CoachUser", fields: [userId], references: [id], onDelete: Restrict)
-  organization          Organization                @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  category              CoachCategory?              @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  branches              CoachBranch[]
-  groups                Group[]
-  slots                 ScheduleSlot[]
-  services              ChildService[]
-  conditions            ChildServiceCondition[]     @relation("ConditionCoach")
-  lessons               Lesson[]
-  trials                TrialBooking[]
-  accountingAssignments AccountingCoachAssignment[]
+  user                      User?                       @relation("CoachUser", fields: [userId], references: [id], onDelete: Restrict)
+  employee                  Employee?                   @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  organization              Organization                @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  category                  CoachCategory?              @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  branches                  CoachBranch[]
+  groups                    Group[]
+  slots                     ScheduleSlot[]
+  services                  ChildService[]
+  conditions                ChildServiceCondition[]     @relation("ConditionCoach")
+  lessons                   Lesson[]
+  trials                    TrialBooking[]
+  accountingAssignments     AccountingCoachAssignment[]
+  substitutionsAsReplaced   CoachSubstitution[]         @relation("SubstitutionReplaced")
+  substitutionsAsSubstitute CoachSubstitution[]         @relation("SubstitutionSubstitute")
+  rankApplications          RankApplication[]
+  groupAssignments          GroupCoachAssignment[]
 
   @@unique([id, organizationId])
+  @@unique([employeeId, organizationId])
   @@index([organizationId])
   @@map("coaches")
 }
@@ -909,6 +990,7 @@ model Group {
   lessons         Lesson[]
   tariffOverrides GroupTariffOverride[]
   trials          TrialBooking[]
+  coachHistory    GroupCoachAssignment[]
 
   @@unique([id, branchId])
   @@index([branchId, status])
@@ -1476,6 +1558,8 @@ enum TaskKind {
   TRIAL_FEEDBACK
   /// Обещанная дата оплаты должника наступила (ТЗ 2.2.13).
   PAYMENT_PROMISE
+  /// Действие клиентской работы «Моей базы» (ТЗ 2.4.2): плановая забота, «сообщить результат родителю».
+  CLIENT_CARE
 
   @@map("task_kind")
 }
@@ -1564,6 +1648,7 @@ model Task {
   recalculation      RecalculationRequest? @relation("RecalcTask")
   adjustments        ChargeAdjustment[]    @relation("AdjustmentTask")
   refunds            Refund[]              @relation("RefundTask")
+  clientWorkEvent    ClientWorkEvent?
 
   @@index([childId, status])
   @@index([lessonId])
@@ -1697,6 +1782,12 @@ enum DocumentTemplateType {
   EXPULSION_ORDER
   DETACHMENT_SHEET
   MEMO
+  /// Заявление на спортивный разряд (ТЗ 2.3.7). Текст формы заказчик не передал — шаблон загружается школой.
+  RANK_APPLICATION
+  /// Ходатайство / Қолдау хат на спортивный разряд (ТЗ 2.3.6–2.3.7).
+  RANK_PETITION
+  /// Личный расчётный лист сотрудника (ТЗ 2.3.17). Шаблон загружает школа; без шаблона PDF — 409.
+  PAYSLIP
 
   @@map("document_template_type")
 }
@@ -1773,16 +1864,18 @@ model GeneratedDocument {
   signedById          String?                @map("signed_by_id") @db.Uuid
   signatureNote       String?                @map("signature_note")
 
-  template    DocumentTemplate        @relation(fields: [templateId], references: [id], onDelete: Restrict)
-  version     DocumentTemplateVersion @relation(fields: [templateVersionId], references: [id], onDelete: Restrict)
-  child       Child                   @relation(fields: [childId], references: [id], onDelete: Restrict)
-  relatedTask Task?                   @relation(fields: [relatedTaskId], references: [id], onDelete: Restrict)
-  file        StoredFile              @relation("GeneratedDocumentFile", fields: [fileId], references: [id], onDelete: Restrict)
-  generatedBy User?                   @relation("GeneratedDocumentAuthor", fields: [generatedById], references: [id], onDelete: SetNull)
-  readyBy     User?                   @relation("GeneratedDocumentReadyBy", fields: [readyById], references: [id], onDelete: SetNull)
-  signedBy    User?                   @relation("GeneratedDocumentSignedBy", fields: [signedById], references: [id], onDelete: SetNull)
-  expulsion   ChildExpulsion?         @relation(fields: [expulsionId], references: [id], onDelete: Restrict)
-  attachments TaskAttachment[]
+  template               DocumentTemplate        @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  version                DocumentTemplateVersion @relation(fields: [templateVersionId], references: [id], onDelete: Restrict)
+  child                  Child                   @relation(fields: [childId], references: [id], onDelete: Restrict)
+  relatedTask            Task?                   @relation(fields: [relatedTaskId], references: [id], onDelete: Restrict)
+  file                   StoredFile              @relation("GeneratedDocumentFile", fields: [fileId], references: [id], onDelete: Restrict)
+  generatedBy            User?                   @relation("GeneratedDocumentAuthor", fields: [generatedById], references: [id], onDelete: SetNull)
+  readyBy                User?                   @relation("GeneratedDocumentReadyBy", fields: [readyById], references: [id], onDelete: SetNull)
+  signedBy               User?                   @relation("GeneratedDocumentSignedBy", fields: [signedById], references: [id], onDelete: SetNull)
+  expulsion              ChildExpulsion?         @relation(fields: [expulsionId], references: [id], onDelete: Restrict)
+  attachments            TaskAttachment[]
+  rankItemsAsApplication RankApplicationItem[]   @relation("RankItemApplicationDocument")
+  rankItemsAsPetition    RankApplicationItem[]   @relation("RankItemPetitionDocument")
 
   @@index([childId, generatedAt])
   @@map("generated_documents")
@@ -1895,8 +1988,10 @@ model ChildContact {
   promisedPaymentOn DateTime?   @map("promised_payment_on") @db.Date
   createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  child Child @relation(fields: [childId], references: [id], onDelete: Restrict)
-  admin User? @relation("ContactAdmin", fields: [adminUserId], references: [id], onDelete: SetNull)
+  child        Child              @relation(fields: [childId], references: [id], onDelete: Restrict)
+  admin        User?              @relation("ContactAdmin", fields: [adminUserId], references: [id], onDelete: SetNull)
+  leaveReasons ChildLeaveReason[]
+  careEvents   ClientWorkEvent[]
 
   @@index([childId, contactedAt])
   @@map("child_contacts")
@@ -1955,12 +2050,14 @@ model ChildExpulsion {
   createdById    String?                @map("created_by_id") @db.Uuid
   createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  child     Child               @relation(fields: [childId], references: [id], onDelete: Restrict)
-  branch    Branch              @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  createdBy User?               @relation("ExpulsionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  services  ChildService[]
-  documents GeneratedDocument[]
+  child        Child               @relation(fields: [childId], references: [id], onDelete: Restrict)
+  branch       Branch              @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy    User?               @relation("ExpulsionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  services     ChildService[]
+  documents    GeneratedDocument[]
+  leaveReasons ChildLeaveReason[]
 
+  @@unique([id, childId])
   @@index([childId, createdAt])
   @@index([organizationId, expelledOn])
   @@map("child_expulsions")
@@ -2258,6 +2355,7 @@ model Lesson {
   transferResults  LessonTransferRequest[] @relation("TransferResult")
   trialBookings    TrialBooking[]
   tasks            Task[]
+  substitutions    CoachSubstitution[]
 
   @@unique([slotId, date])
   @@index([branchId, date])
@@ -2286,6 +2384,80 @@ model LessonEvent {
 
   @@index([lessonId, createdAt])
   @@map("lesson_events")
+}
+
+enum CoachSubstitutionStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+
+  @@map("coach_substitution_status")
+}
+
+/// Замена тренера на одном занятии с двойным подтверждением (ТЗ 2.3.5). Назначение меняет
+/// `lessons.coach_id` на замещающего (шаблон группы не затрагивается). «Проведена, ожидает
+/// подтверждения» — вычисляемый статус. Денег нет: формула суммы не утверждена (Q-PAY-04).
+/// Частичный UNIQUE (lesson_id) WHERE status <> 'CANCELLED', CHECK и триггеры — в SQL миграции.
+model CoachSubstitution {
+  id                      String                  @id @default(uuid(7)) @db.Uuid
+  organizationId          String                  @map("organization_id") @db.Uuid
+  branchId                String                  @map("branch_id") @db.Uuid
+  lessonId                String                  @map("lesson_id") @db.Uuid
+  replacedCoachId         String                  @map("replaced_coach_id") @db.Uuid
+  substituteCoachId       String                  @map("substitute_coach_id") @db.Uuid
+  basis                   String                  @db.VarChar(500)
+  status                  CoachSubstitutionStatus @default(PENDING)
+  substituteConfirmedAt   DateTime?               @map("substitute_confirmed_at") @db.Timestamptz(3)
+  substituteConfirmedById String?                 @map("substitute_confirmed_by_id") @db.Uuid
+  methodistConfirmedAt    DateTime?               @map("methodist_confirmed_at") @db.Timestamptz(3)
+  methodistConfirmedById  String?                 @map("methodist_confirmed_by_id") @db.Uuid
+  /// Момент перехода в CONFIRMED (оба подтверждения + занятие проведено + посещаемость отмечена).
+  confirmedAt             DateTime?               @map("confirmed_at") @db.Timestamptz(3)
+  /// Можно учитывать в зарплате (B8). Только при CONFIRMED; сумма не рассчитывается.
+  payrollEligible         Boolean                 @default(false) @map("payroll_eligible")
+  cancelledAt             DateTime?               @map("cancelled_at") @db.Timestamptz(3)
+  cancelledById           String?                 @map("cancelled_by_id") @db.Uuid
+  cancelReason            String?                 @map("cancel_reason") @db.VarChar(1000)
+  requestKey              String?                 @unique @map("request_key") @db.VarChar(100)
+  createdById             String?                 @map("created_by_id") @db.Uuid
+  createdAt               DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  branch                Branch                   @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  lesson                Lesson                   @relation(fields: [lessonId], references: [id], onDelete: Restrict)
+  replacedCoach         Coach                    @relation("SubstitutionReplaced", fields: [replacedCoachId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  substituteCoach       Coach                    @relation("SubstitutionSubstitute", fields: [substituteCoachId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy             User?                    @relation("SubstitutionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  substituteConfirmedBy User?                    @relation("SubstitutionSubstituteConfirmedBy", fields: [substituteConfirmedById], references: [id], onDelete: SetNull)
+  methodistConfirmedBy  User?                    @relation("SubstitutionMethodistConfirmedBy", fields: [methodistConfirmedById], references: [id], onDelete: SetNull)
+  cancelledBy           User?                    @relation("SubstitutionCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+  events                CoachSubstitutionEvent[]
+
+  @@index([branchId, status])
+  @@index([lessonId])
+  @@index([substituteCoachId, status])
+  @@index([replacedCoachId, status])
+  @@index([confirmedAt])
+  @@map("coach_substitutions")
+}
+
+/// История замены (append-only, триггер запрещает UPDATE/DELETE).
+model CoachSubstitutionEvent {
+  id             String                   @id @default(uuid(7)) @db.Uuid
+  substitutionId String                   @map("substitution_id") @db.Uuid
+  action         String                   @db.VarChar(40)
+  fromStatus     CoachSubstitutionStatus? @map("from_status")
+  toStatus       CoachSubstitutionStatus? @map("to_status")
+  reason         String?                  @db.VarChar(1000)
+  data           Json?
+  actorId        String?                  @map("actor_id") @db.Uuid
+  createdAt      DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  substitution CoachSubstitution @relation(fields: [substitutionId], references: [id], onDelete: Restrict)
+  actor        User?             @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([substitutionId, createdAt])
+  @@map("coach_substitution_events")
 }
 
 /// Состояние формирования занятий филиала: занятия раньше `lessons_from` не формируются
@@ -3150,4 +3322,1567 @@ model TariffMassRecalculation {
 
   @@index([tariffId, createdAt])
   @@map("tariff_mass_recalculations")
+}
+
+// ===========================================================================
+// Сотрудники: кадры — ядро (ТЗ 2.3.1–2.3.3). Docs: docs/employees-payroll-delta.md, §3.1
+// ===========================================================================
+
+enum EmployeeStatus {
+  ACTIVE
+  ON_LEAVE
+  DISMISSED
+
+  @@map("employee_status")
+}
+
+/// Формат работы (ТЗ 2.3.1). Перечень значений в ТЗ не задан — Q-HR-01.
+enum EmployeeWorkFormat {
+  ON_SITE
+  REMOTE
+  HYBRID
+
+  @@map("employee_work_format")
+}
+
+/// Типы документов сотрудника. Первые четыре — справки тренера (ТЗ 2.3.3), MED_BOOK — медкнижка
+/// (ТЗ 2.3.2). Эти пять — «чувствительные» (право employees.documents.medical.read).
+enum EmployeeDocumentType {
+  PSYCHONEURO_CERT
+  TB_CERT
+  NARCO_CERT
+  NO_CRIMINAL_RECORD
+  MED_BOOK
+  CONTRACT
+  OTHER
+
+  @@map("employee_document_type")
+}
+
+enum EmployeeAbsenceKind {
+  VACATION
+  SICK_LEAVE
+  OTHER
+
+  @@map("employee_absence_kind")
+}
+
+enum EmployeeAbsenceStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+
+  @@map("employee_absence_status")
+}
+
+enum EmployeeAchievementKind {
+  ACHIEVEMENT
+  QUALIFICATION
+
+  @@map("employee_achievement_kind")
+}
+
+/// Подразделение организации (ТЗ 2.3.1). Структура и руководители — Q-HR-01.
+model Department {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  name           String       @db.VarChar(255)
+  parentId       String?      @map("parent_id") @db.Uuid
+  headEmployeeId String?      @map("head_employee_id") @db.Uuid
+  status         RecordStatus @default(ACTIVE)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  parent       Department?          @relation("DepartmentTree", fields: [parentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  children     Department[]         @relation("DepartmentTree")
+  head         Employee?            @relation("DepartmentHead", fields: [headEmployeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  assignments  EmployeeAssignment[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, name])
+  @@map("departments")
+}
+
+/// Должность — кадровое название (ТЗ 2.3.2). НЕ связана с ролями доступа и прав не даёт.
+model Position {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  name           String       @db.VarChar(255)
+  status         RecordStatus @default(ACTIVE)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization                @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  assignments  EmployeeAssignment[]
+  coachRates   PayrollRateVersion[]
+  templates    PayrollMotivationTemplate[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, name])
+  @@map("positions")
+}
+
+model Employee {
+  id              String              @id @default(uuid(7)) @db.Uuid
+  organizationId  String              @map("organization_id") @db.Uuid
+  /// Табельный номер. Формат по умолчанию временный (E-000001) до решения Q-HR-06.
+  personnelNumber String              @default(dbgenerated("('E-'::text || lpad((nextval('employee_personnel_seq'::regclass))::text, 6, '0'::text))")) @map("personnel_number") @db.VarChar(32)
+  lastName        String              @map("last_name") @db.VarChar(100)
+  firstName       String              @map("first_name") @db.VarChar(100)
+  middleName      String?             @map("middle_name") @db.VarChar(100)
+  searchName      String              @map("search_name")
+  photoFileId     String?             @unique @map("photo_file_id") @db.Uuid
+  /// Контакты — отдельное право employees.contacts.read.
+  phone           String?             @db.VarChar(20)
+  email           String?             @db.VarChar(320)
+  birthDate       DateTime?           @map("birth_date") @db.Date
+  /// Учётная запись (доступ в систему). Привязка — фаза B2 / команда сопоставления.
+  userId          String?             @unique @map("user_id") @db.Uuid
+  status          EmployeeStatus      @default(ACTIVE)
+  workFormat      EmployeeWorkFormat? @map("work_format")
+  hiredOn         DateTime            @map("hired_on") @db.Date
+  dismissedOn     DateTime?           @map("dismissed_on") @db.Date
+  dismissalReason String?             @map("dismissal_reason") @db.VarChar(500)
+  createdById     String?             @map("created_by_id") @db.Uuid
+  updatedById     String?             @map("updated_by_id") @db.Uuid
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization      Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  photo             StoredFile?            @relation("EmployeePhoto", fields: [photoFileId], references: [id], onDelete: Restrict)
+  user              User?                  @relation("EmployeeUser", fields: [userId], references: [id], onDelete: Restrict)
+  createdBy         User?                  @relation("EmployeeCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy         User?                  @relation("EmployeeUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  coach             Coach?
+  headOfDepartments Department[]           @relation("DepartmentHead")
+  assignments       EmployeeAssignment[]   @relation("AssignmentEmployee")
+  subordinates      EmployeeAssignment[]   @relation("AssignmentManager")
+  documents         EmployeeDocument[]
+  absences          EmployeeAbsence[]
+  workSchedules     EmployeeWorkSchedule[]
+  comments          EmployeeComment[]
+  achievements      EmployeeAchievement[]
+  payTerms          PayrollPayTerm[]
+  coachRates        PayrollRateVersion[]
+  kpiPlans          PayrollKpiPlan[]
+  payrollStatements PayrollStatement[]
+  payrollOneOffs    PayrollOneOffItem[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, personnelNumber])
+  @@index([organizationId, status])
+  @@index([searchName(ops: raw("gin_trgm_ops"))], type: Gin, map: "employees_search_name_trgm_idx")
+  @@map("employees")
+}
+
+/// История назначений (филиал, подразделение, должность, руководитель). Строки не перезаписываются:
+/// смена создаёт новую строку, прежняя закрывается датой `valid_to` (триггер в БД).
+model EmployeeAssignment {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  organizationId    String    @map("organization_id") @db.Uuid
+  employeeId        String    @map("employee_id") @db.Uuid
+  branchId          String    @map("branch_id") @db.Uuid
+  departmentId      String?   @map("department_id") @db.Uuid
+  positionId        String    @map("position_id") @db.Uuid
+  managerEmployeeId String?   @map("manager_employee_id") @db.Uuid
+  isPrimary         Boolean   @default(true) @map("is_primary")
+  validFrom         DateTime  @map("valid_from") @db.Date
+  validTo           DateTime? @map("valid_to") @db.Date
+  reason            String?   @db.VarChar(500)
+  createdById       String?   @map("created_by_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  employee   Employee    @relation("AssignmentEmployee", fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  branch     Branch      @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  department Department? @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  position   Position    @relation(fields: [positionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  manager    Employee?   @relation("AssignmentManager", fields: [managerEmployeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy  User?       @relation("EmployeeAssignmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, validTo])
+  @@index([branchId, validTo])
+  @@index([managerEmployeeId])
+  @@map("employee_assignments")
+}
+
+/// Документ сотрудника (ТЗ 2.3.3: справки тренера; 2.3.2: медкнижка, договор). Статус действует /
+/// истекает / истёк / отсутствует вычисляется по сроку, не хранится.
+model EmployeeDocument {
+  id                 String                     @id @default(uuid(7)) @db.Uuid
+  organizationId     String                     @map("organization_id") @db.Uuid
+  employeeId         String                     @map("employee_id") @db.Uuid
+  type               EmployeeDocumentType
+  title              String?                    @db.VarChar(255)
+  issuedOn           DateTime?                  @map("issued_on") @db.Date
+  validUntil         DateTime?                  @map("valid_until") @db.Date
+  fileId             String                     @unique @map("file_id") @db.Uuid
+  verificationStatus DocumentVerificationStatus @default(PENDING) @map("verification_status")
+  verifiedAt         DateTime?                  @map("verified_at") @db.Timestamptz(3)
+  verifiedById       String?                    @map("verified_by_id") @db.Uuid
+  archivedAt         DateTime?                  @map("archived_at") @db.Timestamptz(3)
+  uploadedById       String?                    @map("uploaded_by_id") @db.Uuid
+  createdAt          DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  employee   Employee   @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  file       StoredFile @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  uploadedBy User?      @relation("EmployeeDocumentUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+  verifiedBy User?      @relation("EmployeeDocumentVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, type])
+  @@index([organizationId, validUntil])
+  @@map("employee_documents")
+}
+
+/// Отпуск, больничный, иное отсутствие. Больничные документы — чувствительные.
+model EmployeeAbsence {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  organizationId String                @map("organization_id") @db.Uuid
+  employeeId     String                @map("employee_id") @db.Uuid
+  kind           EmployeeAbsenceKind
+  dateFrom       DateTime              @map("date_from") @db.Date
+  dateTo         DateTime              @map("date_to") @db.Date
+  /// Основание (приказ, заявление и т.п.) — текст.
+  basis          String?               @db.VarChar(500)
+  comment        String?
+  status         EmployeeAbsenceStatus @default(PENDING)
+  documentFileId String?               @unique @map("document_file_id") @db.Uuid
+  createdById    String?               @map("created_by_id") @db.Uuid
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  employee  Employee                  @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  document  StoredFile?               @relation("EmployeeAbsenceDocument", fields: [documentFileId], references: [id], onDelete: Restrict)
+  createdBy User?                     @relation("EmployeeAbsenceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  decisions EmployeeAbsenceDecision[]
+
+  @@index([employeeId, dateFrom])
+  @@index([organizationId, dateFrom, dateTo])
+  @@map("employee_absences")
+}
+
+/// История решений по отсутствию (append-only): создание, согласование, отклонение, отмена.
+model EmployeeAbsenceDecision {
+  id          String                 @id @default(uuid(7)) @db.Uuid
+  absenceId   String                 @map("absence_id") @db.Uuid
+  fromStatus  EmployeeAbsenceStatus? @map("from_status")
+  toStatus    EmployeeAbsenceStatus  @map("to_status")
+  comment     String?                @db.VarChar(1000)
+  decidedById String?                @map("decided_by_id") @db.Uuid
+  createdAt   DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  absence   EmployeeAbsence @relation(fields: [absenceId], references: [id], onDelete: Restrict)
+  decidedBy User?           @relation("EmployeeAbsenceDecisionBy", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([absenceId, createdAt])
+  @@map("employee_absence_decisions")
+}
+
+/// Плановый график работы (версии с датой начала). Фактический учёт времени — Q-HR-03.
+model EmployeeWorkSchedule {
+  id                   String    @id @default(uuid(7)) @db.Uuid
+  organizationId       String    @map("organization_id") @db.Uuid
+  employeeId           String    @map("employee_id") @db.Uuid
+  validFrom            DateTime  @map("valid_from") @db.Date
+  validTo              DateTime? @map("valid_to") @db.Date
+  /// [{ dayOfWeek: 1..7, intervals: [{ from: "09:00", to: "18:00" }] }]
+  weeklyPattern        Json      @map("weekly_pattern")
+  plannedHoursPerMonth Decimal?  @map("planned_hours_per_month") @db.Decimal(6, 2)
+  createdById          String?   @map("created_by_id") @db.Uuid
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  employee  Employee @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy User?    @relation("EmployeeScheduleCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, validFrom])
+  @@map("employee_work_schedules")
+}
+
+/// Комментарии к карточке сотрудника (append-only).
+model EmployeeComment {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  employeeId     String   @map("employee_id") @db.Uuid
+  text           String
+  authorId       String?  @map("author_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  employee Employee @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  author   User?    @relation("EmployeeCommentAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, createdAt])
+  @@map("employee_comments")
+}
+
+/// Регалии, категории и квалификация (ТЗ 2.3.2–2.3.3). Запись не удаляется — архивируется.
+model EmployeeAchievement {
+  id             String                  @id @default(uuid(7)) @db.Uuid
+  organizationId String                  @map("organization_id") @db.Uuid
+  employeeId     String                  @map("employee_id") @db.Uuid
+  kind           EmployeeAchievementKind
+  title          String                  @db.VarChar(255)
+  year           Int?                    @db.SmallInt
+  description    String?                 @db.VarChar(1000)
+  archivedAt     DateTime?               @map("archived_at") @db.Timestamptz(3)
+  createdById    String?                 @map("created_by_id") @db.Uuid
+  createdAt      DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  employee  Employee @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy User?    @relation("EmployeeAchievementCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, kind])
+  @@map("employee_achievements")
+}
+
+/// Кадровые настройки организации. Порог «документ истекает» — Q-HR-02 (по умолчанию 30 дней).
+model OrganizationHrSettings {
+  organizationId       String   @id @map("organization_id") @db.Uuid
+  documentExpiringDays Int      @default(30) @map("document_expiring_days") @db.SmallInt
+  updatedById          String?  @map("updated_by_id") @db.Uuid
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  updatedBy    User?        @relation("HrSettingsUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("organization_hr_settings")
+}
+
+// ===========================================================================
+// Заявки на спортивные разряды (ТЗ 2.3.6–2.3.7)
+// ===========================================================================
+
+enum RankApplicationStatus {
+  DRAFT
+  SUBMITTED
+  IN_REVIEW
+  FILED
+  CLOSED
+
+  @@map("rank_application_status")
+}
+
+enum RankItemOutcome {
+  PENDING
+  RANK_ASSIGNED
+  REJECTED
+
+  @@map("rank_item_outcome")
+}
+
+/// Заявка тренера на разряды по детям. После отправки правка запрещена (сервис + триггер).
+model RankApplication {
+  id              String                @id @default(uuid(7)) @db.Uuid
+  organizationId  String                @map("organization_id") @db.Uuid
+  branchId        String                @map("branch_id") @db.Uuid
+  coachId         String                @map("coach_id") @db.Uuid
+  status          RankApplicationStatus @default(DRAFT)
+  note            String?               @db.VarChar(2000)
+  /// Реквизиты документов уровня заявки (адресат, школа, руководитель) — вносит менеджер.
+  overrides       Json                  @default("{}")
+  submittedAt     DateTime?             @map("submitted_at") @db.Timestamptz(3)
+  submittedById   String?               @map("submitted_by_id") @db.Uuid
+  reviewStartedAt DateTime?             @map("review_started_at") @db.Timestamptz(3)
+  reviewedById    String?               @map("reviewed_by_id") @db.Uuid
+  filedAt         DateTime?             @map("filed_at") @db.Timestamptz(3)
+  filedById       String?               @map("filed_by_id") @db.Uuid
+  closedAt        DateTime?             @map("closed_at") @db.Timestamptz(3)
+  /// Сколько раз заявка возвращалась в черновик.
+  returnCount     Int                   @default(0) @map("return_count")
+  requestKey      String?               @unique @map("request_key") @db.VarChar(100)
+  createdById     String?               @map("created_by_id") @db.Uuid
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  branch    Branch                 @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  coach     Coach                  @relation(fields: [coachId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy User?                  @relation("RankApplicationCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  items     RankApplicationItem[]
+  events    RankApplicationEvent[]
+
+  @@unique([id, organizationId])
+  @@index([branchId, status])
+  @@index([coachId, status])
+  @@map("rank_applications")
+}
+
+model RankApplicationItem {
+  id                    String          @id @default(uuid(7)) @db.Uuid
+  applicationId         String          @map("application_id") @db.Uuid
+  organizationId        String          @map("organization_id") @db.Uuid
+  childId               String          @map("child_id") @db.Uuid
+  competitionName       String?         @map("competition_name") @db.VarChar(300)
+  competitionDate       DateTime?       @map("competition_date") @db.Date
+  result                String?         @db.VarChar(300)
+  requestedRank         String?         @map("requested_rank") @db.VarChar(100)
+  /// Дополнительные подтверждения и примечания тренера.
+  notes                 String?         @db.VarChar(2000)
+  /// Ручные значения менеджера для подстановки в документы (белый список ключей).
+  overrides             Json            @default("{}")
+  applicationDocumentId String?         @unique @map("application_document_id") @db.Uuid
+  petitionDocumentId    String?         @unique @map("petition_document_id") @db.Uuid
+  documentsGeneratedAt  DateTime?       @map("documents_generated_at") @db.Timestamptz(3)
+  outcome               RankItemOutcome @default(PENDING)
+  assignedRank          String?         @map("assigned_rank") @db.VarChar(100)
+  decidedOn             DateTime?       @map("decided_on") @db.Date
+  decidedAt             DateTime?       @map("decided_at") @db.Timestamptz(3)
+  decidedById           String?         @map("decided_by_id") @db.Uuid
+  decisionComment       String?         @map("decision_comment") @db.VarChar(1000)
+  createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  application         RankApplication    @relation(fields: [applicationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  child               Child              @relation(fields: [childId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  applicationDocument GeneratedDocument? @relation("RankItemApplicationDocument", fields: [applicationDocumentId], references: [id], onDelete: Restrict)
+  petitionDocument    GeneratedDocument? @relation("RankItemPetitionDocument", fields: [petitionDocumentId], references: [id], onDelete: Restrict)
+  decidedBy           User?              @relation("RankItemDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  rankRecord          ChildRankRecord?
+
+  @@unique([applicationId, childId])
+  @@index([childId])
+  @@map("rank_application_items")
+}
+
+/// История заявки (append-only, триггер запрещает UPDATE/DELETE): отправки, возвраты с причиной, решения.
+model RankApplicationEvent {
+  id            String                 @id @default(uuid(7)) @db.Uuid
+  applicationId String                 @map("application_id") @db.Uuid
+  action        String                 @db.VarChar(40)
+  fromStatus    RankApplicationStatus? @map("from_status")
+  toStatus      RankApplicationStatus? @map("to_status")
+  reason        String?                @db.VarChar(1000)
+  data          Json?
+  actorId       String?                @map("actor_id") @db.Uuid
+  createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  application RankApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  actor       User?           @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([applicationId, createdAt])
+  @@map("rank_application_events")
+}
+
+/// Присвоенный ребёнку разряд (append-only): положительное событие для сценариев ТЗ 2.4.2 (B10).
+/// Запись создаётся только при решении менеджера «Разряд присвоен»; подача заявки её не создаёт.
+model ChildRankRecord {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  childId        String   @map("child_id") @db.Uuid
+  rank           String   @db.VarChar(100)
+  assignedOn     DateTime @map("assigned_on") @db.Date
+  itemId         String   @unique @map("item_id") @db.Uuid
+  recordedById   String?  @map("recorded_by_id") @db.Uuid
+  recordedAt     DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
+
+  child      Child               @relation(fields: [childId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  item       RankApplicationItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  recordedBy User?               @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([childId, assignedOn])
+  @@index([organizationId, assignedOn])
+  @@map("child_rank_records")
+}
+
+// ============================================================================
+// Настройки зарплаты (фаза B5, ТЗ 2.3.10–2.3.15; docs/employees-payroll-delta.md §3.3, M5).
+// Денежные поля — NUMERIC(14,2), проценты — NUMERIC(7,4). Версии неизменяемы (триггеры в миграции):
+// закрывается только valid_to. created_by_id — UUID пользователя без FK (как actor в audit_logs).
+// ============================================================================
+
+enum PayrollPayType {
+  PIECE_KPI
+  FIXED
+  PERCENT_OF_PAYMENTS
+
+  @@map("payroll_pay_type")
+}
+
+enum PayrollSalaryForTaxMode {
+  NONE
+  FIXED
+  PERCENT
+
+  @@map("payroll_salary_for_tax_mode")
+}
+
+enum PayrollRateLessonKind {
+  MAIN_GROUPS
+  INDIVIDUAL
+  ADDITIONAL
+  STAGING
+  SUBSTITUTION
+  EXTRA_PAY
+  BONUS
+  DEDUCTION
+  TAX
+
+  @@map("payroll_rate_lesson_kind")
+}
+
+enum PayrollRateMode {
+  PERCENT
+  FIXED_AMOUNT
+
+  @@map("payroll_rate_mode")
+}
+
+enum PayrollItemKind {
+  BONUS
+  DEDUCTION
+
+  @@map("payroll_item_kind")
+}
+
+enum PayrollValueMode {
+  NONE
+  FIXED
+  PERCENT
+
+  @@map("payroll_value_mode")
+}
+
+enum PayrollBaseRef {
+  SALARY
+  SALARY_FOR_TAX
+  TOTAL_ACCRUED
+
+  @@map("payroll_base_ref")
+}
+
+enum PayrollTaxPayer {
+  EMPLOYEE
+  EMPLOYER
+
+  @@map("payroll_tax_payer")
+}
+
+enum PayrollKpiCode {
+  RETENTION
+  RENEWAL
+  TIMELY_PAYMENT
+  RETURNING_CLIENTS
+  TASKS
+
+  @@map("payroll_kpi_code")
+}
+
+/// Условия оплаты сотрудника с даты (1-е число месяца). Новая версия закрывает предыдущую (valid_to).
+/// Для PIECE_KPI — назначение шаблона мотивации и индивидуальные переопределения (ТЗ 2.3.13, 2.3.15).
+model PayrollPayTerm {
+  id                   String                  @id @default(uuid(7)) @db.Uuid
+  organizationId       String                  @map("organization_id") @db.Uuid
+  employeeId           String                  @map("employee_id") @db.Uuid
+  payType              PayrollPayType          @map("pay_type")
+  baseSalary           Decimal?                @map("base_salary") @db.Decimal(14, 2)
+  salaryForTaxMode     PayrollSalaryForTaxMode @default(NONE) @map("salary_for_tax_mode")
+  salaryForTaxAmount   Decimal?                @map("salary_for_tax_amount") @db.Decimal(14, 2)
+  salaryForTaxPercent  Decimal?                @map("salary_for_tax_percent") @db.Decimal(7, 4)
+  motivationTemplateId String?                 @map("motivation_template_id") @db.Uuid
+  plannedWorkHours     Decimal?                @map("planned_work_hours") @db.Decimal(6, 2)
+  percentBonusRate     Decimal?                @map("percent_bonus_rate") @db.Decimal(7, 4)
+  voucherChildBonus    Decimal?                @map("voucher_child_bonus") @db.Decimal(14, 2)
+  /// Индивидуальные переопределения KPI: { KPI_CODE: { enabled?, plan?, weightPercent?, fund? } }.
+  kpiOverrides         Json                    @default("{}") @map("kpi_overrides")
+  validFrom            DateTime                @map("valid_from") @db.Date
+  validTo              DateTime?               @map("valid_to") @db.Date
+  reason               String?                 @db.VarChar(500)
+  createdById          String?                 @map("created_by_id") @db.Uuid
+  createdAt            DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  employee Employee                   @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  template PayrollMotivationTemplate? @relation(fields: [motivationTemplateId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, validFrom])
+  @@index([organizationId, payType])
+  @@map("payroll_pay_terms")
+}
+
+/// Версия ставки по виду занятий: персональная (employee_id) или по должности-шаблону (position_id).
+/// Значений по умолчанию нет (Q-PAY-01): нет версии — «Ставка не задана».
+model PayrollRateVersion {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  organizationId String                @map("organization_id") @db.Uuid
+  employeeId     String?               @map("employee_id") @db.Uuid
+  positionId     String?               @map("position_id") @db.Uuid
+  lessonKind     PayrollRateLessonKind @map("lesson_kind")
+  rateMode       PayrollRateMode       @map("rate_mode")
+  percentValue   Decimal?              @map("percent_value") @db.Decimal(7, 4)
+  amountValue    Decimal?              @map("amount_value") @db.Decimal(14, 2)
+  validFrom      DateTime              @map("valid_from") @db.Date
+  validTo        DateTime?             @map("valid_to") @db.Date
+  reason         String?               @db.VarChar(500)
+  createdById    String?               @map("created_by_id") @db.Uuid
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  employee Employee? @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  position Position? @relation(fields: [positionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@index([employeeId, lessonKind, validFrom])
+  @@index([positionId, lessonKind, validFrom])
+  @@map("payroll_rate_versions")
+}
+
+/// Общий справочник бонусов и удержаний (ТЗ 2.3.11). Значение — необязательная подсказка;
+/// без утверждения (approved_at) расчёт не применяет его автоматически (Q-PAY-06).
+model PayrollItemType {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  kind           PayrollItemKind
+  name           String           @db.VarChar(255)
+  status         RecordStatus     @default(ACTIVE)
+  valueMode      PayrollValueMode @default(NONE) @map("value_mode")
+  amountValue    Decimal?         @map("amount_value") @db.Decimal(14, 2)
+  percentValue   Decimal?         @map("percent_value") @db.Decimal(7, 4)
+  baseRef        PayrollBaseRef?  @map("base_ref")
+  approvedAt     DateTime?        @map("approved_at") @db.Timestamptz(3)
+  approvedById   String?          @map("approved_by_id") @db.Uuid
+  createdById    String?          @map("created_by_id") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  oneOffItems  PayrollOneOffItem[]
+
+  @@unique([organizationId, kind, name])
+  @@map("payroll_item_types")
+}
+
+/// Налог/отчисление (общий справочник, ТЗ 2.3.11, 2.3.15). Значения — в версиях; по умолчанию правил нет.
+model PayrollTaxRule {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  name           String       @db.VarChar(255)
+  status         RecordStatus @default(ACTIVE)
+  createdById    String?      @map("created_by_id") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  versions     PayrollTaxRuleVersion[]
+
+  @@unique([organizationId, name])
+  @@map("payroll_tax_rules")
+}
+
+model PayrollTaxRuleVersion {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  ruleId         String           @map("rule_id") @db.Uuid
+  baseRef        PayrollBaseRef   @map("base_ref")
+  valueMode      PayrollValueMode @map("value_mode")
+  amountValue    Decimal?         @map("amount_value") @db.Decimal(14, 2)
+  percentValue   Decimal?         @map("percent_value") @db.Decimal(7, 4)
+  payer          PayrollTaxPayer
+  validFrom      DateTime         @map("valid_from") @db.Date
+  validTo        DateTime?        @map("valid_to") @db.Date
+  approvedAt     DateTime?        @map("approved_at") @db.Timestamptz(3)
+  approvedById   String?          @map("approved_by_id") @db.Uuid
+  reason         String?          @db.VarChar(500)
+  createdById    String?          @map("created_by_id") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  rule PayrollTaxRule @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+
+  @@index([ruleId, validFrom])
+  @@map("payroll_tax_rule_versions")
+}
+
+/// Шаблон мотивации по должности/роли (ТЗ 2.3.13, 2.3.15). Параметры — в неизменяемых версиях.
+model PayrollMotivationTemplate {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  name           String       @db.VarChar(255)
+  positionId     String?      @map("position_id") @db.Uuid
+  roleCode       String?      @map("role_code") @db.VarChar(50)
+  status         RecordStatus @default(ACTIVE)
+  createdById    String?      @map("created_by_id") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization                       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  position     Position?                          @relation(fields: [positionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  versions     PayrollMotivationTemplateVersion[]
+  payTerms     PayrollPayTerm[]
+
+  @@unique([organizationId, name])
+  @@map("payroll_motivation_templates")
+}
+
+model PayrollMotivationTemplateVersion {
+  id                  String                  @id @default(uuid(7)) @db.Uuid
+  organizationId      String                  @map("organization_id") @db.Uuid
+  templateId          String                  @map("template_id") @db.Uuid
+  versionNo           Int                     @map("version_no")
+  validFrom           DateTime                @map("valid_from") @db.Date
+  validTo             DateTime?               @map("valid_to") @db.Date
+  baseSalary          Decimal                 @default(0) @map("base_salary") @db.Decimal(14, 2)
+  plannedWorkHours    Decimal?                @map("planned_work_hours") @db.Decimal(6, 2)
+  /// Процентная премия от оплат за основные услуги за вычетом возвратов; по умолчанию 0 % (ТЗ 2.3.13).
+  percentBonusRate    Decimal                 @default(0) @map("percent_bonus_rate") @db.Decimal(7, 4)
+  /// Бонус за ваучерных детей; по умолчанию 0 (ТЗ 2.3.15). Определение — Q-PAY-08.
+  voucherChildBonus   Decimal                 @default(0) @map("voucher_child_bonus") @db.Decimal(14, 2)
+  salaryForTaxMode    PayrollSalaryForTaxMode @default(NONE) @map("salary_for_tax_mode")
+  salaryForTaxAmount  Decimal?                @map("salary_for_tax_amount") @db.Decimal(14, 2)
+  salaryForTaxPercent Decimal?                @map("salary_for_tax_percent") @db.Decimal(7, 4)
+  reason              String?                 @db.VarChar(500)
+  createdById         String?                 @map("created_by_id") @db.Uuid
+  createdAt           DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  template PayrollMotivationTemplate     @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  kpi      PayrollMotivationKpiSetting[]
+
+  @@unique([templateId, versionNo])
+  @@index([templateId, validFrom])
+  @@map("payroll_motivation_template_versions")
+}
+
+/// 5 KPI версии шаблона: план, вес, фонд, флаг. По умолчанию выключены (ТЗ 2.3.13).
+/// Σ весов включённых = 100 — constraint trigger в БД (миграция M5).
+model PayrollMotivationKpiSetting {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  versionId     String         @map("version_id") @db.Uuid
+  kpi           PayrollKpiCode
+  enabled       Boolean        @default(false)
+  plan          Decimal        @default(0) @db.Decimal(14, 4)
+  weightPercent Decimal        @default(0) @map("weight_percent") @db.Decimal(5, 2)
+  fund          Decimal        @default(0) @db.Decimal(14, 2)
+
+  version PayrollMotivationTemplateVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+
+  @@unique([versionId, kpi])
+  @@map("payroll_motivation_kpi_settings")
+}
+
+/// Плановое значение KPI сотрудника на месяц (ТЗ 2.3.13). После утверждения периода (B8) — только чтение.
+model PayrollKpiPlan {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  employeeId     String         @map("employee_id") @db.Uuid
+  period         DateTime       @db.Date
+  kpi            PayrollKpiCode
+  plan           Decimal        @db.Decimal(14, 4)
+  createdById    String?        @map("created_by_id") @db.Uuid
+  updatedById    String?        @map("updated_by_id") @db.Uuid
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  employee Employee @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([employeeId, period, kpi])
+  @@index([organizationId, period])
+  @@map("payroll_kpi_plans")
+}
+
+// ===========================================================================
+// Фаза B6: история тренеров группы (ТЗ 2.3.10; docs/employees-payroll-delta.md, M6)
+// ===========================================================================
+
+enum GroupCoachAssignmentSource {
+  /// Тренер при создании группы.
+  CREATED
+  /// Смена тренера группы (PATCH /groups/:id) — запись в той же транзакции.
+  CHANGED
+  /// Backfill: текущий тренер, событий смены нет.
+  BACKFILL_CURRENT
+  /// Backfill: интервалы восстановлены из schedule_outbox_events (COACH_CHANGED), цепочка согласована.
+  BACKFILL_OUTBOX
+  /// Backfill: цепочка событий противоречива — история недостоверна, интервал = текущий тренер с даты создания.
+  BACKFILL_UNCERTAIN
+
+  @@map("group_coach_assignment_source")
+}
+
+/// Тренер группы на интервале дат (включительно; valid_to = NULL — действующий). Интервалы одной группы
+/// не пересекаются (EXCLUDE в SQL миграции), открытый — не более одного (частичный UNIQUE).
+/// Неизменяемость и запрет DELETE — триггер group_coach_assignments_guard.
+model GroupCoachAssignment {
+  id             String                     @id @default(uuid(7)) @db.Uuid
+  organizationId String                     @map("organization_id") @db.Uuid
+  groupId        String                     @map("group_id") @db.Uuid
+  coachId        String                     @map("coach_id") @db.Uuid
+  validFrom      DateTime                   @map("valid_from") @db.Date
+  validTo        DateTime?                  @map("valid_to") @db.Date
+  source         GroupCoachAssignmentSource
+  /// История за этот интервал недостоверна (backfill): попадает в отчёт сверки.
+  uncertain      Boolean                    @default(false)
+  note           String?                    @db.VarChar(500)
+  createdById    String?                    @map("created_by_id") @db.Uuid
+  createdAt      DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  group        Group        @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  coach        Coach        @relation(fields: [coachId], references: [id], onDelete: Restrict)
+  createdBy    User?        @relation("GroupCoachAssignmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([groupId, validFrom])
+  @@index([coachId, validFrom])
+  @@index([organizationId])
+  @@map("group_coach_assignments")
+}
+
+// ===========================================================================
+// Аналитика клиентской работы (ТЗ 2.4.2, 2.4.3; docs/employees-payroll-delta.md, B7)
+// ===========================================================================
+
+/// Настройки аналитики организации. Цель удержания по умолчанию 95 % (ТЗ 2.4.3). Флаги правил риска
+/// ТЗ 2.4.2 (низкая посещаемость, нет меддопуска) по умолчанию ВЫКЛЮЧЕНЫ: действует прежнее поведение
+/// по Замечаниям 30.11 (ADR-051) до решения Q-ADM-02.
+model OrganizationAnalyticsSettings {
+  organizationId                String   @id @map("organization_id") @db.Uuid
+  retentionTargetPercent        Decimal  @default(95) @map("retention_target_percent") @db.Decimal(5, 2)
+  lowAttendanceRiskEnabled      Boolean  @default(false) @map("low_attendance_risk_enabled")
+  noMedicalClearanceRiskEnabled Boolean  @default(false) @map("no_medical_clearance_risk_enabled")
+  updatedById                   String?  @map("updated_by_id") @db.Uuid
+  updatedAt                     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@map("organization_analytics_settings")
+}
+
+/// Ежедневный снимок причин риска ребёнка (ТЗ 2.4.2, 2.4.3 «устранённые риски»). Только коды причин:
+/// без сумм, номеров задач и иных деталей. Пустой массив — риска нет (ребёнок оценён). Пишет задание
+/// планировщика; повторный запуск за дату перезаписывает строку (идемпотентно).
+model ChildRiskSnapshot {
+  childId        String   @map("child_id") @db.Uuid
+  date           DateTime @db.Date
+  organizationId String   @map("organization_id") @db.Uuid
+  reasons        String[]
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  child        Child        @relation(fields: [childId], references: [id], onDelete: Restrict)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@id([childId, date])
+  @@index([organizationId, date])
+  @@map("child_risk_snapshots")
+}
+
+// ===========================================================================
+// Расчёт зарплаты: периоды, запуски, ведомости (фаза B8, ТЗ 2.3.10–2.3.17; docs/employees-payroll-delta.md §3.4, §5; M7)
+// Деньги — NUMERIC(14,2), проценты — NUMERIC(7,4). Ведомости, строки, базис, корректировки, комментарии и
+// история — только добавление (триггеры в миграции). actor-поля (*_by_id) — UUID пользователя без FK, как в audit_logs.
+// ===========================================================================
+
+enum PayrollPeriodStatus {
+  DRAFT
+  ON_APPROVAL
+  APPROVED
+  PAID
+
+  @@map("payroll_period_status")
+}
+
+enum PayrollRunStatus {
+  RUNNING
+  DONE
+  FAILED
+  SUPERSEDED
+
+  @@map("payroll_run_status")
+}
+
+enum PayrollLineBlock {
+  MAIN_GROUPS
+  INDIVIDUAL
+  ADDITIONAL
+  STAGING
+  SUBSTITUTION_EARNED
+  SUBSTITUTION_LOST
+  SALARY
+  KPI_BONUS
+  PERCENT_BONUS
+  VOUCHER_BONUS
+  EXTRA_PAY
+  DEDUCTION
+  TAX
+  PRIOR_PERIOD
+  CORRECTION
+
+  @@map("payroll_line_block")
+}
+
+enum PayrollLineStatus {
+  OK
+  RATE_MISSING
+  RATE_MODE_UNSUPPORTED
+  SALARY_MISSING
+  NO_PAY_TERMS
+  RULE_NOT_APPROVED
+  METHOD_NOT_APPROVED
+  NO_DATA
+  EXCLUDED
+  CORRECTED
+
+  @@map("payroll_line_status")
+}
+
+/// Зарплатный период организации за месяц: DRAFT → ON_APPROVAL → APPROVED → PAID (только вперёд; ON_APPROVAL → DRAFT — возврат).
+model PayrollPeriod {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  /// Первое число месяца.
+  month          DateTime            @db.Date
+  status         PayrollPeriodStatus @default(DRAFT)
+  currentRunId   String?             @map("current_run_id") @db.Uuid
+  submittedAt    DateTime?           @map("submitted_at") @db.Timestamptz(3)
+  submittedById  String?             @map("submitted_by_id") @db.Uuid
+  approvedAt     DateTime?           @map("approved_at") @db.Timestamptz(3)
+  approvedById   String?             @map("approved_by_id") @db.Uuid
+  paidAt         DateTime?           @map("paid_at") @db.Timestamptz(3)
+  paidById       String?             @map("paid_by_id") @db.Uuid
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  runs         PayrollRun[]
+  events       PayrollPeriodEvent[]
+
+  @@unique([organizationId, month])
+  @@unique([id, organizationId])
+  @@map("payroll_periods")
+}
+
+/// Запуск расчёта с фиксированным моментом среза (cutoff_at). Каждый запуск — новый неизменяемый набор ведомостей.
+model PayrollRun {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  periodId       String           @map("period_id") @db.Uuid
+  month          DateTime         @db.Date
+  status         PayrollRunStatus @default(RUNNING)
+  cutoffAt       DateTime         @map("cutoff_at") @db.Timestamptz(3)
+  requestKey     String           @unique @map("request_key") @db.VarChar(80)
+  startedById    String           @map("started_by_id") @db.Uuid
+  startedAt      DateTime         @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime?        @map("finished_at") @db.Timestamptz(3)
+  /// Хэш результата расчёта: повтор с теми же данными не создаёт новый запуск.
+  inputDigest    String?          @map("input_digest") @db.VarChar(64)
+  /// Отметка утверждённых периодов на момент запуска (защита от двойного учёта при утверждении).
+  priorStamp     String?          @map("prior_stamp") @db.VarChar(128)
+  /// Предупреждения запуска: [{ code, severity, employeeId?, coachId?, message }], версия алгоритма, сводка.
+  summary        Json             @default("{}")
+  error          String?
+
+  period     PayrollPeriod      @relation(fields: [periodId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  statements PayrollStatement[]
+
+  @@index([periodId, startedAt])
+  @@map("payroll_runs")
+}
+
+model PayrollStatement {
+  id                String          @id @default(uuid(7)) @db.Uuid
+  organizationId    String          @map("organization_id") @db.Uuid
+  runId             String          @map("run_id") @db.Uuid
+  employeeId        String          @map("employee_id") @db.Uuid
+  month             DateTime        @db.Date
+  /// NULL — у сотрудника нет условий оплаты на месяц (строка NO_PAY_TERMS блокирует утверждение).
+  payType           PayrollPayType? @map("pay_type")
+  accrued           Decimal         @db.Decimal(14, 2)
+  taxes             Decimal         @db.Decimal(14, 2)
+  net               Decimal         @db.Decimal(14, 2)
+  expectedIfAllPaid Decimal         @default(0) @map("expected_if_all_paid") @db.Decimal(14, 2)
+  actualBasis       Decimal         @default(0) @map("actual_basis") @db.Decimal(14, 2)
+  difference        Decimal         @default(0) @db.Decimal(14, 2)
+  unresolvedCount   Int             @default(0) @map("unresolved_count")
+  /// Входы расчёта: версии условий, ставки, налоговые правила, KPI (план/факт/вес/фонд), предупреждения.
+  snapshot          Json            @default("{}")
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  run         PayrollRun          @relation(fields: [runId], references: [id], onDelete: Restrict)
+  employee    Employee            @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  lines       PayrollLine[]
+  basis       PayrollBasisItem[]
+  comments    PayrollComment[]
+  adjustments PayrollAdjustment[]
+  payouts     PayrollPayout[]
+
+  @@unique([runId, employeeId])
+  @@unique([id, organizationId])
+  @@index([employeeId, month])
+  @@index([organizationId, month])
+  @@map("payroll_statements")
+}
+
+model PayrollLine {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  statementId    String            @map("statement_id") @db.Uuid
+  /// Стабильный ключ строки между запусками (связь корректировок): BASE:MAIN_GROUPS, SALARY, KPI:RETENTION …
+  lineKey        String            @map("line_key") @db.VarChar(120)
+  block          PayrollLineBlock
+  label          String            @db.VarChar(255)
+  /// NULL — сумма не определена (ставка не задана и т. п.), в итог не входит.
+  amount         Decimal?          @db.Decimal(14, 2)
+  quantity       Decimal?          @db.Decimal(14, 4)
+  ratePercent    Decimal?          @map("rate_percent") @db.Decimal(7, 4)
+  status         PayrollLineStatus @default(OK)
+  note           String?
+  basis          Json              @default("{}")
+  sourceType     String?           @map("source_type") @db.VarChar(40)
+  sourceId       String?           @map("source_id") @db.Uuid
+  sortOrder      Int               @default(0) @map("sort_order")
+
+  statement  PayrollStatement   @relation(fields: [statementId], references: [id], onDelete: Restrict)
+  basisItems PayrollBasisItem[]
+
+  @@index([statementId, sortOrder])
+  @@map("payroll_lines")
+}
+
+/// Трассировка «оплата → тренер → заработок». Ключ дельта-метода — (allocation_id, coach_id) либо substitution_id.
+model PayrollBasisItem {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  organizationId   String    @map("organization_id") @db.Uuid
+  statementId      String    @map("statement_id") @db.Uuid
+  lineId           String    @map("line_id") @db.Uuid
+  employeeId       String    @map("employee_id") @db.Uuid
+  coachId          String?   @map("coach_id") @db.Uuid
+  allocationId     String?   @map("allocation_id") @db.Uuid
+  substitutionId   String?   @map("substitution_id") @db.Uuid
+  chargeId         String?   @map("charge_id") @db.Uuid
+  childId          String?   @map("child_id") @db.Uuid
+  chargePeriod     DateTime? @map("charge_period") @db.Date
+  /// Атрибутировано тренеру по этому распределению на cutoff (нарастающим итогом).
+  attributedAmount Decimal   @map("attributed_amount") @db.Decimal(14, 2)
+  ratePercent      Decimal?  @map("rate_percent") @db.Decimal(7, 4)
+  /// Заработок нарастающим итогом на cutoff = round2(attributed × rate).
+  earnedTotal      Decimal   @map("earned_total") @db.Decimal(14, 2)
+  /// Уже учтено в утверждённых периодах (Σ earned_amount + deferred_amount).
+  priorIncluded    Decimal   @map("prior_included") @db.Decimal(14, 2)
+  /// Начислено этим запуском (дельта > 0).
+  earnedAmount     Decimal   @map("earned_amount") @db.Decimal(14, 2)
+  /// Отрицательная дельта, показанная, но не удержанная (Q-PAY-05); считается «учтённой».
+  deferredAmount   Decimal   @default(0) @map("deferred_amount") @db.Decimal(14, 2)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  statement PayrollStatement @relation(fields: [statementId], references: [id], onDelete: Restrict)
+  line      PayrollLine      @relation(fields: [lineId], references: [id], onDelete: Restrict)
+
+  @@index([allocationId, coachId])
+  @@index([substitutionId])
+  @@index([statementId])
+  @@index([lineId])
+  @@map("payroll_basis_items")
+}
+
+/// Разовые доплаты/удержания с основанием и автором (ТЗ 2.3.11). Ввод — только в открытом (DRAFT) периоде.
+model PayrollOneOffItem {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  employeeId     String          @map("employee_id") @db.Uuid
+  month          DateTime        @db.Date
+  itemTypeId     String?         @map("item_type_id") @db.Uuid
+  kind           PayrollItemKind
+  amount         Decimal         @db.Decimal(14, 2)
+  reason         String
+  authorId       String          @map("author_id") @db.Uuid
+  requestKey     String          @unique @map("request_key") @db.VarChar(80)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  cancelledAt    DateTime?       @map("cancelled_at") @db.Timestamptz(3)
+  cancelledById  String?         @map("cancelled_by_id") @db.Uuid
+  cancelReason   String?         @map("cancel_reason")
+
+  employee Employee         @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  itemType PayrollItemType? @relation(fields: [itemTypeId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, month])
+  @@index([employeeId, month])
+  @@map("payroll_one_off_items")
+}
+
+/// Ручная корректировка строки ведомости (ТЗ 2.3.13): исходное и новое значение, основание, автор, дата.
+/// Исходная строка не меняется; корректировка применяется расчётом target_month как строка CORRECTION.
+model PayrollAdjustment {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  employeeId     String   @map("employee_id") @db.Uuid
+  statementId    String   @map("statement_id") @db.Uuid
+  lineId         String?  @map("line_id") @db.Uuid
+  lineKey        String   @map("line_key") @db.VarChar(120)
+  sourceMonth    DateTime @map("source_month") @db.Date
+  targetMonth    DateTime @map("target_month") @db.Date
+  field          String   @db.VarChar(40)
+  oldValue       Decimal  @map("old_value") @db.Decimal(14, 2)
+  newValue       Decimal  @map("new_value") @db.Decimal(14, 2)
+  /// new_value − old_value (со знаком) — сумма строки CORRECTION.
+  delta          Decimal  @db.Decimal(14, 2)
+  reason         String
+  authorId       String   @map("author_id") @db.Uuid
+  requestKey     String   @unique @map("request_key") @db.VarChar(80)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  statement PayrollStatement @relation(fields: [statementId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, targetMonth])
+  @@index([employeeId, sourceMonth, lineKey])
+  @@map("payroll_adjustments")
+}
+
+/// Комментарий руководителя (текст, автор, дата); привязан к сотруднику и месяцу, переживает перезапуск расчёта.
+model PayrollComment {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  employeeId     String   @map("employee_id") @db.Uuid
+  month          DateTime @db.Date
+  statementId    String?  @map("statement_id") @db.Uuid
+  text           String
+  authorId       String   @map("author_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  statement PayrollStatement? @relation(fields: [statementId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, month])
+  @@map("payroll_comments")
+}
+
+/// История периода: создание, запуски, передача на утверждение, утверждение, возврат (с основанием и автором).
+model PayrollPeriodEvent {
+  id             String               @id @default(uuid(7)) @db.Uuid
+  organizationId String               @map("organization_id") @db.Uuid
+  periodId       String               @map("period_id") @db.Uuid
+  action         String               @db.VarChar(40)
+  fromStatus     PayrollPeriodStatus? @map("from_status")
+  toStatus       PayrollPeriodStatus? @map("to_status")
+  runId          String?              @map("run_id") @db.Uuid
+  reason         String?
+  authorId       String               @map("author_id") @db.Uuid
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  period PayrollPeriod @relation(fields: [periodId], references: [id], onDelete: Restrict)
+
+  @@index([periodId, createdAt])
+  @@map("payroll_period_events")
+}
+
+enum PayrollPayoutKind {
+  PAYOUT
+  REVERSAL
+
+  @@map("payroll_payout_kind")
+}
+
+/// Фактическая операция выплаты по ведомости утверждённого периода (ТЗ 2.3.12, 2.3.16). Только добавление:
+/// выплата (amount > 0) и отмена (amount < 0, ссылка на выплату, причина). Σ действующих ≤ «К выплате»
+/// (триггер payroll_payouts_guard с блокировкой ведомости). Статус выплаты ведомости — производный.
+model PayrollPayout {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  statementId    String            @map("statement_id") @db.Uuid
+  kind           PayrollPayoutKind @default(PAYOUT)
+  /// Со знаком: выплата > 0, отмена < 0.
+  amount         Decimal           @db.Decimal(14, 2)
+  paidOn         DateTime          @map("paid_on") @db.Date
+  method         String            @db.VarChar(60)
+  reference      String?           @db.VarChar(120)
+  reason         String?
+  reversesId     String?           @unique @map("reverses_id") @db.Uuid
+  requestKey     String            @unique @map("request_key") @db.VarChar(80)
+  authorId       String            @map("author_id") @db.Uuid
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  statement PayrollStatement @relation(fields: [statementId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  reverses  PayrollPayout?   @relation("PayoutReversal", fields: [reversesId], references: [id], onDelete: Restrict)
+  reversal  PayrollPayout?   @relation("PayoutReversal")
+
+  @@index([statementId, createdAt])
+  @@index([organizationId, paidOn])
+  @@map("payroll_payouts")
+}
+
+// ===========================================================================
+// Интеграция с внешней CRM (ТЗ 2.4.4, 2.4.5; фаза B12, миграция M9 `crm_integration`).
+// Сейчас реализуется только AmoCRM; BITRIX24 — зарезервированный слот адаптера (ТЗ 2.4.4:
+// следующий этап). Секреты — только шифротекст (AES-256-GCM, ключ INTEGRATION_SECRET_KEY);
+// API их не возвращает, аудит и журнал интеграции их не содержат.
+// ===========================================================================
+
+enum IntegrationProvider {
+  AMOCRM
+  /// Следующий этап (ТЗ 2.4.4): адаптер не разрабатывается.
+  BITRIX24
+
+  @@map("integration_provider")
+}
+
+enum IntegrationConnectionStatus {
+  /// Доступы не заданы — любое действие возвращает «Интеграция не подключена».
+  NOT_CONNECTED
+  /// Доступы заданы, проверка соединения ещё не выполнялась.
+  CONFIGURED
+  CONNECTED
+  ERROR
+  /// Отключено уполномоченным пользователем: события не отправляются.
+  DISABLED
+
+  @@map("integration_connection_status")
+}
+
+enum IntegrationEventStatus {
+  PENDING
+  PROCESSING
+  SENT
+  /// Временная ошибка (сеть, 429, 5xx): автоматический повтор в `next_attempt_at`.
+  FAILED_RETRY
+  /// Постоянная ошибка или исчерпан лимит повторов: только ручной повтор.
+  FAILED
+  /// Интеграция не подключена: событие сохранено, отправка не имитируется.
+  NOT_CONNECTED
+  CANCELLED
+
+  @@map("integration_event_status")
+}
+
+/// Подключение организации к внешней CRM (ТЗ 2.4.4, 2.4.5).
+model IntegrationConnection {
+  id                    String                      @id @default(uuid(7)) @db.Uuid
+  organizationId        String                      @map("organization_id") @db.Uuid
+  provider              IntegrationProvider
+  status                IntegrationConnectionStatus @default(NOT_CONNECTED)
+  /// Адрес аккаунта CRM (для AmoCRM — https://<поддомен>.amocrm.ru|.kommo.com).
+  baseUrl               String?                     @map("base_url") @db.VarChar(255)
+  /// Шифротекст JSON с токенами (AES-256-GCM). Никогда не возвращается API.
+  credentialsEncrypted  String?                     @map("credentials_encrypted")
+  credentialsKeyVersion Int?                        @map("credentials_key_version") @db.SmallInt
+  /// SHA-256 секрета входящего webhook (сам секрет показывается один раз при выпуске).
+  webhookSecretHash     String?                     @map("webhook_secret_hash") @db.Char(64)
+  /// Несекретные настройки адаптера (соответствие полей, воронка) — по Q-CRM-01.
+  settings              Json?
+  lastCheckedAt         DateTime?                   @map("last_checked_at") @db.Timestamptz(3)
+  lastSuccessAt         DateTime?                   @map("last_success_at") @db.Timestamptz(3)
+  lastErrorAt           DateTime?                   @map("last_error_at") @db.Timestamptz(3)
+  lastError             String?                     @map("last_error") @db.VarChar(1000)
+  createdById           String?                     @map("created_by_id") @db.Uuid
+  updatedById           String?                     @map("updated_by_id") @db.Uuid
+  createdAt             DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization  Organization              @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  inboundEvents IntegrationInboundEvent[]
+
+  @@unique([organizationId, provider])
+  @@map("integration_connections")
+}
+
+/// Исходящие события и действия коммуникации (outbox, ТЗ 2.4.4, 2.4.5). `dedupe_key` UNIQUE —
+/// повторная постановка/доставка не создаёт дубликат. Payload без ИИН, контактов и меддокументов.
+model IntegrationOutboxEvent {
+  id             String                 @id @default(uuid(7)) @db.Uuid
+  organizationId String                 @map("organization_id") @db.Uuid
+  branchId       String?                @map("branch_id") @db.Uuid
+  provider       IntegrationProvider    @default(AMOCRM)
+  /// TRIAL_BOOKED / TRIAL_ATTENDANCE / TRIAL_FEEDBACK / FIRST_SALE / CALL / MESSAGE / CONGRATULATE /
+  /// PAYMENT_REMINDER / LEAVE_REASON_SURVEY.
+  kind           String                 @db.VarChar(40)
+  entityType     String                 @map("entity_type") @db.VarChar(50)
+  entityId       String?                @map("entity_id") @db.Uuid
+  childId        String?                @map("child_id") @db.Uuid
+  payload        Json
+  dedupeKey      String                 @unique @map("dedupe_key") @db.VarChar(200)
+  status         IntegrationEventStatus @default(PENDING)
+  attempts       Int                    @default(0)
+  nextAttemptAt  DateTime?              @map("next_attempt_at") @db.Timestamptz(3)
+  lockedUntil    DateTime?              @map("locked_until") @db.Timestamptz(3)
+  externalId     String?                @map("external_id") @db.VarChar(100)
+  lastError      String?                @map("last_error") @db.VarChar(1000)
+  requestedById  String?                @map("requested_by_id") @db.Uuid
+  sentAt         DateTime?              @map("sent_at") @db.Timestamptz(3)
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([status, nextAttemptAt])
+  @@index([organizationId, createdAt])
+  @@index([childId, createdAt])
+  @@map("integration_outbox_events")
+}
+
+/// Входящие события CRM (webhook). UNIQUE (connection, внешний ID) — повтор доставки без дубликата.
+/// Тело запроса не хранится (Q-CRM-03): только дайджест и внешние идентификаторы.
+model IntegrationInboundEvent {
+  id              String              @id @default(uuid(7)) @db.Uuid
+  connectionId    String              @map("connection_id") @db.Uuid
+  organizationId  String              @map("organization_id") @db.Uuid
+  provider        IntegrationProvider
+  externalEventId String              @map("external_event_id") @db.VarChar(200)
+  eventType       String              @map("event_type") @db.VarChar(60)
+  leadExternalId  String?             @map("lead_external_id") @db.VarChar(100)
+  payloadDigest   String              @map("payload_digest") @db.Char(64)
+  /// RECEIVED / PROCESSED / IGNORED / FAILED.
+  status          String              @default("RECEIVED") @db.VarChar(20)
+  error           String?             @db.VarChar(1000)
+  receivedAt      DateTime            @default(now()) @map("received_at") @db.Timestamptz(3)
+  processedAt     DateTime?           @map("processed_at") @db.Timestamptz(3)
+
+  connection IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Restrict)
+
+  @@unique([connectionId, externalEventId])
+  @@index([organizationId, receivedAt])
+  @@map("integration_inbound_events")
+}
+
+/// Журнал интеграции (ТЗ 2.4.5): организация, действие, внешний ID, дата, статус, ошибка. Append-only.
+model IntegrationLog {
+  id             String               @id @default(uuid(7)) @db.Uuid
+  organizationId String               @map("organization_id") @db.Uuid
+  branchId       String?              @map("branch_id") @db.Uuid
+  provider       IntegrationProvider?
+  action         String               @db.VarChar(60)
+  kind           String?              @db.VarChar(40)
+  externalId     String?              @map("external_id") @db.VarChar(100)
+  status         String               @db.VarChar(30)
+  error          String?              @db.VarChar(1000)
+  actorId        String?              @map("actor_id") @db.Uuid
+  outboxEventId  String?              @map("outbox_event_id") @db.Uuid
+  inboundEventId String?              @map("inbound_event_id") @db.Uuid
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, createdAt])
+  @@index([outboxEventId])
+  @@map("integration_log")
+}
+
+// ===========================================================================
+// Жизненный цикл ребёнка и причины ухода (фаза B11, ТЗ 2.4.1, 2.5.3; docs/employees-payroll-delta.md §3.5, M8)
+// Лента жизненного цикла собирается из существующих журналов (новой копии событий нет).
+// Причины ухода — две раздельные записи на отчисление: ADMIN (мнение ответственного администратора,
+// по справочнику) и PARENT (со слов родителя). Записи только добавляются: новая версия закрывает
+// прежнюю (`superseded_at`), история сохраняется (триггер в миграции).
+// Поля *_by_id — UUID пользователя без FK, как actor в audit_logs.
+// ===========================================================================
+
+enum LeaveReasonSource {
+  /// По мнению ответственного администратора — по справочнику, по факту разговора (ТЗ 2.4.1).
+  ADMIN
+  /// Со слов родителя (ТЗ 2.5.3): внесено сотрудником или получено через CRM (ТЗ 2.4.5).
+  PARENT
+
+  @@map("leave_reason_source")
+}
+
+enum LeaveReasonChannel {
+  /// Внесено сотрудником вручную.
+  STAFF
+  /// Получено из внешней CRM (опрос причины ухода, ТЗ 2.4.5) — приём ответа ждёт Q-CRM-02.
+  CRM
+
+  @@map("leave_reason_channel")
+}
+
+/// Справочник причин ухода организации (ТЗ 2.4.1). Значения по умолчанию в ТЗ не заданы — справочник
+/// пустой, наполняется уполномоченным сотрудником. Удаления нет — только архивация (active = false).
+model LeaveReason {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(120)
+  active         Boolean  @default(true)
+  sortOrder      Int      @default(0) @map("sort_order") @db.SmallInt
+  createdById    String?  @map("created_by_id") @db.Uuid
+  updatedById    String?  @map("updated_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  records      ChildLeaveReason[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, active, sortOrder])
+  @@map("leave_reasons")
+}
+
+/// Причина ухода по отчислению (ТЗ 2.4.1, 2.5.3). Append-only: актуальная версия на (отчисление, источник)
+/// одна (частичный UNIQUE WHERE superseded_at IS NULL); замена — новая запись + закрытие прежней.
+model ChildLeaveReason {
+  id                String             @id @default(uuid(7)) @db.Uuid
+  organizationId    String             @map("organization_id") @db.Uuid
+  childId           String             @map("child_id") @db.Uuid
+  expulsionId       String             @map("expulsion_id") @db.Uuid
+  source            LeaveReasonSource
+  channel           LeaveReasonChannel @default(STAFF)
+  /// Пункт справочника; для ADMIN обязателен (CHECK), для PARENT — если ответ сопоставлен справочнику.
+  reasonId          String?            @map("reason_id") @db.Uuid
+  comment           String?            @db.VarChar(2000)
+  /// Разговор с семьёй, по итогам которого внесена причина (необязательно).
+  contactId         String?            @map("contact_id") @db.Uuid
+  /// Входящее событие CRM (integration_inbound_events.id), если причина получена через CRM.
+  crmInboundEventId String?            @map("crm_inbound_event_id") @db.Uuid
+  /// Предыдущая версия этой же причины (для истории замен).
+  previousId        String?            @unique @map("previous_id") @db.Uuid
+  /// Ключ повтора формы: повторная отправка не создаёт вторую запись.
+  requestKey        String?            @unique @map("request_key") @db.VarChar(80)
+  recordedById      String?            @map("recorded_by_id") @db.Uuid
+  recordedAt        DateTime           @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  supersededAt      DateTime?          @map("superseded_at") @db.Timestamptz(3)
+  supersededById    String?            @map("superseded_by_id") @db.Uuid
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  child        Child             @relation(fields: [childId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  expulsion    ChildExpulsion    @relation(fields: [expulsionId, childId], references: [id, childId], onDelete: Restrict)
+  reason       LeaveReason?      @relation(fields: [reasonId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  contact      ChildContact?     @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  previous     ChildLeaveReason? @relation("LeaveReasonVersions", fields: [previousId], references: [id], onDelete: Restrict)
+  next         ChildLeaveReason? @relation("LeaveReasonVersions")
+
+  @@index([expulsionId, source, recordedAt])
+  @@index([childId, recordedAt])
+  @@index([organizationId, recordedAt])
+  @@index([reasonId])
+  @@map("child_leave_reasons")
+}
+
+// ============================================================================
+// «Моя база» (фаза B10, ТЗ 2.4.2; docs/employees-payroll-delta.md §3.5, M8 — часть).
+// Плановая забота и «сообщить результат родителю» — системные задачи `tasks` (ADR-042, вид CLIENT_CARE);
+// позитивные поводы — события без задачи. Зона риска не хранится: вычисляется RiskEvaluatorService
+// и снимается автоматически. Идентификаторы сотрудников — UUID без FK (как actor в audit_logs).
+// ============================================================================
+
+enum ClientWorkEventCategory {
+  /// Плановая забота (ТЗ 2.4.2).
+  CARE
+  /// Позитивный повод (ТЗ 2.4.2).
+  POSITIVE
+  /// «Сообщить результат родителю» после выполнения запроса в отдел учёта (ТЗ 2.4.2).
+  FOLLOW_UP
+
+  @@map("client_work_event_category")
+}
+
+enum ClientWorkEventType {
+  CARE_DAY3
+  CARE_WEEK2
+  CARE_BEFORE_FIRST_RENEWAL
+  CARE_PAYMENT_REMINDER
+  CARE_QUARTERLY
+  POSITIVE_RANK
+  POSITIVE_COMPETITION
+  POSITIVE_MONTH_NO_ABSENCES
+  POSITIVE_BIRTHDAY
+  POSITIVE_ANNIVERSARY
+  POSITIVE_NPS
+  RESULT_TO_PARENT
+
+  @@map("client_work_event_type")
+}
+
+enum ClientWorkEventClose {
+  DONE
+  DISMISSED
+
+  @@map("client_work_event_close")
+}
+
+/// Событие «Моей базы» (ТЗ 2.4.2). Один ребёнок + вид + период — одно событие (UNIQUE dedupe_key):
+/// повторный запуск генерации дублей не создаёт. Для событий с задачей статус берётся из задачи.
+model ClientWorkEvent {
+  id                String                  @id @default(uuid(7)) @db.Uuid
+  organizationId    String                  @map("organization_id") @db.Uuid
+  branchId          String                  @map("branch_id") @db.Uuid
+  childId           String                  @map("child_id") @db.Uuid
+  category          ClientWorkEventCategory
+  type              ClientWorkEventType
+  /// Период дедупликации: дата начала обучения, ГГГГ-ММ, ГГГГ-Qn, год или ID источника.
+  periodKey         String                  @map("period_key") @db.VarChar(60)
+  dedupeKey         String                  @unique @map("dedupe_key") @db.VarChar(200)
+  /// Дата повода / плановая дата контакта.
+  occasionOn        DateTime                @map("occasion_on") @db.Date
+  dueOn             DateTime?               @map("due_on") @db.Date
+  /// Несекретная деталь (разряд, возраст, оценка NPS) — без ИИН, контактов и медицинских данных.
+  detail            String?                 @db.VarChar(300)
+  /// Источник повода (запись о разряде, заявка, NPS, задача-запрос в отдел учёта).
+  sourceId          String?                 @map("source_id") @db.Uuid
+  responsibleUserId String?                 @map("responsible_user_id") @db.Uuid
+  taskId            String?                 @unique @map("task_id") @db.Uuid
+  closedAt          DateTime?               @map("closed_at") @db.Timestamptz(3)
+  closedById        String?                 @map("closed_by_id") @db.Uuid
+  closeKind         ClientWorkEventClose?   @map("close_kind")
+  contactId         String?                 @map("contact_id") @db.Uuid
+  /// Последнее действие CRM по событию (integration_outbox_events.id).
+  crmEventId        String?                 @map("crm_event_id") @db.Uuid
+  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch       Branch        @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  child        Child         @relation(fields: [childId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  task         Task?         @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  contact      ChildContact? @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  npsResponses NpsResponse[]
+
+  @@unique([id, childId])
+  @@index([childId, createdAt])
+  @@index([responsibleUserId, closedAt])
+  @@index([organizationId, type, occasionOn])
+  @@map("client_work_events")
+}
+
+enum NpsTrigger {
+  CARE_EVENT
+  TRIAL
+  OTHER
+
+  @@map("nps_trigger")
+}
+
+enum NpsSource {
+  MANUAL
+  CRM
+
+  @@map("nps_source")
+}
+
+/// Ответ NPS 0–10 + комментарий (ТЗ 2.4.2). Append-only (триггер). Приём из CRM зарезервирован (Q-CRM-02).
+model NpsResponse {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  organizationId String     @map("organization_id") @db.Uuid
+  childId        String     @map("child_id") @db.Uuid
+  parentId       String?    @map("parent_id") @db.Uuid
+  trigger        NpsTrigger
+  eventId        String?    @map("event_id") @db.Uuid
+  score          Int        @db.SmallInt
+  comment        String?    @db.VarChar(2000)
+  source         NpsSource  @default(MANUAL)
+  externalId     String?    @map("external_id") @db.VarChar(100)
+  requestKey     String?    @unique @map("request_key") @db.VarChar(80)
+  recordedById   String?    @map("recorded_by_id") @db.Uuid
+  recordedAt     DateTime   @default(now()) @map("recorded_at") @db.Timestamptz(3)
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  child        Child            @relation(fields: [childId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  parent       Parent?          @relation(fields: [parentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  event        ClientWorkEvent? @relation(fields: [eventId, childId], references: [id, childId], onDelete: Restrict)
+
+  @@unique([source, externalId])
+  @@index([childId, recordedAt])
+  @@index([organizationId, recordedAt])
+  @@map("nps_responses")
+}
+
+/// Настройки плановой заботы организации (ТЗ 2.4.2: «уведомления и даты контактов настраиваются в пределах
+/// этих сценариев»). Нет строки — значения по умолчанию из ТЗ.
+model OrganizationClientCareSettings {
+  organizationId         String   @id @map("organization_id") @db.Uuid
+  day3Enabled            Boolean  @default(true) @map("day3_enabled")
+  /// День обучения для первого контакта (ТЗ: 3-й); день 1 — дата начала основной услуги.
+  day3Day                Int      @default(3) @map("day3_day") @db.SmallInt
+  week2Enabled           Boolean  @default(true) @map("week2_enabled")
+  /// День обучения внутри 2-й недели (8–14); срок — 14-й день.
+  week2Day               Int      @default(8) @map("week2_day") @db.SmallInt
+  beforeRenewalEnabled   Boolean  @default(true) @map("before_renewal_enabled")
+  /// За сколько дней до плановой даты окончания первой основной услуги (в ТЗ не задано — Q-ADM-08).
+  beforeRenewalDays      Int      @default(7) @map("before_renewal_days") @db.SmallInt
+  paymentReminderEnabled Boolean  @default(true) @map("payment_reminder_enabled")
+  /// За сколько дней до начала месяца (ТЗ: за 3 дня).
+  paymentReminderDays    Int      @default(3) @map("payment_reminder_days") @db.SmallInt
+  quarterlyEnabled       Boolean  @default(true) @map("quarterly_enabled")
+  /// «Хороший отзыв по NPS» — оценка не ниже порога; NULL — повод не создаётся (Q-ADM-09).
+  npsPositiveThreshold   Int?     @default(9) @map("nps_positive_threshold") @db.SmallInt
+  updatedById            String?  @map("updated_by_id") @db.Uuid
+  updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@map("organization_client_care_settings")
 }

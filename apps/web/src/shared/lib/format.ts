@@ -72,6 +72,22 @@ export function formatMoney(
   return formatter.format(amount as Parameters<Intl.NumberFormat['format']>[0]);
 }
 
+const percentFormatter = new Intl.NumberFormat(DEFAULT_LOCALE, {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
+
+/**
+ * Процент из строки-десятичного числа API («71.5» → «71,5 %»), без пересчёта через float в логике:
+ * Intl.NumberFormat принимает строковое значение. Некорректное значение возвращается как есть.
+ */
+export function formatPercent(value: string | number | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '—';
+  const s = String(value).trim();
+  if (!/^-?\d+(\.\d+)?$/.test(s)) return `${s} %`;
+  return `${percentFormatter.format(s as Parameters<Intl.NumberFormat['format']>[0])} %`;
+}
+
 export function initials(fullName: string): string {
   return fullName
     .split(/\s+/)

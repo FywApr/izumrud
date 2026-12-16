@@ -124,6 +124,12 @@ TLS терминируется на внешнем reverse proxy / баланс�
 Для production используйте отдельный `.env` с уникальными секретами; бэкапы PostgreSQL и MinIO
 настраиваются отдельно (см. docs/architecture.md, раздел 6).
 
+Webhook CRM (`POST /api/v1/integrations/amocrm/webhook/:connectionId`): секрет подключения передавайте в
+заголовке `X-Webhook-Token`. Параметр `?token=` поддерживается только для CRM, которые не умеют задавать заголовки
+(AmoCRM); в этом случае reverse proxy / балансировщик / APM **не должны логировать query string** для этого пути
+(например, в nginx — отдельный `log_format` с `$uri` вместо `$request_uri` для `location /api/v1/integrations/`),
+иначе секрет попадёт в журналы доступа. При утечке — перевыпустите секрет в настройках подключения.
+
 ## Диагностика
 
 ```bash

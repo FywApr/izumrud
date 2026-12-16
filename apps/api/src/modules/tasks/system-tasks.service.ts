@@ -10,7 +10,13 @@ export interface SystemTaskInput {
   sourceKey: string;
   organizationId: string;
   branchId: string;
-  kind: 'ATTENDANCE_MISSING' | 'TRIAL_FEEDBACK' | 'PAYMENT_PROMISE' | 'ACCOUNTING_REQUEST';
+  kind:
+    | 'ATTENDANCE_MISSING'
+    | 'TRIAL_FEEDBACK'
+    | 'PAYMENT_PROMISE'
+    | 'ACCOUNTING_REQUEST'
+    /** Действие «Моей базы» (ТЗ 2.4.2, B10): плановая забота, «сообщить результат родителю». */
+    | 'CLIENT_CARE';
   /** Запрос в отдел учёта, созданный финансовым заявлением (ТЗ 2.1.29, 2.2.15–2.2.17). */
   requestType?:
     | 'SICK_RECALC'

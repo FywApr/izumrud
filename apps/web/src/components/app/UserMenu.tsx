@@ -1,5 +1,5 @@
 import { ROLE_LABELS, isRoleCode } from '@izumrud/shared';
-import { LogOut, Settings } from 'lucide-react';
+import { KeyRound, LogOut, Settings } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
@@ -76,6 +76,10 @@ export function UserMenu() {
         <DropdownMenuItem onSelect={() => navigate('/settings')}>
           <Settings aria-hidden />
           {m.nav.settings}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => navigate('/account/password')}>
+          <KeyRound aria-hidden />
+          {m.auth.changePassword}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={handleLogout} disabled={pending} data-testid="logout-button">

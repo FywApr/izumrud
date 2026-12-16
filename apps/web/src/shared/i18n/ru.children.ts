@@ -48,6 +48,8 @@ export const ruChildren = {
     contactsHidden: 'скрыт',
   },
   filters: {
+    responsibleAdmin: 'Фильтр: дети ответственного администратора (из аналитики)',
+    responsibleAdminRemove: 'Снять фильтр по ответственному администратору',
     status: 'Статус',
     statusAll: 'Все, кроме архива',
     branch: 'Филиал',
@@ -168,6 +170,7 @@ export const ruChildren = {
     title: 'Карточка ребёнка',
     photoUploaded: 'Фото обновлено',
     sidePanel: 'Родители и оплаты',
+    tabsLabel: 'Разделы карточки ребёнка',
     lastPayments: 'Последние оплаты',
     paymentsOpenFinance: 'Открыть оплаты и лицевой счёт',
     paymentsNoAccess: 'История оплат доступна сотрудникам с доступом к финансам',

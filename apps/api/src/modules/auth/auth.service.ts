@@ -5,7 +5,7 @@ import type { ClientInfo } from '../../common/http/request-context.js';
 import { AccessControlService } from '../access-control/access-control.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { UsersService } from '../users/users.service.js';
-import type { LoginDto } from './dto/auth.dto.js';
+import type { ChangePasswordDto, LoginDto } from './dto/auth.dto.js';
 import { PasswordService } from './password.service.js';
 import { RefreshRejectedError, SessionService } from './session.service.js';
 import { TokenService } from './token.service.js';
@@ -139,6 +139,45 @@ export class AuthService {
     });
   }
 
+  /**
+   * Смена пароля самим пользователем: проверка текущего, новый ≠ текущему, отзыв всех остальных
+   * сессий (текущая семья `currentFamilyId` сохраняется), сброс признака временного пароля.
+   */
+  async changePassword(
+    userId: string,
+    currentFamilyId: string,
+    dto: ChangePasswordDto,
+    client: ClientInfo,
+  ): Promise<void> {
+    const user = await this.users.findPasswordHashById(userId);
+    if (!user) throw AppException.unauthorized();
+    if (!(await this.passwords.verify(user.passwordHash, dto.currentPassword))) {
+      this.logger.warn({ userId, requestId: client.requestId }, 'Неверный текущий пароль');
+      throw AppException.validation([
+        { field: 'currentPassword', messages: ['Неверный текущий пароль'] },
+      ]);
+    }
+    if (dto.newPassword === dto.currentPassword) {
+      throw AppException.validation([
+        { field: 'newPassword', messages: ['Новый пароль должен отличаться от текущего'] },
+      ]);
+    }
+    const hash = await this.passwords.hash(dto.newPassword);
+    await this.users.setPassword(userId, hash, currentFamilyId, async (tx, count) => {
+      await this.audit.record(
+        {
+          actorUserId: userId,
+          action: 'auth.password_changed',
+          entityType: 'User',
+          entityId: userId,
+          data: { revokedOtherSessions: count },
+          client,
+        },
+        tx,
+      );
+    });
+  }
+
   async me(userId: string): Promise<CurrentUser> {
     const user = await this.users.findActiveById(userId);
     if (!user) throw AppException.unauthorized();
@@ -154,6 +193,7 @@ export class AuthService {
       lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
       permissions: context.permissions,
       assignments,
+      passwordChangeRequired: user.mustChangePassword,
     };
   }
 

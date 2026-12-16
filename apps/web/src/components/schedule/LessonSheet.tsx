@@ -7,7 +7,7 @@ import {
 } from '@izumrud/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRightLeft, Ban, CalendarClock, PartyPopper, Repeat, UserPlus } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -35,6 +35,7 @@ import { useMessages } from '@/shared/i18n';
 import { formatDateTime } from '@/shared/lib/format';
 import { AttendanceMarker } from './AttendanceMarker';
 import { FieldSelect } from './FieldSelect';
+import { LessonSubstitutionSection } from './LessonSubstitutionSection';
 import { TrialBookDialog } from './TrialBookDialog';
 import { ConflictList, LessonKindLabel, LessonStatusBadge } from './schedule-ui';
 import { ruDate } from './schedule-dates';
@@ -55,7 +56,11 @@ const ACTION_LABELS: Record<string, string> = {
   transfer_rejected: 'Заявка отклонена',
   trial_booked: 'Запись на пробное',
   trial_cancelled: 'Запись на пробное отменена',
+  coach_substituted: 'Назначен замещающий тренер',
+  coach_substitution_cancelled: 'Замена тренера отменена',
 };
+/** Неизвестный код события не показывается пользователю как есть. */
+const UNKNOWN_ACTION_LABEL = 'Изменение занятия';
 
 /**
  * Карточка занятия (ТЗ 2.1.20–2.1.23): подробности, дети и посещаемость, действия по правам
@@ -64,9 +69,15 @@ const ACTION_LABELS: Record<string, string> = {
 export function LessonSheet({
   lessonId,
   onClose,
+  openRequest = false,
+  openReschedule = false,
 }: {
   lessonId: string | null;
   onClose: () => void;
+  /** Сразу открыть форму «Запросить перенос» (вход тренера из «Мои занятия»). */
+  openRequest?: boolean;
+  /** Сразу открыть форму «Перенести» (для тех, кто переносит занятие напрямую). */
+  openReschedule?: boolean;
 }) {
   const m = useMessages().sch;
   const l = m.lesson;
@@ -86,6 +97,22 @@ export function LessonSheet({
     void qc.invalidateQueries({ queryKey: ['attendance'] });
   };
   const d = lesson.data;
+  const autoOpened = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      openReschedule &&
+      d?.abilities.manage &&
+      d.status === 'SCHEDULED' &&
+      autoOpened.current !== d.id
+    ) {
+      autoOpened.current = d.id;
+      setMove('reschedule');
+    }
+    if (openRequest && d?.abilities.requestTransfer && autoOpened.current !== d.id) {
+      autoOpened.current = d.id;
+      setMove('request');
+    }
+  }, [openRequest, openReschedule, d]);
   const decide = useMutation({
     mutationFn: ({ id, approve, comment }: { id: string; approve: boolean; comment: string }) =>
       approve ? scheduleApi.approve(id, comment || undefined) : scheduleApi.reject(id, comment),
@@ -291,6 +318,8 @@ export function LessonSheet({
               </section>
             ) : null}
 
+            <LessonSubstitutionSection lesson={d} />
+
             {d.status !== 'RESCHEDULED' ? (
               <section className="space-y-2">
                 <h3 className="text-sm font-semibold">{l.roster}</h3>
@@ -306,8 +335,10 @@ export function LessonSheet({
                 <ol className="space-y-1.5 text-xs" data-testid="lesson-history">
                   {d.events.map((e) => (
                     <li key={e.id} className="rounded-md border p-2">
-                      <span className="font-medium">{ACTION_LABELS[e.action] ?? e.action}</span> ·{' '}
-                      {e.actor?.fullName ?? 'Система'} · {formatDateTime(e.createdAt)}
+                      <span className="font-medium">
+                        {ACTION_LABELS[e.action] ?? UNKNOWN_ACTION_LABEL}
+                      </span>{' '}
+                      · {e.actor?.fullName ?? 'Система'} · {formatDateTime(e.createdAt)}
                       {e.reason ? <span className="block">{e.reason}</span> : null}
                     </li>
                   ))}

@@ -11,7 +11,12 @@ import {
   type ReactNode,
 } from 'react';
 import { authApi } from '../api/endpoints';
-import { hasSessionCookie, onSessionExpired, refreshAccessToken } from '../api/http';
+import {
+  hasSessionCookie,
+  onPasswordChangeRequired,
+  onSessionExpired,
+  refreshAccessToken,
+} from '../api/http';
 import { tokenStore } from './token-store';
 
 export type AuthStatus = 'loading' | 'authenticated' | 'anonymous';
@@ -72,6 +77,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [resetToAnonymous, status]);
 
   useEffect(() => onSessionExpired(() => resetToAnonymous(true)), [resetToAnonymous]);
+
+  // Сервер ответил 403 PASSWORD_CHANGE_REQUIRED: помечаем профиль, guard перенаправит на смену пароля.
+  useEffect(
+    () =>
+      onPasswordChangeRequired(() =>
+        setUser((u) =>
+          u && !u.passwordChangeRequired ? { ...u, passwordChangeRequired: true } : u,
+        ),
+      ),
+    [],
+  );
 
   const login = useCallback(async (credentials: LoginRequest) => {
     const tokens = await authApi.login(credentials);

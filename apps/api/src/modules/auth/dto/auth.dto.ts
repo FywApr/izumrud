@@ -2,11 +2,13 @@ import { ApiProperty } from '@nestjs/swagger';
 import {
   ALL_PERMISSION_CODES,
   type AccessTokenResponse,
+  type ChangePasswordRequest,
   type CurrentUser,
   type LoginRequest,
   type PermissionCode,
   type UserStatus,
 } from '@izumrud/shared';
+import { PASSWORD_MIN_LENGTH } from '../password.service.js';
 import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
 import { AccessAssignmentDto } from '../../access-control/dto/role.dto.js';
 
@@ -37,4 +39,21 @@ export class CurrentUserDto implements CurrentUser {
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) lastLoginAt: string | null;
   @ApiProperty({ enum: ALL_PERMISSION_CODES, isArray: true }) permissions: PermissionCode[];
   @ApiProperty({ type: AccessAssignmentDto, isArray: true }) assignments: AccessAssignmentDto[];
+  @ApiProperty() passwordChangeRequired: boolean;
+}
+
+export class ChangePasswordDto implements ChangePasswordRequest {
+  @ApiProperty({ format: 'password', maxLength: 256 })
+  @IsString()
+  @MinLength(1, { message: 'Введите текущий пароль' })
+  @MaxLength(256)
+  currentPassword: string;
+
+  @ApiProperty({ format: 'password', minLength: PASSWORD_MIN_LENGTH, maxLength: 256 })
+  @IsString()
+  @MinLength(PASSWORD_MIN_LENGTH, {
+    message: `Пароль должен содержать не менее ${PASSWORD_MIN_LENGTH} символов`,
+  })
+  @MaxLength(256)
+  newPassword: string;
 }

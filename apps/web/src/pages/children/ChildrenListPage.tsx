@@ -19,6 +19,7 @@ import {
   ShieldAlert,
   Timer,
   Users,
+  X,
 } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -113,6 +114,8 @@ export function ChildrenListPage() {
     PAGINATION_DEFAULTS.maxPageSize,
   );
   const statusParam = params.get('status');
+  /** Переход из аналитики клиентской работы: дети ответственного администратора (ТЗ 2.4.3). */
+  const responsibleAdminId = params.get('responsibleAdminId') || undefined;
   const medicalParam = params.get('medical');
   const sortParam = params.get('sortBy');
 
@@ -201,7 +204,7 @@ export function ChildrenListPage() {
   };
 
   const list = useQuery<Paginated<ChildListItem>, ApiError>({
-    queryKey: ['children', 'list', { ...filters, page, pageSize }],
+    queryKey: ['children', 'list', { ...filters, responsibleAdminId, page, pageSize }],
     queryFn: () =>
       childrenApi.list({
         page,
@@ -215,6 +218,7 @@ export function ChildrenListPage() {
         trial: filters.trial,
         debt: filters.debt,
         workStatusId: filters.workStatusId,
+        responsibleAdminId,
         sortBy: filters.sortBy,
         sortOrder: filters.sortOrder,
       }),
@@ -559,6 +563,20 @@ export function ChildrenListPage() {
               setParams(new URLSearchParams());
             }}
           />
+          {responsibleAdminId && !showIinResults ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-accent px-3 py-2 text-sm text-accent-foreground">
+              <span>{m.cp.filters.responsibleAdmin}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => update({ responsibleAdminId: undefined, page: undefined })}
+              >
+                <X aria-hidden />
+                {m.cp.filters.responsibleAdminRemove}
+              </Button>
+            </div>
+          ) : null}
           {showIinResults ? (
             canIinSearch ? (
               <div className="space-y-2">

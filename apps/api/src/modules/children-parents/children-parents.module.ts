@@ -16,6 +16,9 @@ import { ParentConsentsService } from './consents/parent-consents.service.js';
 import { ChildDocumentsController } from './documents/child-documents.controller.js';
 import { ChildDocumentsService } from './documents/child-documents.service.js';
 import { EntityHistoryService } from './history/entity-history.service.js';
+import { LeaveReasonsService } from './lifecycle/leave-reasons.service.js';
+import { LifecycleController } from './lifecycle/lifecycle.controller.js';
+import { LifecycleService } from './lifecycle/lifecycle.service.js';
 import { ParentsController } from './parents/parents.controller.js';
 import { ParentsService } from './parents/parents.service.js';
 import { ParentChildRelationsService } from './relations/parent-child-relations.service.js';
@@ -34,6 +37,7 @@ import { PiiCryptoService } from './shared/pii-crypto.service.js';
     MedicalController,
     ClientWorkController,
     WorkStatusesController,
+    LifecycleController,
   ],
   providers: [
     ChildrenAccessPolicy,
@@ -51,6 +55,8 @@ import { PiiCryptoService } from './shared/pii-crypto.service.js';
     MedicalService,
     ClientWorkService,
     WorkStatusService,
+    LifecycleService,
+    LeaveReasonsService,
   ],
   exports: [
     ChildrenAccessPolicy,

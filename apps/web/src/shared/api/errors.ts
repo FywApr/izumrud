@@ -45,3 +45,10 @@ export function toApiError(error: unknown): ApiError {
     error instanceof Error ? error.message : 'Unknown error',
   );
 }
+
+/** Сообщение сервера для 4xx (кроме 401) — его можно показать пользователю как есть (AppException). */
+export function clientErrorMessage(error: unknown): string | undefined {
+  if (!error) return undefined;
+  const e = toApiError(error);
+  return e.status >= 400 && e.status < 500 && e.status !== 401 && e.message ? e.message : undefined;
+}

@@ -118,6 +118,21 @@ export function AttendanceMarker({ lessonId }: { lessonId: string }) {
       ) : (
         <p className="text-xs text-muted-foreground">{a.noBulk}</p>
       )}
+      {data.rows.length > 0 ? (
+        // Расшифровка сокращений отметок — только когда кнопки показывают сокращения (узкая колонка).
+        <dl
+          className="flex flex-wrap gap-x-3 gap-y-1 rounded-lg bg-muted/50 px-3 py-2 text-xs @xl:hidden"
+          aria-label={a.legend}
+          data-testid="attendance-legend"
+        >
+          {ATTENDANCE_STATUSES.map((s) => (
+            <div key={s} className="flex gap-1">
+              <dt className="font-semibold">{ATTENDANCE_STATUS_SHORT[s]}</dt>
+              <dd className="text-muted-foreground">— {ATTENDANCE_STATUS_LABELS[s]}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
       {data.rows.length === 0 ? (
         <EmptyState title={a.noRoster} />
       ) : (

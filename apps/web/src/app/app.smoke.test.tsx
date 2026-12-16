@@ -83,7 +83,7 @@ describe('App smoke', () => {
   it('вкладки настроек без разрешений скрыты, прямой переход показывает отказ', async () => {
     renderWithAuth('/settings/audit', { status: 'authenticated', user: testUser });
     expect(await screen.findByText('Недостаточно прав')).toBeInTheDocument();
-    const tabs = screen.getByRole('navigation', { name: 'Настройки' });
+    const tabs = screen.getByRole('navigation', { name: 'Разделы настроек' });
     expect(within(tabs).queryByRole('link', { name: 'Журнал аудита' })).not.toBeInTheDocument();
   });
 
@@ -92,7 +92,7 @@ describe('App smoke', () => {
       status: 'authenticated',
       user: { ...testUser, permissions: ['audit.read'] },
     });
-    const tabs = await screen.findByRole('navigation', { name: 'Настройки' });
+    const tabs = await screen.findByRole('navigation', { name: 'Разделы настроек' });
     await waitFor(() =>
       expect(within(tabs).getByRole('link', { name: 'Журнал аудита' })).toBeInTheDocument(),
     );

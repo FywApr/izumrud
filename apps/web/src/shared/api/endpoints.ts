@@ -1,6 +1,7 @@
 import type {
   AccessTokenResponse,
   AuditLogView,
+  ChangePasswordRequest,
   CurrentUser,
   LoginRequest,
   Paginated,
@@ -17,6 +18,9 @@ export const authApi = {
   },
   async logoutAll(): Promise<void> {
     await http.post('/auth/logout-all');
+  },
+  async changePassword(body: ChangePasswordRequest): Promise<void> {
+    await http.post('/auth/change-password', body);
   },
   async me(): Promise<CurrentUser> {
     return (await http.get<CurrentUser>('/auth/me')).data;

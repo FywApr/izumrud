@@ -128,6 +128,8 @@ export class ChildrenService {
       });
     if (query.workStatusId)
       and.push({ id: { in: await this.repository.childIdsWithWorkStatus(query.workStatusId) } });
+    if (query.responsibleAdminId)
+      and.push(this.responsibleAdminWhere(ctx, query.responsibleAdminId, query.branchId));
     if (query.search) and.push(...this.searchWhere(ctx, query.search));
     // ТЗ 2.1.1: фильтр «Задолженность» — по реальным начислениям модуля «Финансы».
     if (query.debt) {
@@ -185,6 +187,31 @@ export class ChildrenService {
       today,
       this.policy.canAccessChild(ctx, PERMISSIONS.PARENTS_CONTACTS_READ, scope),
     );
+  }
+
+  /**
+   * Дети с текущим (без даты окончания) закреплением за администратором (ТЗ 2.4.1). Закрепление
+   * учитывается только в филиалах/организациях области `children.read`: закрепление в чужом филиале
+   * не раскрывается и не расширяет выборку (область реестра задаётся `childScopeWhere`).
+   */
+  private responsibleAdminWhere(
+    ctx: AccessContext,
+    userId: string,
+    branchId: string | undefined,
+  ): Prisma.ChildWhereInput {
+    const where: Prisma.ChildResponsibleAdminWhereInput = {
+      userId,
+      validTo: null,
+      ...(branchId ? { branchId } : {}),
+    };
+    const scope = ctx.scopeFilter(PERMISSIONS.CHILDREN_READ);
+    if (scope.kind === 'scoped') {
+      const or: Prisma.ChildResponsibleAdminWhereInput[] = [];
+      if (scope.organizationIds.length) or.push({ organizationId: { in: scope.organizationIds } });
+      if (scope.branchIds.length) or.push({ branchId: { in: scope.branchIds } });
+      where.OR = or;
+    }
+    return { responsibleAdmins: { some: where } };
   }
 
   /**

@@ -14,6 +14,12 @@ import { ChildrenParentsModule } from './modules/children-parents/children-paren
 import { EnrollmentsServicesModule } from './modules/enrollments-services/enrollments-services.module.js';
 import { GroupsHallsModule } from './modules/groups-halls/groups-halls.module.js';
 import { BranchesModule } from './modules/branches/branches.module.js';
+import { EmployeesModule } from './modules/employees/employees.module.js';
+import { PayrollModule } from './modules/payroll/payroll.module.js';
+import { AnalyticsModule } from './modules/analytics/analytics.module.js';
+import { IntegrationsModule } from './modules/integrations/integrations.module.js';
+import { MyBaseModule } from './modules/children-parents/client-work/my-base/my-base.module.js';
+import { RanksModule } from './modules/ranks/ranks.controller.js';
 import { FinanceModule } from './modules/finance/finance.module.js';
 import { DocumentTemplatesModule } from './modules/document-templates/document-templates.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
@@ -50,6 +56,12 @@ import { UsersModule } from './modules/users/users.module.js';
     BranchesModule,
     ScheduleModule,
     FinanceModule,
+    EmployeesModule,
+    RanksModule,
+    PayrollModule,
+    AnalyticsModule,
+    IntegrationsModule,
+    MyBaseModule,
     SchedulerModule,
   ],
   providers: [

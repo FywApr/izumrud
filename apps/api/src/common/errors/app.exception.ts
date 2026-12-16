@@ -17,6 +17,11 @@ export class AppException extends HttpException {
     return new AppException('CONFLICT', message, HttpStatus.CONFLICT, undefined, conflicts);
   }
 
+  /** 409 с уточняющим кодом (например, `PAYROLL_RUN_STALE`), чтобы клиент не разбирал текст сообщения. */
+  static conflictCode(code: ErrorCode, message: string) {
+    return new AppException(code, message, HttpStatus.CONFLICT);
+  }
+
   static possibleDuplicate(message: string, conflicts: ConflictCandidate[]) {
     return new AppException(
       'POSSIBLE_DUPLICATE',
@@ -37,6 +42,11 @@ export class AppException extends HttpException {
 
   static forbidden(message = 'Недостаточно прав для выполнения действия') {
     return new AppException('FORBIDDEN', message, HttpStatus.FORBIDDEN);
+  }
+
+  /** 403 с уточняющим кодом (например, `PAYROLL_SELF_ACTION_FORBIDDEN`). */
+  static forbiddenCode(code: ErrorCode, message: string) {
+    return new AppException(code, message, HttpStatus.FORBIDDEN);
   }
 
   static notFound(message = 'Ресурс не найден') {

@@ -29,6 +29,7 @@ import {
   type CurrentUser as CurrentUserView,
 } from '@izumrud/shared';
 import type { Request, Response } from 'express';
+import { AllowPasswordChangeRequired } from '../../common/decorators/allow-password-change.decorator.js';
 import { Public } from '../../common/decorators/public.decorator.js';
 import { AppException } from '../../common/errors/app.exception.js';
 import {
@@ -46,7 +47,12 @@ import {
   setSessionCookies,
 } from './auth-cookies.js';
 import { AuthService, SessionRejectedException } from './auth.service.js';
-import { AccessTokenResponseDto, CurrentUserDto, LoginDto } from './dto/auth.dto.js';
+import {
+  AccessTokenResponseDto,
+  ChangePasswordDto,
+  CurrentUserDto,
+  LoginDto,
+} from './dto/auth.dto.js';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -146,6 +152,7 @@ export class AuthController {
   }
 
   @Post('logout-all')
+  @AllowPasswordChangeRequired()
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Выход на всех устройствах: отзыв всех сессий пользователя' })
@@ -159,7 +166,26 @@ export class AuthController {
     clearSessionCookies(response, this.cookieSettings);
   }
 
+  @Post('change-password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @AllowPasswordChangeRequired()
+  // Подбор текущего пароля ограничен тем же лимитом, что и вход.
+  @SkipThrottle({ login: false, session: true })
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Смена пароля: отзывает все остальные сессии, снимает признак временного пароля',
+  })
+  @ApiNoContentResponse()
+  async changePassword(
+    @Body() dto: ChangePasswordDto,
+    @CurrentUser() user: RequestUser,
+    @Client() client: ClientInfo,
+  ): Promise<void> {
+    await this.auth.changePassword(user.id, user.sessionId, dto, client);
+  }
+
   @Get('me')
+  @AllowPasswordChangeRequired()
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Профиль текущего пользователя, разрешения и назначения доступа' })
   @ApiOkResponse({ type: CurrentUserDto })

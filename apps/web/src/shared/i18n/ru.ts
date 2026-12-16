@@ -8,6 +8,15 @@ import { ruSchedule } from './ru.schedule';
 import { ruCare } from './ru.care';
 import { ruEnrollments } from './ru.enrollments';
 import { ruFinance } from './ru.finance';
+import { ruEmployees } from './ru.employees';
+import { ruSubstitutions } from './ru.substitutions';
+import { ruRanks } from './ru.ranks';
+import { ruPayroll } from './ru.payroll';
+import { ruPayrollPay } from './ru.payroll-pay';
+import { ruAnalytics } from './ru.analytics';
+import { ruIntegrations } from './ru.integrations';
+import { ruLifecycle } from './ru.lifecycle';
+import { ruMyBase } from './ru.my-base';
 
 export const ru = {
   cp: ruChildren,
@@ -16,6 +25,15 @@ export const ru = {
   br: ruBranches,
   sch: ruSchedule,
   fin: ruFinance,
+  emp: ruEmployees,
+  subs: ruSubstitutions,
+  ranks: ruRanks,
+  pay: ruPayroll,
+  payPay: ruPayrollPay,
+  an: ruAnalytics,
+  crm: ruIntegrations,
+  lc: ruLifecycle,
+  mb: ruMyBase,
   app: {
     name: 'IZUMRUD',
     tagline: 'Сеть школ гимнастики',
@@ -30,13 +48,34 @@ export const ru = {
     branches: 'Филиалы',
     groupsHalls: 'Группы и залы',
     schedule: 'Расписание',
+    substitutions: 'Замены тренеров',
     attendance: 'Посещаемость',
     trials: 'Пробные занятия',
     finance: 'Финансы и оплаты',
+    employees: 'Сотрудники',
+    ranks: 'Разряды',
+    payroll: 'Зарплата',
+    earningsBasis: 'Мой заработок (база)',
+    myPayslips: 'Мой расчётный лист',
+    myBase: 'Моя база',
+    clientWorkAnalytics: 'Аналитика клиентской работы',
+    leaveReasonsReport: 'Причины ухода',
+    coachesAnalytics: 'Аналитика тренеров',
+    myCoachDashboard: 'Мой дашборд',
     settings: 'Настройки',
     mainSection: 'Разделы',
     openMenu: 'Открыть меню',
     closeMenu: 'Закрыть меню',
+  },
+  navGroups: {
+    main: 'Главное',
+    mine: 'Моё',
+    clients: 'Клиенты',
+    lessons: 'Занятия',
+    finance: 'Финансы',
+    staff: 'Персонал',
+    analytics: 'Аналитика',
+    organization: 'Организация и настройки',
   },
   auth: {
     title: 'Вход в систему',
@@ -55,11 +94,31 @@ export const ru = {
     genericError: 'Не удалось выполнить вход. Попробуйте ещё раз.',
     sessionExpired: 'Сессия истекла. Войдите снова.',
     logout: 'Выйти',
+    changePassword: 'Сменить пароль',
     logoutAll: 'Выйти на всех устройствах',
     logoutAllConfirmTitle: 'Завершить все сеансы?',
     logoutAllConfirmText:
       'Все активные сеансы этой учётной записи на всех устройствах будут завершены, включая текущий.',
     checkingSession: 'Проверка сеанса…',
+  },
+  account: {
+    passwordTitle: 'Смена пароля',
+    passwordRequiredNote:
+      'Ваш пароль временный. Чтобы продолжить работу, задайте новый пароль — до этого остальные разделы недоступны.',
+    passwordNote: 'После смены пароля остальные ваши сеансы будут завершены. Минимум 12 символов.',
+    currentPassword: 'Текущий пароль',
+    newPassword: 'Новый пароль',
+    confirmPassword: 'Повторите новый пароль',
+    currentRequired: 'Введите текущий пароль',
+    newMin: 'Не менее 12 символов',
+    newMax: 'Не более 256 символов',
+    newDiffers: 'Новый пароль должен отличаться от текущего',
+    confirmMismatch: 'Пароли не совпадают',
+    submit: 'Сменить пароль',
+    submitting: 'Сохранение…',
+    done: 'Пароль изменён',
+    back: 'Назад',
+    wrongCurrent: 'Неверный текущий пароль',
   },
   common: {
     loading: 'Загрузка…',
@@ -108,6 +167,7 @@ export const ru = {
   },
   settings: {
     title: 'Настройки',
+    sectionsLabel: 'Разделы настроек',
     profile: 'Профиль',
     security: 'Безопасность',
     roles: 'Роли и разрешения',
@@ -126,7 +186,7 @@ export const ru = {
     sessionsText:
       'Если вы входили с чужого устройства или подозреваете компрометацию пароля, завершите все сеансы.',
     rolesReadOnly:
-      'Справочник только для просмотра. Назначение разрешений ролям — по согласованию (docs/open-questions.md).',
+      'Справочник только для просмотра. Назначение разрешений ролям меняется по решению руководства.',
     noPermissions: 'нет разрешений',
   },
   audit: {

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { openSection } from './sections';
+
 /**
  * E2E модуля «Дети и родители». Требует: pnpm db:seed и pnpm db:seed:demo (синтетические данные).
  * Имена генерируются случайно, чтобы прогоны не создавали «возможных дублей».
@@ -63,9 +65,9 @@ test('Вход → Дети → Добавить ребёнка с новым р
   // Данные неподключённых модулей — «Нет данных», а не ноль; задолженность — реальная из «Финансов».
   await expect(page.getByText('Нет данных').first()).toBeVisible();
   await expect(page.getByText(/0\s?₸/).first()).toBeVisible();
-  await page.getByRole('tab', { name: 'Родители' }).click();
+  await openSection(page, 'Родители');
   await expect(page.getByRole('link', { name: `${lastName} Алия`, exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: 'История' }).click();
+  await openSection(page, 'История');
   await expect(page.getByText('Карточка создана')).toBeVisible();
 });
 

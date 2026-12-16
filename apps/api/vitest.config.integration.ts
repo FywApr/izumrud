@@ -41,6 +41,7 @@ export default defineConfig({
       // Тестовые ключи (только для тестовой БД).
       PII_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
       PII_HMAC_KEY: Buffer.alloc(32, 9).toString('base64'),
+      INTEGRATION_SECRET_KEY: Buffer.alloc(32, 11).toString('base64'),
       AUTH_RATE_LIMIT_PER_MINUTE: '1000',
       SWAGGER_ENABLED: 'false',
       JOBS_ENABLED: 'false',

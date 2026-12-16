@@ -5,9 +5,11 @@ import { HistoryList } from '@/components/children-parents/HistoryList';
 import { ErrorState } from '@/components/common/ErrorState';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
 import { PageHeader } from '@/components/common/PageHeader';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ResponsiveTabsList } from '@/components/common/ResponsiveTabs';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { childrenApi } from '@/shared/api/children-api';
 import type { ApiError } from '@/shared/api/errors';
+import { useAuth } from '@/shared/auth/auth-context';
 import { useMessages } from '@/shared/i18n';
 import { ChildCommentsTab } from './detail/ChildCommentsTab';
 import { ChildDocumentsTab } from './detail/ChildDocumentsTab';
@@ -18,6 +20,8 @@ import { ChildServicesTab } from './detail/ChildServicesTab';
 import { ChildTasksTab } from './detail/ChildTasksTab';
 import { ChildSidePanel } from './detail/ChildSidePanel';
 import { ChildActions, ChildSummary } from './detail/ChildSummary';
+import { ChildLifecycleTab } from './lifecycle/ChildLifecycleTab';
+import { canSeeLifecycleTab } from './lifecycle/lifecycle-utils';
 
 /** Порядок вкладок — как в макете ТЗ; набор вкладок прежний. */
 const TABS = [
@@ -30,6 +34,7 @@ const TABS = [
   'tasks',
   'comments',
   'history',
+  'lifecycle',
   'extra',
 ] as const;
 type TabKey = (typeof TABS)[number];
@@ -37,6 +42,7 @@ type TabKey = (typeof TABS)[number];
 /** Карточка ребёнка (ТЗ 2.1.2–2.1.5): summary + вкладки; активная вкладка и диалог изменения — в URL. */
 export function ChildDetailPage() {
   const m = useMessages();
+  const { can } = useAuth();
   const { id = '' } = useParams();
   const [params, setParams] = useSearchParams();
   const tabParam = params.get('tab');
@@ -73,7 +79,11 @@ export function ChildDetailPage() {
     );
   }
   const data = child.data;
-  const visibleTabs = TABS.filter((key) => key !== 'history' || data.abilities.readHistory);
+  const showLifecycle = canSeeLifecycleTab(can);
+  const visibleTabs = TABS.filter(
+    (key) =>
+      (key !== 'history' || data.abilities.readHistory) && (key !== 'lifecycle' || showLifecycle),
+  );
   const canEdit = data.abilities.update && data.status !== 'ARCHIVED';
 
   return (
@@ -94,19 +104,17 @@ export function ChildDetailPage() {
       ) : null}
 
       <Tabs value={tab} onValueChange={openTab} className="gap-4">
-        <div className="surface overflow-x-auto px-2 sm:px-3">
-          <TabsList variant="line" className="h-13 w-max gap-0">
-            {visibleTabs.map((key) => (
-              <TabsTrigger
-                key={key}
-                value={key}
-                className="h-12 px-3 text-[15px] font-medium text-muted-foreground after:!bottom-0 after:!h-[3px] after:rounded-full after:!bg-primary data-active:text-primary sm:px-4"
-              >
-                {m.cp.detail.tabs[key]}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </div>
+        <ResponsiveTabsList
+          className="surface p-2 md:px-3 md:py-1"
+          items={visibleTabs.map((key) => ({
+            value: key,
+            label: key === 'lifecycle' ? m.lc.tab : m.cp.detail.tabs[key],
+          }))}
+          value={tab}
+          onValueChange={openTab}
+          label={m.cp.detail.tabsLabel}
+          triggerClassName="h-11 px-3 text-[15px] font-medium text-muted-foreground after:!bottom-0 after:!h-[3px] after:rounded-full after:!bg-primary data-active:text-primary lg:px-4"
+        />
 
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
           <div className="min-w-0">
@@ -140,6 +148,11 @@ export function ChildDetailPage() {
                   queryKey={['children', data.id, 'history', data.updatedAt]}
                   load={(page) => childrenApi.history(data.id, page)}
                 />
+              </TabsContent>
+            ) : null}
+            {showLifecycle ? (
+              <TabsContent value="lifecycle">
+                <ChildLifecycleTab child={data} />
               </TabsContent>
             ) : null}
             <TabsContent value="extra">

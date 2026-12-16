@@ -52,15 +52,13 @@ export function ApplicationShell() {
             >
               <SheetTitle className="sr-only">{m.nav.mainSection}</SheetTitle>
               <SheetDescription className="sr-only">{m.app.tagline}</SheetDescription>
-              <div className="flex h-20 items-center px-5">
+              <div className="flex h-18 shrink-0 items-center px-5">
                 <BrandMark />
               </div>
-              <div className="flex-1 overflow-y-auto px-3 py-2">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2 pb-6">
                 <SidebarNav onNavigate={() => setMobileOpen(false)} />
               </div>
-              <div className="p-4">
-                <SidebarMotto />
-              </div>
+              <SidebarMotto className="m-4 shrink-0" />
             </SheetContent>
           </Sheet>
 

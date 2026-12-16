@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { safeReturnTo } from '@/shared/auth/route-guards';
-import { formatDate, formatDateTime, formatMoney, initials } from './format';
+import { formatDate, formatDateTime, formatMoney, formatPercent, initials } from './format';
 
 describe('format (Казахстан)', () => {
   it('отображает время в явной зоне Asia/Almaty (UTC+5), а не в зоне браузера', () => {
@@ -23,6 +23,15 @@ describe('format (Казахстан)', () => {
     expect(formatDateTime(null)).toBe('—');
     expect(formatDateTime('garbage')).toBe('—');
     expect(initials('Тестовый Пользователь')).toBe('ТП');
+  });
+});
+
+describe('formatPercent', () => {
+  it('десятичная запятая и знак процента; пустое значение — прочерк', () => {
+    expect(formatPercent('71.5').replace(/\s/g, ' ')).toBe('71,5 %');
+    expect(formatPercent('90.0').replace(/\s/g, ' ')).toBe('90 %');
+    expect(formatPercent('12.345').replace(/\s/g, ' ')).toBe('12,35 %');
+    expect(formatPercent(null)).toBe('—');
   });
 });
 

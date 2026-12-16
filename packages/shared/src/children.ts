@@ -431,3 +431,26 @@ export interface CommunicationAudiencePreview {
   excludedNoContact: number;
   recipients: { parentId: string; fullName: string; childrenCount: number }[];
 }
+
+/**
+ * Параметры GET /children (реестр, ТЗ 2.1.1). `responsibleAdminId` — дети, у которых пользователь —
+ * текущий ответственный администратор (закрепление без даты окончания) в филиале области доступа;
+ * используется для перехода из аналитики клиентской работы по администратору (ТЗ 2.4.3).
+ */
+export interface ChildListQueryParams {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  status?: ChildStatus;
+  branchId?: string;
+  ageFrom?: number;
+  ageTo?: number;
+  medical?: 'HAS_CLEARANCE' | 'CLEARED' | 'EXPIRING' | 'NONE' | 'SUSPENDED';
+  trial?: 'UPCOMING' | 'ANY';
+  debt?: 'WITH_DEBT';
+  workStatusId?: string;
+  /** Текущий ответственный администратор (user id). */
+  responsibleAdminId?: string;
+  sortBy?: 'name' | 'birthDate' | 'createdAt' | 'code' | 'status';
+  sortOrder?: 'asc' | 'desc';
+}

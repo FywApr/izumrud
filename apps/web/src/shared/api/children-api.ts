@@ -48,6 +48,8 @@ export interface ChildListQuery {
   debt?: 'WITH_DEBT';
   /** Фильтр по текущему рабочему статусу (id из справочника). */
   workStatusId?: string;
+  /** Текущий ответственный администратор (user id) — переход из аналитики клиентской работы (ТЗ 2.4.3). */
+  responsibleAdminId?: string;
   sortBy?: 'name' | 'birthDate' | 'createdAt' | 'code' | 'status';
   sortOrder?: 'asc' | 'desc';
 }

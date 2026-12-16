@@ -12,6 +12,8 @@ import {
   TrialsController,
 } from './schedule.controller.js';
 import { TrialBillingRegistry } from './trial-billing.registry.js';
+import { SubstitutionsController } from './substitutions.controller.js';
+import { SubstitutionsService } from './substitutions.service.js';
 import { TransferRequestsService } from './transfer-requests.service.js';
 import { TrialsService } from './trials.service.js';
 
@@ -21,7 +23,12 @@ import { TrialsService } from './trials.service.js';
  */
 @Module({
   imports: [TasksModule, EnrollmentsServicesModule],
-  controllers: [ScheduleController, AttendanceController, TrialsController],
+  controllers: [
+    ScheduleController,
+    AttendanceController,
+    TrialsController,
+    SubstitutionsController,
+  ],
   providers: [
     // Аренда залов не подключена: модуль «Аренда» заменит источник своей реализацией.
     { provide: RentalOccupancy, useClass: NoRentalOccupancy },
@@ -30,6 +37,7 @@ import { TrialsService } from './trials.service.js';
     RosterService,
     LessonsService,
     TransferRequestsService,
+    SubstitutionsService,
     AttendanceService,
     TrialsService,
     TrialBillingRegistry,
@@ -41,6 +49,7 @@ import { TrialsService } from './trials.service.js';
     AttendanceService,
     TrialsService,
     TrialBillingRegistry,
+    SubstitutionsService,
   ],
 })
 export class ScheduleModule {}

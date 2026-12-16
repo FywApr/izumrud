@@ -8,7 +8,7 @@ import {
 } from '@izumrud/shared';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
-import { useMemo } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { DataTable, type DataTableColumn } from '@/components/common/DataTable';
@@ -18,6 +18,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { Pagination } from '@/components/common/Pagination';
 import { StatusBadge, type StatusTone } from '@/components/common/StatusBadge';
 import { AttendanceMarker } from '@/components/schedule/AttendanceMarker';
+import { LessonSheet } from '@/components/schedule/LessonSheet';
 import { LessonStatusBadge } from '@/components/schedule/schedule-ui';
 import { addDaysIso, ruDate, shortDate } from '@/components/schedule/schedule-dates';
 import { Button } from '@/components/ui/button';
@@ -108,6 +109,30 @@ function MarkingPanel({ params, set }: { params: URLSearchParams; set: SetParams
     queryFn: () => scheduleApi.lessons({ from: date, to: date, mine: mine || undefined }),
   });
   const list = lessons.data?.items ?? [];
+  const [card, setCard] = useState<'card' | 'request' | 'reschedule' | null>(null);
+  const canOpenCard = can(PERMISSIONS.SCHEDULE_READ) || can(PERMISSIONS.SCHEDULE_READ_OWN);
+  // Кнопка переноса зависит от возможностей занятия (сервер): перенос напрямую или заявка на перенос.
+  const lessonDetail = useQuery({
+    queryKey: ['schedule', 'lesson', lessonId],
+    queryFn: () => scheduleApi.lesson(lessonId!),
+    enabled: lessonId !== null && (canOpenCard || can(PERMISSIONS.SCHEDULE_TRANSFER_REQUEST)),
+  });
+  const abilities = lessonDetail.data?.abilities;
+  const moveAction: 'reschedule' | 'request' | null =
+    abilities?.manage && lessonDetail.data?.status === 'SCHEDULED'
+      ? 'reschedule'
+      : abilities?.requestTransfer
+        ? 'request'
+        : null;
+  const markingRef = useRef<HTMLElement>(null);
+  const selectLesson = (id: string) => {
+    set({ lesson: id });
+    // На узком экране панель отметки — под списком занятий: прокручиваем к ней.
+    if (window.matchMedia('(max-width: 1023px)').matches)
+      requestAnimationFrame(() =>
+        markingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+      );
+  };
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(16rem,22rem)_1fr]">
       <section className="space-y-3" aria-label={a.pickLesson}>
@@ -144,7 +169,7 @@ function MarkingPanel({ params, set }: { params: URLSearchParams; set: SetParams
               <li key={l.id}>
                 <button
                   type="button"
-                  onClick={() => set({ lesson: l.id })}
+                  onClick={() => selectLesson(l.id)}
                   className={cn(
                     'w-full rounded-lg border p-3 text-left text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                     l.id === lessonId && 'border-primary bg-primary/5',
@@ -170,9 +195,34 @@ function MarkingPanel({ params, set }: { params: URLSearchParams; set: SetParams
           </ul>
         )}
       </section>
-      <section aria-label={a.marking} className="min-w-0">
+      <section aria-label={a.marking} className="min-w-0 scroll-mt-20" ref={markingRef}>
         {lessonId ? (
-          <AttendanceMarker key={lessonId} lessonId={lessonId} />
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              {canOpenCard ? (
+                <Button size="sm" variant="outline" onClick={() => setCard('card')}>
+                  {a.lessonCard}
+                </Button>
+              ) : null}
+              {moveAction ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setCard(moveAction)}
+                  data-testid="attendance-request-transfer"
+                >
+                  {moveAction === 'reschedule' ? m.lesson.reschedule : m.lesson.requestTransfer}
+                </Button>
+              ) : null}
+            </div>
+            <AttendanceMarker key={lessonId} lessonId={lessonId} />
+            <LessonSheet
+              lessonId={card ? lessonId : null}
+              openRequest={card === 'request'}
+              openReschedule={card === 'reschedule'}
+              onClose={() => setCard(null)}
+            />
+          </div>
         ) : (
           <EmptyState title={a.pickLesson} />
         )}

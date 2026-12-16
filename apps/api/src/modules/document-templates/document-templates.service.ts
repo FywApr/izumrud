@@ -471,6 +471,7 @@ export class DocumentTemplatesService {
     dto: GenerateDocumentDto,
   ): Promise<DocumentPreview> {
     const { t, version } = await this.loadTemplate(dto.templateId);
+    this.assertNotRankType(t.type);
     if (t.type === 'MEMO' && !dto.memo) throw AppException.badRequest('Заполните докладную');
     const { values } = await this.values(ctx, user, dto);
     const { text, missing } = renderTemplate(version.content, values);
@@ -502,6 +503,7 @@ export class DocumentTemplatesService {
     options: GenerateOptions = {},
   ): Promise<GeneratedDocumentView> {
     const { t, version } = await this.loadTemplate(dto.templateId);
+    this.assertNotRankType(t.type);
     if (t.type === 'MEMO' && !dto.memo)
       throw AppException.badRequest('Заполните докладную: адресат и описание события');
     if (t.type !== 'MEMO' && dto.memo)
@@ -512,25 +514,14 @@ export class DocumentTemplatesService {
       dto,
       options.permission,
     );
-    const { text } = renderTemplate(version.content, values);
-    let stamp: { buffer: Buffer; mime: string } | null = null;
-    if (version.stampFileId) {
-      const file = await this.prisma.storedFile.findUniqueOrThrow({
-        where: { id: version.stampFileId },
-      });
-      const object = await this.storage.getObjectStream(file.storageKey);
-      stamp = {
-        buffer: await streamToBuffer(object.stream as NodeJS.ReadableStream),
-        mime: file.contentType,
-      };
-    }
+    const rendered = await this.renderDocument(
+      t,
+      version,
+      values,
+      String(values['child.fullName'] ?? ''),
+    );
+    const { text, pdf } = rendered;
     const typeLabel = DOCUMENT_TEMPLATE_TYPE_LABELS[t.type];
-    const pdf = await renderPdf(toBlocks(text), {
-      title: `${typeLabel} — ${values['child.fullName']}`,
-      signatureLabel: version.signatureLabel,
-      stamp,
-      footer: `${t.name}, версия ${version.version}${t.isOfficial ? '' : ' · форма не утверждена заказчиком'}`,
-    });
     const key = this.storage.buildObjectKey({
       organizationId: scope.organizationId,
       branchId,
@@ -624,6 +615,171 @@ export class DocumentTemplatesService {
       await this.storage.deleteObject(key).catch(() => undefined);
       throw error;
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Документы заявок на разряды (ТЗ 2.3.7): шаблоны RANK_APPLICATION / RANK_PETITION
+  // формируются из заявки (модуль ranks), а не общим действием «Сформировать».
+  // ---------------------------------------------------------------------------
+  private assertNotRankType(type: DocumentTemplateType) {
+    if (type === 'RANK_APPLICATION' || type === 'RANK_PETITION' || type === 'PAYSLIP')
+      throw AppException.badRequest(
+        type === 'PAYSLIP'
+          ? 'Расчётный лист формируется из раздела зарплаты'
+          : 'Документы на разряды формируются из заявки на разряды',
+      );
+  }
+
+  /**
+   * Действующий шаблон типа: сначала шаблон организации, затем сетевой. Утверждённость формы
+   * не требуется (форма заказчиком не передана, Q-D1) — в колонтитул PDF попадает пометка.
+   * Шаблона нет — 409, текст формы не придумывается.
+   */
+  async requireTemplateByType(organizationId: string, type: DocumentTemplateType) {
+    const t = await this.prisma.documentTemplate.findFirst({
+      where: { type, status: 'ACTIVE', OR: [{ organizationId }, { organizationId: null }] },
+      orderBy: [{ organizationId: { sort: 'asc', nulls: 'last' } }, { updatedAt: 'desc' }],
+    });
+    if (!t)
+      throw AppException.conflictCode(
+        'TEMPLATE_NOT_UPLOADED',
+        `Шаблон не загружен: «${DOCUMENT_TEMPLATE_TYPE_LABELS[type]}». Загрузите шаблон в справочнике шаблонов.`,
+      );
+    const version = await this.prisma.documentTemplateVersion.findUniqueOrThrow({
+      where: { templateId_version: { templateId: t.id, version: t.currentVersion } },
+    });
+    return { t, version };
+  }
+
+  /** Подстановка и PDF без записи в БД и хранилище. */
+  async renderDocument(
+    t: { type: DocumentTemplateType; name: string; isOfficial: boolean },
+    version: {
+      content: string;
+      version: number;
+      signatureLabel: string | null;
+      stampFileId: string | null;
+    },
+    values: Partial<Record<TemplatePlaceholder, string | null>>,
+    titleName: string,
+  ) {
+    const { text, missing } = renderTemplate(version.content, values);
+    let stamp: { buffer: Buffer; mime: string } | null = null;
+    if (version.stampFileId) {
+      const file = await this.prisma.storedFile.findUniqueOrThrow({
+        where: { id: version.stampFileId },
+      });
+      const object = await this.storage.getObjectStream(file.storageKey);
+      stamp = {
+        buffer: await streamToBuffer(object.stream as NodeJS.ReadableStream),
+        mime: file.contentType,
+      };
+    }
+    const typeLabel = DOCUMENT_TEMPLATE_TYPE_LABELS[t.type];
+    const pdf = await renderPdf(toBlocks(text), {
+      title: `${typeLabel} — ${titleName}`,
+      signatureLabel: version.signatureLabel,
+      stamp,
+      footer: `${t.name}, версия ${version.version}${t.isOfficial ? '' : ' · форма не утверждена заказчиком'}`,
+    });
+    return { text, missing, pdf };
+  }
+
+  /** Кладёт PDF в хранилище (до транзакции); при отказе транзакции вызывающий удаляет объект. */
+  async putGeneratedPdf(organizationId: string, branchId: string | null, pdf: Buffer) {
+    const key = this.storage.buildObjectKey({
+      organizationId,
+      branchId,
+      category: 'generated-documents',
+    });
+    await this.storage.putObject(key, pdf, 'application/pdf');
+    return key;
+  }
+
+  async deleteStoredObject(key: string) {
+    await this.storage.deleteObject(key).catch(() => undefined);
+  }
+
+  /** Запись сформированного документа в журнал ребёнка внутри транзакции вызывающего. */
+  async recordGeneratedInTx(
+    tx: Prisma.TransactionClient,
+    params: {
+      userId: string;
+      client: ClientInfo;
+      organizationId: string;
+      branchId: string | null;
+      childId: string;
+      childCode: string;
+      template: { id: string; type: DocumentTemplateType };
+      version: { id: string; version: number };
+      text: string;
+      pdf: Buffer;
+      key: string;
+      values: Partial<Record<TemplatePlaceholder, string | null>>;
+      operationRef: string;
+      auditExtra?: Record<string, unknown>;
+    },
+  ): Promise<string> {
+    const typeLabel = DOCUMENT_TEMPLATE_TYPE_LABELS[params.template.type];
+    const stored = await tx.storedFile.create({
+      data: {
+        organizationId: params.organizationId,
+        storageKey: params.key,
+        originalName: `${typeLabel} ${params.childCode} ${todayIso()}.pdf`,
+        contentType: 'application/pdf',
+        sizeBytes: params.pdf.length,
+        checksumSha256: createHash('sha256').update(params.pdf).digest('hex'),
+        category: 'generated-document',
+        uploadedById: params.userId,
+      },
+    });
+    const doc = await tx.generatedDocument.create({
+      data: {
+        organizationId: params.organizationId,
+        templateId: params.template.id,
+        templateVersionId: params.version.id,
+        templateVersion: params.version.version,
+        type: params.template.type,
+        childId: params.childId,
+        branchId: params.branchId,
+        relatedOperationRef: params.operationRef,
+        renderedContent: params.text,
+        data: params.values as Prisma.InputJsonValue,
+        fileId: stored.id,
+        generatedById: params.userId,
+      },
+    });
+    await this.audit.record(
+      {
+        actorUserId: params.userId,
+        action: 'child.document_generated',
+        entityType: 'Child',
+        entityId: params.childId,
+        organizationId: params.organizationId,
+        branchId: params.branchId,
+        data: {
+          generatedDocumentId: doc.id,
+          type: params.template.type,
+          templateId: params.template.id,
+          templateVersion: params.version.version,
+          ...params.auditExtra,
+        },
+        client: params.client,
+      },
+      tx,
+    );
+    return doc.id;
+  }
+
+  /** Поток PDF сформированного документа (проверка прав — на вызывающем). */
+  async openGeneratedPdf(id: string) {
+    const doc = await this.prisma.generatedDocument.findUnique({
+      where: { id },
+      include: { file: true },
+    });
+    if (!doc) throw AppException.notFound('Документ не найден');
+    const object = await this.storage.getObjectStream(doc.file.storageKey);
+    return { ...object, fileName: doc.file.originalName };
   }
 
   private async generatedView(id: string, memoTaskId?: string): Promise<GeneratedDocumentView> {

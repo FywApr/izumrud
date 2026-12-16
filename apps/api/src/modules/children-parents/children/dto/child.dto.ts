@@ -271,6 +271,17 @@ export class ChildListQueryDto {
   @IsUUID()
   workStatusId?: string;
 
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'Текущий ответственный администратор (user id): закрепление без даты окончания в филиале области ' +
+      'доступа (ТЗ 2.4.1, переход из аналитики клиентской работы 2.4.3). Область доступа не расширяет',
+  })
+  @emptyToUndefined
+  @IsOptional()
+  @IsUUID()
+  responsibleAdminId?: string;
+
   @ApiPropertyOptional({ enum: CHILD_SORT_FIELDS, default: 'name' })
   @IsOptional()
   @IsIn(CHILD_SORT_FIELDS)

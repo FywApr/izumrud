@@ -6,6 +6,8 @@ import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
 import { useMessages } from '../i18n';
 import { useAuth } from './auth-context';
 
+export const PASSWORD_PAGE_PATH = '/account/password';
+
 /** Безопасный returnTo: только относительный путь внутри приложения. */
 export function safeReturnTo(value: string | null): string {
   if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\'))
@@ -31,9 +33,17 @@ function FullScreenLoader() {
 
 /** Защищённые маршруты: неаутентифицированный пользователь уходит на /login. */
 export function RequireAuth() {
-  const { status, signedOut } = useAuth();
+  const { status, signedOut, user } = useAuth();
   const location = useLocation();
   if (status === 'loading') return <FullScreenLoader />;
+  // Временный пароль: до смены доступна только страница смены пароля.
+  if (
+    status === 'authenticated' &&
+    user?.passwordChangeRequired &&
+    location.pathname !== PASSWORD_PAGE_PATH
+  ) {
+    return <Navigate to={PASSWORD_PAGE_PATH} replace />;
+  }
   if (status === 'anonymous') {
     if (signedOut) return <Navigate to="/login" replace />;
     const returnTo = `${location.pathname}${location.search}`;

@@ -14,6 +14,7 @@ import {
   type CreateTaskInput,
   type RequestField,
   type TaskAttachmentKind,
+  type TaskDetail,
 } from '@izumrud/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
@@ -57,10 +58,14 @@ export function CreateTaskDialog({
   child,
   open,
   onOpenChange,
+  onCreated,
 }: {
-  child: ChildDetail;
+  /** Достаточно id, ФИО и филиалов ребёнка (карточка или строка «Моей базы»). */
+  child: Pick<ChildDetail, 'id' | 'fullName' | 'branches'>;
   open: boolean;
   onOpenChange: (o: boolean) => void;
+  /** Вместо перехода в задачу после создания (например, связать рабочий статус). */
+  onCreated?: (task: TaskDetail) => void;
 }) {
   const m = useMessages().care;
   const navigate = useNavigate();
@@ -216,7 +221,8 @@ export function CreateTaskDialog({
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       void queryClient.invalidateQueries({ queryKey: ['children', child.id, 'documents'] });
       onOpenChange(false);
-      void navigate(`/tasks/${task.id}`);
+      if (onCreated) onCreated(task);
+      else void navigate(`/tasks/${task.id}`);
     },
     onError: (error) => toast.error(toApiError(error).message),
   });

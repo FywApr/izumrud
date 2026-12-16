@@ -243,14 +243,21 @@ export class LessonGeneratorService {
     now = new Date(),
   ) {
     try {
+      const base = {
+        groupId,
+        slotId: { not: null },
+        status: 'SCHEDULED' as const,
+        startsAt: { gt: now },
+      };
+      // Занятия с действующей заменой тренера (ТЗ 2.3.5) сохраняют замещающего: меняется только зал.
+      const substituted = { substitutions: { some: { status: { not: 'CANCELLED' as const } } } };
       const result = await tx.lesson.updateMany({
-        where: {
-          groupId,
-          slotId: { not: null },
-          status: 'SCHEDULED',
-          startsAt: { gt: now },
-        },
+        where: { ...base, NOT: substituted },
         data: target,
+      });
+      await tx.lesson.updateMany({
+        where: { ...base, ...substituted },
+        data: { hallId: target.hallId },
       });
       return result.count;
     } catch (error) {

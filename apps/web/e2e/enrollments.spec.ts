@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { openSection } from './sections';
+
 /**
  * E2E модуля «Зачисление и услуги» (ТЗ 2.1.7–2.1.8). Требует изолированный стенд с
  * pnpm e2e:seed (демо-группы и тарифы). Данные синтетические.
@@ -35,7 +37,7 @@ test('Дети → Карточка → Оформить абонемент → 
   await expect(page).toHaveURL(/\/children\/[0-9a-f-]{36}$/);
 
   // Карточка → вкладка «Услуги» → «Оформить абонемент»
-  await page.getByRole('tab', { name: 'Услуги' }).click();
+  await openSection(page, 'Услуги');
   await expect(page.getByText('Нет действующих услуг')).toBeVisible();
   await page.getByRole('link', { name: 'Оформить абонемент' }).click();
   await expect(page).toHaveURL(/\/enrollments\/new\?childId=/);
@@ -116,6 +118,6 @@ test('Отчисление: закрываемые услуги, докумен�
   await dialog.getByTestId('expel-submit').click();
   await expect(page.getByText('Ребёнок отчислен')).toBeVisible();
   const expulsion = page.getByTestId('expulsion').first();
-  await expect(expulsion.getByText('Требуется шаблон заказчика').first()).toBeVisible();
+  await expect(expulsion.getByText('Требуется утверждённый шаблон').first()).toBeVisible();
   await expect(expulsion.getByText(/модул\S* «Финансы»/)).toBeVisible();
 });

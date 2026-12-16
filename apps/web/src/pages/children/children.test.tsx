@@ -108,6 +108,28 @@ describe('Реестр детей', () => {
     );
   });
 
+  it('фильтр ответственного администратора из аналитики уходит на сервер и снимается', async () => {
+    renderWithAuth('/children?responsibleAdminId=a1&status=ACTIVE', {
+      status: 'authenticated',
+      user,
+    });
+    await waitFor(() =>
+      expect(listMock).toHaveBeenCalledWith(
+        expect.objectContaining({ responsibleAdminId: 'a1', status: 'ACTIVE' }),
+      ),
+    );
+    const remove = await screen.findByRole('button', {
+      name: 'Снять фильтр по ответственному администратору',
+    });
+    listMock.mockClear();
+    await userEvent.click(remove);
+    await waitFor(() =>
+      expect(listMock).toHaveBeenCalledWith(
+        expect.objectContaining({ responsibleAdminId: undefined, status: 'ACTIVE' }),
+      ),
+    );
+  });
+
   it('фильтр рабочего статуса уходит на сервер, а в строке виден цветной чип', async () => {
     listMock.mockResolvedValue({
       items: [{ ...child, workStatus: { id: 'ws1', name: 'Не ходит', color: '#dc2626' } }],
