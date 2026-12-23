@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import {
   BRANCH_STATUS_LABELS,
   BRANCH_STATUSES,
@@ -21,7 +22,6 @@ import { Pagination } from '@/components/common/Pagination';
 import { SearchInput } from '@/components/common/SearchInput';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { branchesApi } from '@/shared/api/branches-api';
 import type { ApiError } from '@/shared/api/errors';
@@ -319,22 +319,24 @@ export function BranchesListPage() {
             <Label htmlFor="period-from" className="text-[11px] text-muted-foreground">
               {l.period}: с
             </Label>
-            <Input
+            <DateField
+              className="h-12 rounded-xl"
+              clearable
               id="period-from"
-              type="date"
               value={data?.period.from ?? query.from ?? ''}
-              onChange={(e) => set({ from: e.target.value })}
+              onChange={(v) => set({ from: v })}
             />
           </div>
           <div className="space-y-1">
             <Label htmlFor="period-to" className="text-[11px] text-muted-foreground">
               {l.period}: по
             </Label>
-            <Input
+            <DateField
+              className="h-12 rounded-xl"
+              clearable
               id="period-to"
-              type="date"
               value={data?.period.to ?? query.to ?? ''}
-              onChange={(e) => set({ to: e.target.value })}
+              onChange={(v) => set({ to: v })}
             />
           </div>
         </div>

@@ -1,4 +1,5 @@
 import { PERMISSIONS, type PermissionCode } from '@izumrud/shared';
+import { RouteSuspense } from '@/app/route-suspense';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { SectionSelect } from '@/components/common/ResponsiveTabs';
@@ -14,6 +15,8 @@ const TABS: {
     | 'riskSettings'
     | 'leaveReasons'
     | 'taskSettings'
+    | 'workCalendar'
+    | 'actTemplate'
     | 'hrDepartments'
     | 'hrPositions'
     | 'hrSettings'
@@ -28,6 +31,11 @@ const TABS: {
   { key: 'roles', path: '/settings/roles', permission: PERMISSIONS.ACCESS_READ },
   { key: 'audit', path: '/settings/audit', permission: PERMISSIONS.AUDIT_READ },
   { key: 'templates', path: '/settings/templates', permission: PERMISSIONS.TEMPLATES_MANAGE },
+  {
+    key: 'actTemplate',
+    path: '/settings/act-template',
+    permission: PERMISSIONS.FRANCHISE_FULFILLMENT_READ,
+  },
   { key: 'workStatuses', path: '/settings/work-statuses', permission: PERMISSIONS.CHILDREN_READ },
   { key: 'riskSettings', path: '/settings/risk', permission: PERMISSIONS.CHILDREN_READ },
   {
@@ -36,6 +44,7 @@ const TABS: {
     permission: PERMISSIONS.CLIENT_WORK_CONFIGURE,
   },
   { key: 'taskSettings', path: '/settings/task-settings', permission: PERMISSIONS.TASKS_CONFIGURE },
+  { key: 'workCalendar', path: '/settings/work-calendar', permission: PERMISSIONS.TASKS_READ },
   { key: 'hrDepartments', path: '/settings/departments', permission: PERMISSIONS.EMPLOYEES_READ },
   { key: 'hrPositions', path: '/settings/positions', permission: PERMISSIONS.EMPLOYEES_READ },
   { key: 'hrSettings', path: '/settings/hr', permission: PERMISSIONS.EMPLOYEES_READ },
@@ -47,6 +56,8 @@ function tabLabel(m: Messages, key: (typeof TABS)[number]['key']): string {
   if (key === 'riskSettings') return m.care.riskSettings.tab;
   if (key === 'leaveReasons') return m.lc.dictionary.tab;
   if (key === 'taskSettings') return m.care.taskSettings.tab;
+  if (key === 'workCalendar') return m.wcal.tab;
+  if (key === 'actTemplate') return m.fg.act.tab;
   if (key === 'hrDepartments') return m.emp.settings.departmentsTab;
   if (key === 'hrPositions') return m.emp.settings.positionsTab;
   if (key === 'hrSettings') return m.emp.settings.hrTab;
@@ -113,7 +124,9 @@ export function SettingsLayout() {
           </ul>
         </nav>
         <div className="min-w-0">
-          <Outlet />
+          <RouteSuspense>
+            <Outlet />
+          </RouteSuspense>
         </div>
       </div>
     </div>

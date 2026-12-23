@@ -1,3 +1,4 @@
+import { MonthField as CommonMonthField } from '@/components/common/MonthField';
 import { AlertTriangle } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -82,7 +83,7 @@ export function MonthField({
 }) {
   return (
     <FormField label={label} error={error ?? undefined} required className={className}>
-      <Input type="month" value={value} min={min} onChange={(e) => onChange(e.target.value)} />
+      <CommonMonthField label={label} value={value} min={min} onChange={onChange} />
     </FormField>
   );
 }

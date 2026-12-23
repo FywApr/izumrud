@@ -27,6 +27,7 @@ import { RiskSnapshotsService } from './risk-snapshots.service.js';
   ],
   exports: [
     AnalyticsSettingsService,
+    ClientWorkFactsRepository,
     ClientWorkMetricsService,
     CoachMetricsService,
     RiskEvaluatorService,

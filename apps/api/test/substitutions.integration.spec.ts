@@ -17,6 +17,7 @@ import {
   resetDatabase,
   seedCatalog,
   type TestApp,
+  createFranchiseOrganization,
 } from './support/test-app.js';
 
 /** Замены тренеров с двойным подтверждением (ТЗ 2.3.5): реальная PostgreSQL *_test. */
@@ -111,7 +112,7 @@ describe('Замены тренеров (integration)', () => {
       administrator: [P.SCHEDULE_READ],
     });
     const org = await t.prisma.organization.create({ data: { name: 'Сеть A', type: 'OWN' } });
-    const orgB = await t.prisma.organization.create({
+    const orgB = await createFranchiseOrganization(t.prisma, {
       data: { name: 'Франчайзи B', type: 'FRANCHISE' },
     });
     orgA = org.id;

@@ -193,9 +193,9 @@ describe('Шаблоны мотивации', () => {
     const dialog = await screen.findByRole('dialog', {
       name: ru.pay.templates.detail.newVersionTitle,
     });
-    fireEvent.change(within(dialog).getByLabelText(/Действует с месяца/), {
-      target: { value: '2026-01' },
-    });
+    const monthGroup = within(dialog).getByRole('group', { name: /Действует с месяца/ });
+    fireEvent.change(within(monthGroup).getByLabelText(/: месяц$/), { target: { value: '1' } });
+    fireEvent.change(within(monthGroup).getByLabelText(/: год$/), { target: { value: '2026' } });
     await u.click(
       within(dialog).getByRole('button', { name: ru.pay.templates.version.saveVersion }),
     );

@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import {
   DISCOUNT_RULES,
   DISCOUNT_TYPE_LABELS,
@@ -112,11 +113,11 @@ export function DiscountFields({ value, onChange, childId, category }: DiscountF
       {rule.requiresValidUntil ? (
         <div className="space-y-1.5">
           <Label htmlFor="discount-until">{m.discountFields.validUntil}</Label>
-          <Input
+          <DateField
+            clearable
             id="discount-until"
-            type="date"
             value={value.validUntil ?? ''}
-            onChange={(e) => set({ validUntil: e.target.value || undefined })}
+            onChange={(v) => set({ validUntil: v || undefined })}
           />
         </div>
       ) : null}

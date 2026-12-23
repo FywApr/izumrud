@@ -1,3 +1,4 @@
+import { FileInput } from '@/components/common/FileInput';
 import {
   ACCOUNTING_REQUEST_TYPE_LABELS,
   CHILD_DOCUMENT_TYPE_LABELS,
@@ -29,7 +30,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -220,8 +220,8 @@ function AttachDialog({ task, onClose }: { task: TaskDetail; onClose: () => void
               </SelectContent>
             </Select>
           ) : (
-            <Input
-              type="file"
+            <FileInput
+              value={file}
               accept="application/pdf,image/jpeg,image/png"
               aria-label={m.tasks.addFile}
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
@@ -347,7 +347,21 @@ export function TaskDetailPage() {
               </Link>
             </Item>
           ) : null}
-          <Item label={m.tasks.branch}>{t.branch.name}</Item>
+          {t.branch ? (
+            <Item label={m.tasks.branch}>{t.branch.name}</Item>
+          ) : (
+            <Item label={m.tasks.branch}>{m.tasks.organizationLevel}</Item>
+          )}
+          {t.kind === 'FRANCHISE' ? (
+            <Item label={m.tasks.launchStage}>
+              <Link
+                to={`/franchise/${t.organizationId}?tab=launch`}
+                className="hover:text-primary hover:underline"
+              >
+                {m.tasks.launchStageLink}
+              </Link>
+            </Item>
+          ) : null}
           <Item label={m.tasks.author}>{t.author?.fullName ?? '—'}</Item>
           <Item label={m.tasks.assignee}>{t.assignee?.fullName ?? '—'}</Item>
           <Item label={m.tasks.due}>{t.dueAt ? formatDateTime(t.dueAt) : '—'}</Item>

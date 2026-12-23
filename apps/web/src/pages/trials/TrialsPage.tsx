@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import {
   PERMISSIONS,
   TRIAL_STATUS_LABELS,
@@ -22,7 +23,6 @@ import { TrialFeedbackDialog } from '@/components/schedule/TrialFeedbackDialog';
 import { FeedbackIcon } from '@/components/schedule/schedule-ui';
 import { addDaysIso, ruDate } from '@/components/schedule/schedule-dates';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/shared/auth/auth-context';
@@ -232,13 +232,19 @@ function BookingsPanel({ initialBooking }: { initialBooking: string | null }) {
           <Label htmlFor="tr-from" className="text-[11px] text-muted-foreground">
             {m.attendance.from}
           </Label>
-          <Input id="tr-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          <DateField
+            className="h-12 rounded-xl"
+            clearable
+            id="tr-from"
+            value={from}
+            onChange={setFrom}
+          />
         </div>
         <div className="space-y-1">
           <Label htmlFor="tr-to" className="text-[11px] text-muted-foreground">
             {m.attendance.to}
           </Label>
-          <Input id="tr-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          <DateField className="h-12 rounded-xl" clearable id="tr-to" value={to} onChange={setTo} />
         </div>
         {can(PERMISSIONS.TRIALS_MANAGE) ? (
           <Button onClick={() => setBookOpen(true)} data-testid="trial-book">
@@ -307,13 +313,19 @@ function AnalyticsPanel() {
           <Label htmlFor="an-from" className="text-[11px] text-muted-foreground">
             {m.attendance.from}
           </Label>
-          <Input id="an-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          <DateField
+            className="h-12 rounded-xl"
+            clearable
+            id="an-from"
+            value={from}
+            onChange={setFrom}
+          />
         </div>
         <div className="space-y-1">
           <Label htmlFor="an-to" className="text-[11px] text-muted-foreground">
             {m.attendance.to}
           </Label>
-          <Input id="an-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          <DateField className="h-12 rounded-xl" clearable id="an-to" value={to} onChange={setTo} />
         </div>
         <FilterSelect
           className="w-full lg:w-full lg:max-w-none"

@@ -59,31 +59,34 @@ export class DebtorsService {
     if (!scope) throw AppException.forbidden();
     const page = Math.max(1, q.page ?? 1);
     const pageSize = Math.min(200, Math.max(1, q.pageSize ?? 50));
-    const where: Prisma.Sql[] = [
-      scope,
-      this.core.searchClause(q.search, 'ch'),
-      Prisma.sql`f.debt > 0`,
-    ];
-    if (!q.includeExpelled) where.push(Prisma.sql`ch.status NOT IN ('EXPELLED', 'ARCHIVED')`);
+    // Условия только по ребёнку — они же сужают журнал `fin` (показатели детей не зависят друг от друга).
+    const childWhere: Prisma.Sql[] = [scope, this.core.searchClause(q.search, 'ch')];
+    // Фильтр по статусу почти не сужает выборку (большинство детей активны) — в журнал не передаётся.
+    const ledgerParts: Prisma.Sql[] = [...childWhere];
+    if (!q.includeExpelled) childWhere.push(Prisma.sql`ch.status NOT IN ('EXPELLED', 'ARCHIVED')`);
+    const selective: Prisma.Sql[] = [];
     if (q.branchId)
-      where.push(
+      selective.push(
         Prisma.sql`EXISTS (SELECT 1 FROM child_branches cb WHERE cb.child_id = ch.id AND cb.branch_id = ${q.branchId}::uuid)`,
       );
     if (q.coachId)
-      where.push(
+      selective.push(
         Prisma.sql`EXISTS (SELECT 1 FROM child_services s WHERE s.child_id = ch.id AND s.status = 'ACTIVE' AND s.coach_id = ${q.coachId}::uuid)`,
       );
     if (q.responsibleId)
-      where.push(
+      selective.push(
         Prisma.sql`EXISTS (SELECT 1 FROM child_responsible_admins r WHERE r.child_id = ch.id AND r.valid_to IS NULL AND r.user_id = ${q.responsibleId}::uuid)`,
       );
+    childWhere.push(...selective);
+    ledgerParts.push(...selective);
+    const where: Prisma.Sql[] = [...childWhere, Prisma.sql`f.debt > 0`];
     if (q.period)
       where.push(Prisma.sql`EXISTS (SELECT 1 FROM fin_charges fc WHERE fc.child_id = ch.id AND fc.net > fc.paid
         AND fc.period = ${`${q.period.slice(0, 7)}-01`}::date)`);
     if (q.minDebt) where.push(Prisma.sql`f.debt >= ${D(q.minDebt)}`);
     if (q.minDays) where.push(Prisma.sql`f.oldest <= ${asDate(today())}::date - ${q.minDays}::int`);
     const rows = await this.prisma.$queryRaw<DebtRow[]>`
-      WITH ${this.core.ledgerSql(null)}
+      WITH ${this.core.ledgerSql(null, this.core.childLedgerFilter(ledgerParts))}
       SELECT ch.id, f.debt, f.oldest, f.last_charge, COUNT(*) OVER () AS total, SUM(f.debt) OVER () AS t_debt
       FROM fin f JOIN children ch ON ch.id = f.child_id
       WHERE ${Prisma.join(where, ' AND ')}
@@ -122,7 +125,7 @@ export class DebtorsService {
       SELECT s.child_id, s.month, s.debt FROM debt_snapshots s JOIN children ch ON ch.id = s.child_id
       WHERE s.month >= ${asDate(prevMonth(from))} AND s.debt > 0 AND ${scope} AND ${branch}`;
     const live = await this.prisma.$queryRaw<{ id: string; debt: Prisma.Decimal }[]>`
-      WITH ${this.core.ledgerSql(null)}
+      WITH ${this.core.ledgerSql(null, this.core.childLedgerFilter([scope, branch]))}
       SELECT ch.id, f.debt FROM fin f JOIN children ch ON ch.id = f.child_id
       WHERE f.debt > 0 AND ${scope} AND ${branch}`;
     const byMonth = new Map<string, Map<string, Prisma.Decimal>>();

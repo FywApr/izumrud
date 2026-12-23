@@ -137,11 +137,15 @@ export class CrmEventsService {
     user: RequestUser,
     id: string,
     client: ClientInfo,
+    permissions: { read: PermissionCode; retry: PermissionCode } = {
+      read: P.INTEGRATIONS_CRM_LOG_READ,
+      retry: P.INTEGRATIONS_CRM_RETRY,
+    },
   ): Promise<CrmEventView> {
     const event = await this.prisma.integrationOutboxEvent.findUnique({ where: { id } });
-    if (!event || !this.canSee(ctx, P.INTEGRATIONS_CRM_LOG_READ, event))
+    if (!event || !this.canSee(ctx, permissions.read, event))
       throw AppException.notFound('Событие не найдено');
-    if (!this.canSee(ctx, P.INTEGRATIONS_CRM_RETRY, event)) throw AppException.forbidden();
+    if (!this.canSee(ctx, permissions.retry, event)) throw AppException.forbidden();
     if (event.status === 'SENT')
       throw AppException.conflict(
         'Событие уже передано в CRM — повтор не выполняется (защита от дублей)',

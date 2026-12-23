@@ -1,3 +1,5 @@
+import { FileInput } from '@/components/common/FileInput';
+import { DateField } from '@/components/common/DateField';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -88,14 +90,17 @@ function PaymentForm({
   const [explicit, setExplicit] = useState<string[]>([]);
   const childId = picked?.id ?? null;
 
-  const methods = useQuery({
-    queryKey: ['finance', 'methods'],
-    queryFn: () => financeApi.methods(),
-  });
   const account = useQuery({
     queryKey: ['finance', 'account', childId],
     queryFn: () => financeApi.account(childId!),
     enabled: Boolean(childId),
+  });
+  // Способы оплаты — только организации ребёнка: сервер отклоняет способ чужой организации.
+  const orgId = account.data?.organizationId;
+  const methods = useQuery({
+    queryKey: ['finance', 'methods', orgId],
+    queryFn: () => financeApi.methods(orgId),
+    enabled: Boolean(orgId),
   });
   const preview = useQuery({
     queryKey: ['finance', 'preview', childId, amount, explicit.join(',')],
@@ -128,7 +133,8 @@ function PaymentForm({
   });
   const activeMethods = (methods.data ?? []).filter((m) => m.status === 'ACTIVE');
   const open = account.data?.openCharges ?? [];
-  const valid = Boolean(childId) && isMoney(amount) && Boolean(methodId) && paidOn <= today;
+  const methodOk = activeMethods.some((m) => m.id === methodId);
+  const valid = Boolean(childId) && isMoney(amount) && methodOk && paidOn !== '' && paidOn <= today;
 
   return (
     <>
@@ -153,13 +159,7 @@ function PaymentForm({
             <MoneyInput id="pay-amount" value={amount} onChange={setAmount} />
           </Field>
           <Field id="pay-date" label={t.payments.paidOnLabel}>
-            <Input
-              id="pay-date"
-              type="date"
-              max={today}
-              value={paidOn}
-              onChange={(e) => setPaidOn(e.target.value)}
-            />
+            <DateField clearable id="pay-date" max={today} value={paidOn} onChange={setPaidOn} />
           </Field>
         </div>
         <FieldSelect
@@ -210,9 +210,9 @@ function PaymentForm({
           />
         </Field>
         <Field id="pay-receipt" label={t.payments.receiptLabel}>
-          <Input
+          <FileInput
             id="pay-receipt"
-            type="file"
+            value={receipt}
             accept="application/pdf,image/jpeg,image/png,image/webp"
             onChange={(e) => setReceipt(e.target.files?.[0] ?? null)}
           />

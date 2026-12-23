@@ -1,6 +1,8 @@
 import { Menu } from 'lucide-react';
+import { RouteSuspense } from '@/app/route-suspense';
 import { useState } from 'react';
-import { Outlet } from 'react-router';
+import { Outlet, useLocation } from 'react-router';
+import { RouteErrorBoundary } from './RouteErrorBoundary';
 import { NotificationsBell } from './NotificationsBell';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,6 +24,7 @@ import { UserMenu } from './UserMenu';
 export function ApplicationShell() {
   const m = useMessages();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const location = useLocation();
 
   return (
     <div className="flex min-h-dvh bg-background">
@@ -73,7 +76,11 @@ export function ApplicationShell() {
           id="main-content"
           className="mx-auto w-full max-w-[1600px] flex-1 px-4 pt-2 pb-8 sm:px-6"
         >
-          <Outlet />
+          <RouteErrorBoundary resetKey={location.pathname}>
+            <RouteSuspense>
+              <Outlet />
+            </RouteSuspense>
+          </RouteErrorBoundary>
         </main>
       </div>
     </div>

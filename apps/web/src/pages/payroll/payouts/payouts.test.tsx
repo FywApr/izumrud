@@ -313,7 +313,7 @@ describe('Панель ведомости: блок выплат', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByTestId('payout-remaining')).toHaveTextContent('60');
     await u.type(within(dialog).getByLabelText(new RegExp(P.form.amount)), '60,01');
-    await u.type(within(dialog).getByLabelText(new RegExp(P.form.paidOn)), '2026-12-01');
+    await u.type(within(dialog).getByLabelText(new RegExp(P.form.paidOn)), '01.12.2026');
     await u.type(within(dialog).getByLabelText(new RegExp(P.form.method)), 'Касса');
     await u.click(within(dialog).getByRole('button', { name: P.form.submit }));
     expect(within(dialog).getByText(errs.amountOverRemainder('60.00'))).toBeInTheDocument();
@@ -348,7 +348,7 @@ describe('Панель ведомости: блок выплат', () => {
     await u.click(await screen.findByRole('button', { name: P.block.register }));
     const dialog = await screen.findByRole('dialog');
     await u.type(within(dialog).getByLabelText(new RegExp(P.form.amount)), '50');
-    await u.type(within(dialog).getByLabelText(new RegExp(P.form.paidOn)), '2026-12-01');
+    await u.type(within(dialog).getByLabelText(new RegExp(P.form.paidOn)), '01.12.2026');
     await u.type(within(dialog).getByLabelText(new RegExp(P.form.method)), 'Касса');
     await u.click(within(dialog).getByRole('button', { name: P.form.submit }));
     expect(await within(dialog).findByTestId('payout-conflict-period_paid')).toHaveTextContent(

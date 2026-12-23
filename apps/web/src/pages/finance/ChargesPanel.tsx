@@ -1,3 +1,4 @@
+import { MonthField } from '@/components/common/MonthField';
 import {
   CHARGE_STATUSES,
   CHARGE_STATUS_LABELS,
@@ -16,7 +17,6 @@ import { Pagination } from '@/components/common/Pagination';
 import { SearchInput } from '@/components/common/SearchInput';
 import { ChargeStatusBadge, Money } from '@/components/finance/finance-ui';
 import { ruDay, useFinanceMessages } from '@/components/finance/finance-utils';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toApiError } from '@/shared/api/errors';
 import { financeApi } from '@/shared/api/finance-api';
@@ -132,7 +132,7 @@ export function ChargesPanel({ branchId, childId }: { branchId?: string; childId
   );
   return (
     <div className="space-y-3 pt-3">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] items-end gap-3">
         {childId ? null : (
           <SearchInput
             value={search}
@@ -172,12 +172,13 @@ export function ChargesPanel({ branchId, childId }: { branchId?: string; childId
         />
         <div className="space-y-1.5">
           <Label htmlFor="charge-period">{t.charges.period}</Label>
-          <Input
+          <MonthField
+            size="lg"
             id="charge-period"
-            type="month"
+            label={t.charges.period}
             value={period}
-            onChange={(e) => {
-              setPeriod(e.target.value);
+            onChange={(v) => {
+              setPeriod(v);
               setPage(1);
             }}
           />

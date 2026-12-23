@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import {
   CANCEL_KIND_LABELS,
   LESSON_ORIGIN_LABELS,
@@ -510,12 +511,7 @@ function MoveDialog({
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="space-y-1.5">
             <Label htmlFor="move-date">{l.newDate}</Label>
-            <Input
-              id="move-date"
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-            />
+            <DateField clearable id="move-date" value={date} onChange={setDate} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="move-start">{l.start}</Label>

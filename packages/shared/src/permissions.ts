@@ -175,6 +175,118 @@ export const PERMISSIONS = {
   // Жизненный цикл ребёнка (ТЗ 2.4.1, фаза B11): лента из существующих журналов; события каждого типа
   // дополнительно фильтруются правом своего модуля. Назначение — только system_admin до согласования (Q-A3).
   CHILDREN_LIFECYCLE_READ: 'children.lifecycle.read',
+
+  // Движок аналитики и базовые отчёты (ТЗ 2.5.1, 2.5.8; ADR-064, этап 7, пакет C). Право на набор данных
+  // дополнительно требует право источника (finance.reports.read, children.read, attendance.read …).
+  // Назначение ролям — только system_admin до согласования матрицы (Q-A1).
+  ANALYTICS_REPORTS_READ: 'analytics.reports.read',
+  ANALYTICS_REPORTS_EXPORT: 'analytics.reports.export',
+  ANALYTICS_REPORT_TEMPLATES_MANAGE: 'analytics.report_templates.manage',
+  ANALYTICS_BUILDER_USE: 'analytics.builder.use',
+  ANALYTICS_FOT_READ: 'analytics.fot.read',
+
+  // Пакет D этапа 7 (ТЗ 2.5.2–2.5.7): управленческая панель KPI и аналитика сотрудников. Значения карточек
+  // дополнительно требуют права источника (finance.reports.read, client_work.analytics.read,
+  // branches.analytics.read, attendance.read, payroll.read + analytics.fot.read). Только system_admin (Q-A1).
+  ANALYTICS_KPI_READ: 'analytics.kpi.read',
+  ANALYTICS_EMPLOYEES_READ: 'analytics.employees.read',
+
+  // ОПиУ, расходы, снимки периодов (ТЗ 2.5.16, 2.5.8; ADR-062, ADR-067; этап 7, пакет E). Суммы ФОТ
+  // дополнительно требуют payroll.read + analytics.fot.read. Назначение ролям — только system_admin (Q-A1).
+  PNL_READ: 'pnl.read',
+  PNL_FIX: 'pnl.fix',
+  PNL_SETTINGS_MANAGE: 'pnl.settings.manage',
+  EXPENSES_READ: 'expenses.read',
+  EXPENSES_MANAGE: 'expenses.manage',
+  EXPENSES_PAYROLL_MANUAL: 'expenses.payroll_manual',
+  EXPENSE_CATEGORIES_MANAGE: 'expense_categories.manage',
+
+  // Франчайзинг, ядро (ТЗ 2.5.9, 2.5.10, 2.5.13; этап 7, пакет F). Реестр регистраций, пакеты и назначение
+  // пакета, утверждение, статус — только область «Сеть» (проверка на сервере). franchise.read в области
+  // ОРГАНИЗАЦИЯ даёт франчайзи просмотр собственной карточки и пакета. Назначение ролям — только system_admin (Q-FR-04).
+  FRANCHISE_READ: 'franchise.read',
+  FRANCHISE_REGISTRATIONS_READ: 'franchise.registrations.read',
+  FRANCHISE_REGISTRATIONS_MANAGE: 'franchise.registrations.manage',
+  FRANCHISE_REGISTRATIONS_REVIEW: 'franchise.registrations.review',
+  FRANCHISE_APPROVE: 'franchise.approve',
+  FRANCHISE_PACKAGES_MANAGE: 'franchise.packages.manage',
+  FRANCHISE_PROFILE_MANAGE: 'franchise.profile.manage',
+  FRANCHISE_STATUS_MANAGE: 'franchise.status.manage',
+
+  // Роялти франчайзи (ТЗ 2.5.9, 2.5.12; этап 7, пакет G; ADR-065). Модуль «franchise» — ядро (не отключается
+  // пакетом). royalty.read в области ОРГАНИЗАЦИЯ — только собственные начисления; расчёт, оплаты и корректировки —
+  // только область «Сеть» (проверка на сервере). Назначение ролям — только system_admin (Q-FR-04).
+  ROYALTY_READ: 'royalty.read',
+  ROYALTY_CALCULATE: 'royalty.calculate',
+  ROYALTY_PAYMENTS_MANAGE: 'royalty.payments.manage',
+  ROYALTY_ADJUST: 'royalty.adjust',
+
+  // Выгрузка ОПиУ и снимки аналитики (ТЗ 2.5.8, 2.5.16; этап 7, пакет G). Назначение ролям — только system_admin.
+  PNL_EXPORT: 'pnl.export',
+  ANALYTICS_SNAPSHOTS_READ: 'analytics.snapshots.read',
+  ANALYTICS_SNAPSHOTS_MANAGE: 'analytics.snapshots.manage',
+
+  // Отчётность франчайзи, сроки, ограниченный режим (ТЗ 2.5.12, 2.5.18; этап 7, пакет H; ADR-066, ADR-068).
+  // Модуль «franchise» — ядро (не отключается пакетом): франчайзи не может потерять возможность сдать отчёт.
+  // reports.read/submit — область организации (свои отчёты) или «Сеть»; review, типы, настройки и ограничения —
+  // только область «Сеть» (проверка на сервере). Назначение ролям — только system_admin (Q-FR-04).
+  FRANCHISE_REPORTS_READ: 'franchise.reports.read',
+  FRANCHISE_REPORTS_SUBMIT: 'franchise.reports.submit',
+  FRANCHISE_REPORTS_REVIEW: 'franchise.reports.review',
+  FRANCHISE_REPORT_TYPES_MANAGE: 'franchise.report_types.manage',
+  FRANCHISE_REPORTS_SETTINGS_MANAGE: 'franchise.reports.settings.manage',
+  FRANCHISE_RESTRICTIONS_MANAGE: 'franchise.restrictions.manage',
+
+  // Путь запуска и исполнение пакета (ТЗ 2.5.17; этап 7, пакет I; ADR-069). Модуль «franchise» — ядро.
+  // read/manage — область организации (своя) или «Сеть»; approve и запись передач/изменений пакета — только «Сеть».
+  // confirm (получение, активация) — область организации или «Сеть». Назначение ролям — только system_admin (Q-FR-04).
+  FRANCHISE_LAUNCH_READ: 'franchise.launch.read',
+  FRANCHISE_LAUNCH_MANAGE: 'franchise.launch.manage',
+  FRANCHISE_LAUNCH_APPROVE: 'franchise.launch.approve',
+  FRANCHISE_FULFILLMENT_READ: 'franchise.fulfillment.read',
+  FRANCHISE_FULFILLMENT_MANAGE: 'franchise.fulfillment.manage',
+  FRANCHISE_FULFILLMENT_CONFIRM: 'franchise.fulfillment.confirm',
+
+  // Конструктор чек-листов, стандарты и аудиты (ТЗ 2.5.8, 2.5.11, 2.5.12; этап 7, пакет J; ADR-070).
+  // Модуль «checklists» — функция пакета `checklists`; «standards» и «audits» — ядро (ГО контролирует франчайзи
+  // независимо от пакета). Назначение ролям — только system_admin через seed (Q-FR-04).
+  CHECKLISTS_TEMPLATES_MANAGE: 'checklists.templates.manage',
+  CHECKLISTS_READ: 'checklists.read',
+  CHECKLISTS_EXECUTE: 'checklists.execute',
+  STANDARDS_READ: 'standards.read',
+  STANDARDS_MANAGE: 'standards.manage',
+  AUDITS_READ: 'audits.read',
+  AUDITS_CONDUCT: 'audits.conduct',
+  AUDITS_MANAGE: 'audits.manage',
+
+  // Библиотека, академия и тайм-трекер (ТЗ 2.5.6, 2.5.12; этап 7, пакет K; ADR-071…ADR-073).
+  // Модули «library» и «academy» — функции пакета (`library`, `academy`), «timesheet» входит в функцию `employees`.
+  // Назначение ролям — только system_admin через seed (Q-FR-04, Q-AC-01).
+  LIBRARY_READ: 'library.read',
+  LIBRARY_MANAGE: 'library.manage',
+  ACADEMY_READ: 'academy.read',
+  ACADEMY_MANAGE: 'academy.manage',
+  ACADEMY_ASSIGN: 'academy.assign',
+  ACADEMY_ATTEST: 'academy.attest',
+  TIMESHEET_READ: 'timesheet.read',
+  TIMESHEET_MANAGE: 'timesheet.manage',
+  TIMESHEET_SELF: 'timesheet.self',
+
+  // Пакет L (этап 7; ТЗ 2.5.10, 2.5.11, 2.5.13, 2.5.15; ADR-074…ADR-078). Реестр интеграций, API-клиенты —
+  // модуль «integrations» (функция пакета `integrations`); сетевой контроль, карточка, рекомендации и обращения —
+  // модуль «franchise» (ядро). Назначение ролям — только system_admin через seed (Q-FR-04).
+  INTEGRATIONS_REGISTRY_READ: 'integrations.registry.read',
+  INTEGRATIONS_REGISTRY_MANAGE: 'integrations.registry.manage',
+  INTEGRATIONS_QUEUES_READ: 'integrations.queues.read',
+  API_CLIENTS_MANAGE: 'api_clients.manage',
+  FRANCHISE_NETWORK_READ: 'franchise.network.read',
+  FRANCHISE_OVERVIEW_READ: 'franchise.overview.read',
+  FRANCHISE_RECOMMENDATIONS_READ: 'franchise.recommendations.read',
+  FRANCHISE_RECOMMENDATIONS_MANAGE: 'franchise.recommendations.manage',
+  FRANCHISE_RECOMMENDATIONS_RESPOND: 'franchise.recommendations.respond',
+  FRANCHISE_APPEALS_READ: 'franchise.appeals.read',
+  FRANCHISE_APPEALS_CREATE: 'franchise.appeals.create',
+  FRANCHISE_APPEALS_ANSWER: 'franchise.appeals.answer',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -698,7 +810,7 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
     code: PERMISSIONS.PAYROLL_TAXES_APPROVE,
     module: 'payroll',
     description:
-      'Утверждение налогов, отчислений и удержаний справочника: без утверждения расчёт не применяет их автоматически (Q-PAY-06)',
+      'Утверждение налогов, отчислений и удержаний справочника: без утверждения расчёт не применяет их автоматически',
   },
   {
     code: PERMISSIONS.PAYROLL_ATTRIBUTION_READ,
@@ -798,6 +910,414 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
     module: 'children',
     description:
       'Полный жизненный цикл ребёнка (пробное → абонементы → отчисление) и причины ухода; события видны по правам их модулей (ТЗ 2.4.1)',
+  },
+  {
+    code: PERMISSIONS.ANALYTICS_REPORTS_READ,
+    module: 'analytics',
+    description:
+      'Базовые отчёты ТЗ 2.5.1 (каталог, запуск, детализация) в своей области; наборы данных — по правам источника',
+  },
+  {
+    code: PERMISSIONS.ANALYTICS_REPORTS_EXPORT,
+    module: 'analytics',
+    description:
+      'Выгрузка отчётов аналитики в Excel (с повторной проверкой прав и области; фоновые выгрузки)',
+  },
+  {
+    code: PERMISSIONS.ANALYTICS_REPORT_TEMPLATES_MANAGE,
+    module: 'analytics',
+    description: 'Личные шаблоны отчётов: создание, изменение, архивация (ТЗ 2.5.1)',
+  },
+  {
+    code: PERMISSIONS.ANALYTICS_BUILDER_USE,
+    module: 'analytics',
+    description:
+      'Конструктор показателей: произвольные отчёты по белому списку каталога (ТЗ 2.5.8)',
+  },
+  {
+    code: PERMISSIONS.ANALYTICS_FOT_READ,
+    module: 'analytics',
+    description:
+      'Показатели ФОТ (зарплатные суммы) в отчётах и конструкторе; дополнительно требуется payroll.read организации (ТЗ 2.5.4)',
+  },
+  {
+    code: PERMISSIONS.ANALYTICS_KPI_READ,
+    module: 'analytics',
+    description:
+      'Управленческая панель KPI (ТЗ 2.5.2, 2.5.4, 2.5.5, 2.5.7): карточки, таблицы филиалов и групп, рейтинги мощности; значения — по правам источников',
+  },
+  {
+    code: PERMISSIONS.ANALYTICS_EMPLOYEES_READ,
+    module: 'analytics',
+    description:
+      'Аналитика сотрудников по категориям Тренеры/Администраторы/МОПы/Другие (ТЗ 2.5.6); зарплатные суммы — только с analytics.fot.read',
+  },
+  {
+    code: PERMISSIONS.PNL_READ,
+    module: 'analytics',
+    description:
+      'Управленческий ОПиУ и «Отчёт по выручке для ОПиУ» (ТЗ 2.5.16) в своей области; суммы ФОТ — дополнительно права на просмотр зарплаты и ФОТ в аналитике, расходы — право на просмотр расходов',
+  },
+  {
+    code: PERMISSIONS.PNL_FIX,
+    module: 'analytics',
+    description:
+      'Кнопка «Зафиксировать»: неизменяемый снимок ОПиУ месяца без блокировки операций; только область организации (ТЗ 2.5.16)',
+  },
+  {
+    code: PERMISSIONS.PNL_SETTINGS_MANAGE,
+    module: 'analytics',
+    description:
+      'Настройка распределения общесетевых расходов (метод на согласовании с заказчиком)',
+  },
+  {
+    code: PERMISSIONS.EXPENSES_READ,
+    module: 'analytics',
+    description: 'Реестр расходов и справочник статей в своей области (ТЗ 2.5.16)',
+  },
+  {
+    code: PERMISSIONS.EXPENSES_MANAGE,
+    module: 'analytics',
+    description:
+      'Ввод расходов в реестр и сторно (записи неизменяемы; общесетевой расход — только область организации)',
+  },
+  {
+    code: PERMISSIONS.EXPENSES_PAYROLL_MANUAL,
+    module: 'analytics',
+    description:
+      'Повторный ручной ввод уже учтённой зарплаты по зарплатной статье и создание зарплатных статей (ТЗ 2.5.16: «по определённой роли»)',
+  },
+  {
+    code: PERMISSIONS.EXPENSE_CATEGORIES_MANAGE,
+    module: 'analytics',
+    description: 'Справочник статей расходов: добавление, переименование, архивация (ТЗ 2.5.16)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_READ,
+    module: 'franchise',
+    description:
+      'Карточка франчайзи, его пакет и история; в области «Сеть» — реестр всех франчайзи, в области организации — только своя карточка (ТЗ 2.5.9, 2.5.13)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_REGISTRATIONS_READ,
+    module: 'franchise',
+    description: 'Заявки на подключение франчайзи и их документы (область «Сеть», ТЗ 2.5.9)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_REGISTRATIONS_MANAGE,
+    module: 'franchise',
+    description:
+      'Создание и заполнение заявки по шагам, загрузка документов, отправка на проверку (область «Сеть»)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_REGISTRATIONS_REVIEW,
+    module: 'franchise',
+    description: 'Взять заявку на проверку документов (головной офис, ТЗ 2.5.9)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_APPROVE,
+    module: 'franchise',
+    description:
+      'Подтвердить или отклонить заявку франчайзи после проверки документов; подтверждение создаёт организацию и филиалы',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_PACKAGES_MANAGE,
+    module: 'franchise',
+    description:
+      'Пакеты франшизы, их версии (функции и параметры роялти) и назначение версии организации (область «Сеть»)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_PROFILE_MANAGE,
+    module: 'franchise',
+    description:
+      'Редактирование юридических данных, договора и ответственного франчайзи (ТЗ 2.5.13)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_STATUS_MANAGE,
+    module: 'franchise',
+    description:
+      'Смена статуса франчайзи Активен/Приостановлен/Архив с причиной (область «Сеть»; влияние на доступ — на согласовании с заказчиком)',
+  },
+  {
+    code: PERMISSIONS.ROYALTY_READ,
+    module: 'franchise',
+    description:
+      'Реестр роялти: начисления, корректировки, оплаты и долг; в области «Сеть» — все франчайзи, в области организации — только свои (ТЗ 2.5.9, 2.5.12)',
+  },
+  {
+    code: PERMISSIONS.ROYALTY_CALCULATE,
+    module: 'franchise',
+    description:
+      'Расчёт роялти за закрытый месяц и фиксация снимка (область «Сеть»; повтор не создаёт вторую запись)',
+  },
+  {
+    code: PERMISSIONS.ROYALTY_PAYMENTS_MANAGE,
+    module: 'franchise',
+    description:
+      'Регистрация фактических оплат роялти и их сторно с причиной (область «Сеть»; идемпотентно, без переплаты)',
+  },
+  {
+    code: PERMISSIONS.ROYALTY_ADJUST,
+    module: 'franchise',
+    description:
+      'Корректировка рассчитанного роялти (±, причина обязательна); исходный снимок не изменяется (область «Сеть»)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_REPORTS_READ,
+    module: 'franchise',
+    description:
+      'Отчётность франчайзи: отчёты, их статусы, история, файлы и состояние ограниченного режима; в области «Сеть» — все франчайзи, в области организации — только свои (ТЗ 2.5.12, 2.5.18)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_REPORTS_SUBMIT,
+    module: 'franchise',
+    description:
+      'Сдача отчётов франчайзи: файлы, комментарии, отправка и повторная отправка после доработки, смена ответственного (область организации или «Сеть»)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_REPORTS_REVIEW,
+    module: 'franchise',
+    description:
+      'Проверка отчётов головным офисом: взять на проверку, вернуть на доработку (с комментарием), принять; только область «Сеть» (ТЗ 2.5.12, 2.5.18)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_REPORT_TYPES_MANAGE,
+    module: 'franchise',
+    description:
+      'Типы отчётов франчайзи (периодичность, правило срока, обязательность, комплектность) и создание отчётов вручную (область «Сеть»)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_REPORTS_SETTINGS_MANAGE,
+    module: 'franchise',
+    description:
+      'Настройки сроков отчётности и SLA головного офиса: день срока, срок доработки, срок ответа ГО, эскалация, напоминания (администратор системы)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_RESTRICTIONS_MANAGE,
+    module: 'franchise',
+    description:
+      'Ручное снятие ограниченного режима франчайзи с причиной и сроком действия и досрочный отзыв снятия (область «Сеть», ТЗ 2.5.18)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_LAUNCH_READ,
+    module: 'franchise',
+    description:
+      'Путь запуска франчайзи: этапы, история решений, файлы и задачи этапов (своя организация или «Сеть», ТЗ 2.5.17)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_LAUNCH_MANAGE,
+    module: 'franchise',
+    description:
+      'Путь запуска: начать путь и этап, ответственный и плановая дата, задачи и файлы этапа, передача этапа на проверку (организация франчайзи или «Сеть»)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_LAUNCH_APPROVE,
+    module: 'franchise',
+    description:
+      'Подтверждение этапов пути запуска головным офисом: согласовать, завершить, вернуть в работу, признак обязательности; только область «Сеть» (ТЗ 2.5.17)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_FULFILLMENT_READ,
+    module: 'franchise',
+    description:
+      'Исполнение пакета: положено, передано, получено, остаток, передачи, акты и их выгрузка (своя организация или «Сеть», ТЗ 2.5.17)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_FULFILLMENT_MANAGE,
+    module: 'franchise',
+    description:
+      'Исполнение пакета: регистрация передач, аннулирование неподтверждённых, изменение пакета по организации, формирование актов; только область «Сеть»',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_FULFILLMENT_CONFIRM,
+    module: 'franchise',
+    description:
+      'Подтверждение получения передачи (для цифрового доступа — подтверждённая активация) получателем (организация франчайзи или «Сеть»)',
+  },
+  {
+    code: PERMISSIONS.CHECKLISTS_TEMPLATES_MANAGE,
+    module: 'checklists',
+    description:
+      'Конструктор чек-листов: шаблоны, разделы и пункты, публикация версий, архив и назначения (область шаблона: «Сеть» — сетевые, организация — свои; ТЗ 2.5.8)',
+  },
+  {
+    code: PERMISSIONS.CHECKLISTS_READ,
+    module: 'checklists',
+    description:
+      'Просмотр шаблонов (сетевые и своей организации) и прохождений чек-листов в своей области, сводка выполнения',
+  },
+  {
+    code: PERMISSIONS.CHECKLISTS_EXECUTE,
+    module: 'checklists',
+    description:
+      'Прохождение чек-листов: начать, ответить на пункты, приложить файлы и подпись-подтверждение, завершить (свои прохождения в области)',
+  },
+  {
+    code: PERMISSIONS.STANDARDS_READ,
+    module: 'standards',
+    description:
+      'Реестр стандартов бренда и их версий (сетевой ресурс: видят все области, включая франчайзи; ТЗ 2.5.12)',
+  },
+  {
+    code: PERMISSIONS.STANDARDS_MANAGE,
+    module: 'standards',
+    description: 'Ведение реестра стандартов: создание, новые версии, архив; только область «Сеть»',
+  },
+  {
+    code: PERMISSIONS.AUDITS_READ,
+    module: 'audits',
+    description:
+      'Аудиты стандартов, замечания и нарушения (в том числе критические) и сводка результатов в своей области; для области «Сеть» — по всем франчайзи (ТЗ 2.5.11, 2.5.12)',
+  },
+  {
+    code: PERMISSIONS.AUDITS_CONDUCT,
+    module: 'audits',
+    description:
+      'Проведение аудитов: начать аудит филиала, ответить на пункты, зафиксировать замечания с подтверждающими файлами, завершить (создаёт задачи на исправление)',
+  },
+  {
+    code: PERMISSIONS.AUDITS_MANAGE,
+    module: 'audits',
+    description:
+      'Управление аудитами: статус замечаний (исправлено / принято), отмена чужих аудитов в своей области',
+  },
+  {
+    code: PERMISSIONS.PNL_EXPORT,
+    module: 'analytics',
+    description:
+      'Выгрузка отчёта о прибылях и убытках в Excel (ТЗ 2.5.16); ФОТ — дополнительно analytics.fot.read',
+  },
+  {
+    code: PERMISSIONS.ANALYTICS_SNAPSHOTS_READ,
+    module: 'analytics',
+    description: 'Просмотр зафиксированных снимков показателей периода (ТЗ 2.5.8)',
+  },
+  {
+    code: PERMISSIONS.ANALYTICS_SNAPSHOTS_MANAGE,
+    module: 'analytics',
+    description:
+      'Фиксация снимка показателей периода (неизменяемый, новая версия при повторной фиксации; ТЗ 2.5.8)',
+  },
+  {
+    code: PERMISSIONS.LIBRARY_READ,
+    module: 'library',
+    description:
+      'Библиотека материалов: просмотр и скачивание материалов своей области и сетевых материалов (с учётом аудитории материала; ТЗ 2.5.6, 2.5.12)',
+  },
+  {
+    code: PERMISSIONS.LIBRARY_MANAGE,
+    module: 'library',
+    description:
+      'Библиотека: разделы, материалы и версии (сетевые — только область «Сеть», материалы организации — своя организация); видит материалы любой аудитории',
+  },
+  {
+    code: PERMISSIONS.ACADEMY_READ,
+    module: 'academy',
+    description:
+      'Академия: каталог курсов (сетевые и своей организации), собственные назначения, прохождение курсов и тестов, сертификаты; сводки и назначения в своей области',
+  },
+  {
+    code: PERMISSIONS.ACADEMY_MANAGE,
+    module: 'academy',
+    description:
+      'Академия: курсы, состав, тесты и порог прохождения (сетевые — только область «Сеть»), публикация и архив',
+  },
+  {
+    code: PERMISSIONS.ACADEMY_ASSIGN,
+    module: 'academy',
+    description:
+      'Академия: назначение курсов сотрудникам (по сотруднику, роли, филиалу, организации) в своей области и отмена назначений',
+  },
+  {
+    code: PERMISSIONS.ACADEMY_ATTEST,
+    module: 'academy',
+    description:
+      'Академия: ручная запись аттестации сотрудника (результат и комментарий); только область «Сеть»',
+  },
+  {
+    code: PERMISSIONS.TIMESHEET_READ,
+    module: 'timesheet',
+    description:
+      'Тайм-трекер: просмотр записей рабочего времени сотрудников области, история исправлений, сравнение «план / факт»',
+  },
+  {
+    code: PERMISSIONS.TIMESHEET_MANAGE,
+    module: 'timesheet',
+    description:
+      'Тайм-трекер: ручной ввод записей и исправление времени сотрудников области (с причиной)',
+  },
+  {
+    code: PERMISSIONS.TIMESHEET_SELF,
+    module: 'timesheet',
+    description:
+      'Тайм-трекер: собственная отметка прихода и ухода (только для учётной записи, связанной с сотрудником)',
+  },
+  {
+    code: PERMISSIONS.INTEGRATIONS_REGISTRY_READ,
+    module: 'integrations',
+    description:
+      'Реестр интеграций организации: статусы, несекретные настройки (секреты не возвращаются), журнал синхронизации (ТЗ 2.5.15)',
+  },
+  {
+    code: PERMISSIONS.INTEGRATIONS_REGISTRY_MANAGE,
+    module: 'integrations',
+    description:
+      'Настройки и секреты провайдеров (только запись), включение/отключение, проверка соединения, повтор события (ТЗ 2.5.15)',
+  },
+  {
+    code: PERMISSIONS.INTEGRATIONS_QUEUES_READ,
+    module: 'integrations',
+    description:
+      'Мониторинг очередей: счётчики BullMQ и outbox, события в конечной ошибке (только область «Сеть»)',
+  },
+  {
+    code: PERMISSIONS.API_CLIENTS_MANAGE,
+    module: 'integrations',
+    description:
+      'Выпуск, ротация и отзыв ключей API для внешней CRM франчайзи (ТЗ 2.5.10); токен показывается один раз',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_NETWORK_READ,
+    module: 'franchise',
+    description:
+      'Контроль сети ГО: сравнение собственных и франчайзинговых филиалов, проблемы сети (только область «Сеть», ТЗ 2.5.11)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_OVERVIEW_READ,
+    module: 'franchise',
+    description:
+      'Обзор карточки франчайзи: выручка, посещаемость, продажи, качество, обучение, отчётность, предупреждения (ТЗ 2.5.13); блоки — по правам на источники',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_RECOMMENDATIONS_READ,
+    module: 'franchise',
+    description: 'Рекомендации ГО и ответы франчайзи: «Сеть» — все, организация — свои (ТЗ 2.5.12)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_RECOMMENDATIONS_MANAGE,
+    module: 'franchise',
+    description: 'Создание и отзыв рекомендаций ГО франчайзи (только область «Сеть»)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_RECOMMENDATIONS_RESPOND,
+    module: 'franchise',
+    description:
+      'Ответ франчайзи на рекомендацию: Принято / Отклонено / Принято с корректировками + комментарий (своя организация)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_APPEALS_READ,
+    module: 'franchise',
+    description: 'Обращения франчайзи в ГО: «Сеть» — все, организация — свои',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_APPEALS_CREATE,
+    module: 'franchise',
+    description: 'Создание обращения франчайзи в ГО и сообщений в нём (своя организация)',
+  },
+  {
+    code: PERMISSIONS.FRANCHISE_APPEALS_ANSWER,
+    module: 'franchise',
+    description: 'Ответ ГО на обращение и смена его статуса (только область «Сеть»)',
   },
 ];
 

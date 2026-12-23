@@ -1,3 +1,9 @@
+import { AcademyModule } from './modules/academy/academy.module.js';
+import { ChecklistsModule } from './modules/checklists/checklists.module.js';
+import { LibraryModule } from './modules/library/library.module.js';
+import { TimesheetModule } from './modules/timesheet/timesheet.module.js';
+import { FranchiseModule } from './modules/franchise/franchise.module.js';
+import { FranchiseNetworkModule } from './modules/franchise/network/franchise-network.module.js';
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_PIPE } from '@nestjs/core';
 import { LoggerModule } from 'nestjs-pino';
@@ -17,6 +23,9 @@ import { BranchesModule } from './modules/branches/branches.module.js';
 import { EmployeesModule } from './modules/employees/employees.module.js';
 import { PayrollModule } from './modules/payroll/payroll.module.js';
 import { AnalyticsModule } from './modules/analytics/analytics.module.js';
+import { KpiModule } from './modules/analytics/kpi/kpi.module.js';
+import { ReportsModule } from './modules/analytics/reports/reports.module.js';
+import { ManagementAccountingModule } from './modules/management-accounting/management-accounting.module.js';
 import { IntegrationsModule } from './modules/integrations/integrations.module.js';
 import { MyBaseModule } from './modules/children-parents/client-work/my-base/my-base.module.js';
 import { RanksModule } from './modules/ranks/ranks.controller.js';
@@ -60,6 +69,15 @@ import { UsersModule } from './modules/users/users.module.js';
     RanksModule,
     PayrollModule,
     AnalyticsModule,
+    ReportsModule,
+    ManagementAccountingModule,
+    FranchiseModule,
+    FranchiseNetworkModule,
+    ChecklistsModule,
+    LibraryModule,
+    AcademyModule,
+    TimesheetModule,
+    KpiModule,
     IntegrationsModule,
     MyBaseModule,
     SchedulerModule,

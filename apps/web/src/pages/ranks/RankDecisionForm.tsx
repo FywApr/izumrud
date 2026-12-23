@@ -1,3 +1,4 @@
+import { ControlledDateField } from '@/components/common/ControlledDateMonth';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { RankItemView } from '@izumrud/shared';
 import { useMutation } from '@tanstack/react-query';
@@ -69,7 +70,7 @@ export function RankDecisionForm({ item, onSubmit }: Props) {
             <Input maxLength={100} {...form.register('assignedRank')} />
           </FormField>
           <FormField label={m.decidedOn} required error={errors.decidedOn?.message}>
-            <Input type="date" {...form.register('decidedOn')} />
+            <ControlledDateField control={form.control} name="decidedOn" />
           </FormField>
         </div>
       ) : (

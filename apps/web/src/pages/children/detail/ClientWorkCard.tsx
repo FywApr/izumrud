@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import {
   CONTACT_TYPES,
   CONTACT_TYPE_LABELS,
@@ -374,11 +375,12 @@ function ContactDialog({ child, onClose }: { child: ChildDetail; onClose: () => 
             </Select>
           </Field>
           <Field label={m.work.nextActionAt} htmlFor="contact-next-at">
-            <Input
+            <DateField
+              invalidValue="raw"
+              clearable
               id="contact-next-at"
-              type="date"
               value={nextActionAt}
-              onChange={(e) => setNextActionAt(e.target.value)}
+              onChange={setNextActionAt}
             />
           </Field>
           <div className="sm:col-span-2">

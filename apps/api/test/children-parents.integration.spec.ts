@@ -11,6 +11,7 @@ import {
   resetDatabase,
   seedCatalog,
   type TestApp,
+  createFranchiseOrganization,
 } from './support/test-app.js';
 
 /** Синтетический ИИН с корректной контрольной цифрой. */
@@ -91,7 +92,7 @@ describe('Модуль «Дети и родители» (integration)', () => {
     const orgA = await t.prisma.organization.create({
       data: { name: 'Тестовая организация A', type: 'OWN' },
     });
-    const orgB = await t.prisma.organization.create({
+    const orgB = await createFranchiseOrganization(t.prisma, {
       data: { name: 'Тестовый франчайзи B', type: 'FRANCHISE' },
     });
     const a1 = await t.prisma.branch.create({

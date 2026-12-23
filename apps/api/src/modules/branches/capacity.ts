@@ -148,3 +148,47 @@ export function groupFill(groups: readonly { capacity: number; enrolled: number 
     freePlaces: groups.reduce((s, g) => s + Math.max(g.capacity - g.enrolled, 0), 0),
   };
 }
+
+export interface FreeInterval {
+  dayOfWeek: number;
+  startMinute: number;
+  endMinute: number;
+}
+
+const toMinutes = (hhmm: string): number => {
+  const [h, m] = hhmm.split(':').map(Number) as [number, number];
+  return h * 60 + m;
+};
+
+/**
+ * Свободные окна зала в недельном шаблоне (ТЗ 2.5.5, измеримые рекомендации): интервалы графика доступности
+ * минус занятые слоты регулярного расписания; окна короче `minMinutes` отбрасываются. Без графика — пусто
+ * (доступное время неизвестно, а не «весь день свободен»).
+ */
+export function freeWindows(
+  availability: WeeklySchedule | null,
+  slots: readonly { dayOfWeek: number; startMinute: number; endMinute: number }[],
+  minMinutes: number,
+): FreeInterval[] {
+  if (!availability) return [];
+  const out: FreeInterval[] = [];
+  for (const day of availability) {
+    const busy = slots
+      .filter((s) => s.dayOfWeek === day.dayOfWeek)
+      .map((s) => [s.startMinute, s.endMinute] as const)
+      .sort((a, b) => a[0] - b[0]);
+    for (const iv of day.intervals) {
+      let cursor = toMinutes(iv.from);
+      const end = toMinutes(iv.to);
+      for (const [bs, be] of busy) {
+        if (be <= cursor || bs >= end) continue;
+        if (bs - cursor >= minMinutes && bs > cursor)
+          out.push({ dayOfWeek: day.dayOfWeek, startMinute: cursor, endMinute: bs });
+        cursor = Math.max(cursor, be);
+      }
+      if (end - cursor >= minMinutes && end > cursor)
+        out.push({ dayOfWeek: day.dayOfWeek, startMinute: cursor, endMinute: end });
+    }
+  }
+  return out.sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.startMinute - b.startMinute);
+}

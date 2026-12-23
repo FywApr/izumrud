@@ -14,14 +14,30 @@ import {
   CrmWebhookController,
 } from './crm/crm.controller.js';
 import { SecretBoxService } from './crm/secret-box.service.js';
+import { ApiClientsController } from './api-clients/api-clients.controller.js';
+import { ApiClientsService } from './api-clients/api-clients.service.js';
+import { ApiKeyGuard, ApiKeyThrottlerGuard } from './api-clients/api-key.guard.js';
+import { ExternalApiController } from './api-clients/external-api.controller.js';
+import { ExternalApiService } from './api-clients/external-api.service.js';
+import { QueueMonitorService } from './registry/queue-monitor.service.js';
+import { RegistryController } from './registry/registry.controller.js';
+import { RegistryService } from './registry/registry.service.js';
 
 /**
- * Интеграции с внешними системами. Сейчас — CRM (ТЗ 2.4.4, 2.4.5; фаза B12): AmoCRM-адаптер
- * (каркас, не проверен с реальным аккаунтом) и NotConnected по умолчанию; Bitrix24 — следующий этап.
+ * Интеграции с внешними системами. CRM (ТЗ 2.4.4, 2.4.5; фаза B12): AmoCRM-адаптер (каркас, не проверен с
+ * реальным аккаунтом) и NotConnected по умолчанию; Bitrix24 — следующий этап. Пакет L (этап 7): единый реестр
+ * интеграций и мониторинг очередей (ТЗ 2.5.15, ADR-074), внешний API для CRM франчайзи (ТЗ 2.5.10, ADR-078).
  */
 @Module({
   imports: [ChildrenParentsModule],
-  controllers: [CrmIntegrationController, ChildCrmController, CrmWebhookController],
+  controllers: [
+    CrmIntegrationController,
+    ChildCrmController,
+    CrmWebhookController,
+    RegistryController,
+    ApiClientsController,
+    ExternalApiController,
+  ],
   providers: [
     SecretBoxService,
     CrmAdapterRegistry,
@@ -32,6 +48,12 @@ import { SecretBoxService } from './crm/secret-box.service.js';
     CrmEventsService,
     CrmActionsService,
     CrmWebhookService,
+    RegistryService,
+    QueueMonitorService,
+    ApiClientsService,
+    ApiKeyGuard,
+    ApiKeyThrottlerGuard,
+    ExternalApiService,
   ],
   exports: [
     CrmOutboxService,

@@ -14,6 +14,7 @@ import {
   resetDatabase,
   seedCatalog,
   type TestApp,
+  createFranchiseOrganization,
 } from './support/test-app.js';
 
 const P = PERMISSIONS;
@@ -77,7 +78,7 @@ describe('Доработка «Дети и родители» (ТЗ 2.1.28–2.1
     const orgA = await t.prisma.organization.create({
       data: { name: 'Организация A', type: 'OWN' },
     });
-    const orgB = await t.prisma.organization.create({
+    const orgB = await createFranchiseOrganization(t.prisma, {
       data: { name: 'Франчайзи B', type: 'FRANCHISE' },
     });
     const a1 = await t.prisma.branch.create({

@@ -13,6 +13,7 @@ import { PERMISSIONS, type PermissionCode } from '@izumrud/shared';
 import argon2 from 'argon2';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { ARGON2_OPTIONS, PASSWORD_MIN_LENGTH } from '../src/modules/auth/password.service.js';
+import { seedE2eFranchise } from './seed-e2e-franchise.js';
 
 try {
   const { config: loadEnv } = await import('dotenv');
@@ -246,6 +247,8 @@ async function main(): Promise<void> {
     const createdFamilies = await seedDemoFamilies(prisma, org.id, [b1.id, b2.id]);
     const catalog = await seedDemoCatalog(prisma, org.id, [b1.id, b2.id]);
     const templates = await seedDemoTemplates(prisma);
+    // Тестовые роли франчайзинга создаются ТОЛЬКО в БД с суффиксом `_e2e` (см. seed-e2e-franchise.ts).
+    console.log(`E2E-роли франчайзинга: ${await seedE2eFranchise(prisma, databaseUrl)}`);
     console.log(
       `Демо-данные готовы: ${ORG_NAME}; пользователь ${email} (филиал «${BRANCH_1}»)` +
         (createdFamilies ? `; добавлено семей: ${createdFamilies}` : '') +

@@ -1,3 +1,4 @@
+import { MonthField } from '@/components/common/MonthField';
 import { PAY_TYPE_LABELS, PERMISSIONS, type PayType } from '@izumrud/shared';
 import { useQuery } from '@tanstack/react-query';
 import { FileLock2 } from 'lucide-react';
@@ -7,7 +8,6 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { FilterSelect } from '@/components/common/FilterSelect';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { employeesApi } from '@/shared/api/employees-api';
 import { toApiError } from '@/shared/api/errors';
@@ -98,23 +98,23 @@ export function ReportsTab() {
         ) : null}
         <div className="space-y-1.5">
           <Label htmlFor="reports-month">{pay.acc.period.month}</Label>
-          <Input
+          <MonthField
+            size="lg"
             id="reports-month"
-            type="month"
+            label={pay.acc.period.month}
             value={month}
             max={currentMonth()}
-            onChange={(e) =>
-              MONTH_RE.test(e.target.value) &&
+            onChange={(v) =>
+              MONTH_RE.test(v) &&
               setParams(
                 (prev) => {
                   const next = new URLSearchParams(prev);
-                  next.set('amonth', e.target.value);
+                  next.set('amonth', v);
                   return next;
                 },
                 { replace: true },
               )
             }
-            className="h-12 rounded-xl"
           />
         </div>
       </div>

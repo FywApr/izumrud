@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import {
   EMPLOYEE_ABSENCE_KINDS,
   type EmployeeAbsenceKind,
@@ -92,15 +93,10 @@ function CreateDialog({
             />
           </FormField>
           <FormField label={t.dateFrom} required>
-            <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+            <DateField clearable value={dateFrom} onChange={setDateFrom} />
           </FormField>
           <FormField label={t.dateTo} required error={datesInvalid ? t.datesInvalid : undefined}>
-            <Input
-              type="date"
-              min={dateFrom}
-              value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
-            />
+            <DateField clearable min={dateFrom} value={dateTo} onChange={setDateTo} />
           </FormField>
           <FormField label={t.basis} className="sm:col-span-2">
             <Input maxLength={500} value={basis} onChange={(e) => setBasis(e.target.value)} />

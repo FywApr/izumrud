@@ -1,4 +1,4 @@
-import { Input } from '@/components/ui/input';
+import { DateField } from '@/components/common/DateField';
 import { Label } from '@/components/ui/label';
 import { useMessages } from '@/shared/i18n';
 
@@ -18,24 +18,24 @@ export function PeriodFields({
         <Label htmlFor="an-from" className="text-[11px] text-muted-foreground">
           {t.from}
         </Label>
-        <Input
+        <DateField
+          clearable
           id="an-from"
-          type="date"
           className="h-12"
           value={from}
-          onChange={(e) => e.target.value && onChange('from', e.target.value)}
+          onChange={(v) => v && onChange('from', v)}
         />
       </div>
       <div className="space-y-1">
         <Label htmlFor="an-to" className="text-[11px] text-muted-foreground">
           {t.to}
         </Label>
-        <Input
+        <DateField
+          clearable
           id="an-to"
-          type="date"
           className="h-12"
           value={to}
-          onChange={(e) => e.target.value && onChange('to', e.target.value)}
+          onChange={(v) => v && onChange('to', v)}
         />
       </div>
     </>

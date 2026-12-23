@@ -74,11 +74,33 @@ export class ChildrenRepository {
     skip: number,
     take: number,
   ): Promise<{ total: number; rows: ChildListRow[] }> {
-    const [total, rows] = await this.prisma.$transaction([
-      this.prisma.child.count({ where }),
-      this.prisma.child.findMany({ where, orderBy, skip, take, select: CHILD_LIST_SELECT }),
-    ]);
+    // Чтение без транзакции: при READ COMMITTED пакетная транзакция не давала общего снимка, а лишь
+    // удерживала соединение пула на оба запроса и упиралась в `maxWait` старта транзакции под нагрузкой.
+    const total = await this.prisma.child.count({ where });
+    const rows = await this.prisma.child.findMany({
+      where,
+      orderBy,
+      skip,
+      take,
+      select: CHILD_LIST_SELECT,
+    });
     return { total, rows };
+  }
+
+  /**
+   * Дети, у которых есть родитель, подходящий под условие `parent`. Используется поиском: условие
+   * «OR EXISTS(родитель…)» мешает планировщику применить trigram-индексы ФИО/кода ребёнка, поэтому
+   * совпадения по родителям (по своему trigram-индексу) разворачиваются в список идентификаторов.
+   * Возвращает null, если совпадений больше `limit` (тогда поиск использует исходное EXISTS-условие).
+   */
+  async childIdsByParent(parent: Prisma.ParentWhereInput, limit: number): Promise<string[] | null> {
+    const rows = await this.prisma.childParentRelation.findMany({
+      where: { parent },
+      select: { childId: true },
+      take: limit + 1,
+    });
+    if (rows.length > limit) return null;
+    return [...new Set(rows.map((r) => r.childId))];
   }
 
   /** Текущий рабочий статус (последняя запись истории) для детей; ключ — childId. */

@@ -36,6 +36,8 @@ export const ERROR_CODES = [
   'TEMPLATE_NOT_UPLOADED',
   'PAYLOAD_TOO_LARGE',
   'UNSUPPORTED_MEDIA_TYPE',
+  /** 409: ограниченный режим франчайзи (просрочен обязательный отчёт): создание филиала и запуск процессов пакета заблокированы. */
+  'FRANCHISE_RESTRICTED',
   'TOO_MANY_REQUESTS',
   'SERVICE_UNAVAILABLE',
   'INTERNAL_ERROR',

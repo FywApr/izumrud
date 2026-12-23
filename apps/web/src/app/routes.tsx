@@ -7,71 +7,264 @@ import {
   RequireAuth,
   RequirePermission,
 } from '@/shared/auth/route-guards';
-import { DashboardPage } from '@/pages/DashboardPage';
-import { LoginPage } from '@/pages/LoginPage';
-import { ChangePasswordPage } from '@/pages/account/ChangePasswordPage';
-import { ChildCreatePage } from '@/pages/children/ChildCreatePage';
-import { ChildDetailPage } from '@/pages/children/ChildDetailPage';
-import { ChildrenListPage } from '@/pages/children/ChildrenListPage';
-import { EnrollmentCreatePage } from '@/pages/enrollments/EnrollmentCreatePage';
-import { TariffDetailPage } from '@/pages/enrollments/TariffDetailPage';
-import { TariffsPage } from '@/pages/enrollments/TariffsPage';
-import { GroupsPage } from '@/pages/groups/GroupsPage';
-import { GroupDetailPage } from '@/pages/groups/GroupDetailPage';
-import { HallPage } from '@/pages/groups/HallPage';
-import { SchedulePage } from '@/pages/schedule/SchedulePage';
-import { MyEarningsBasisPage } from '@/pages/payroll/attribution/MyEarningsBasisPage';
-import { MyPayslipsPage } from '@/pages/me/payslips/MyPayslipsPage';
-import { PayrollPage } from '@/pages/payroll/PayrollPage';
-import { RankApplicationPage } from '@/pages/ranks/RankApplicationPage';
-import { RankNewPage } from '@/pages/ranks/RankNewPage';
-import { RanksListPage } from '@/pages/ranks/RanksListPage';
-import { SubstitutionsPage } from '@/pages/schedule/substitutions/SubstitutionsPage';
-import { AttendancePage } from '@/pages/attendance/AttendancePage';
-import { TrialsPage } from '@/pages/trials/TrialsPage';
-import { ChargeDetailPage } from '@/pages/finance/ChargeDetailPage';
-import { FinancePage } from '@/pages/finance/FinancePage';
-import { ServiceDetailPage } from '@/pages/services/ServiceDetailPage';
-import { RiskSettingsPage } from '@/pages/settings/RiskSettingsPage';
-import { TaskSettingsPage } from '@/pages/settings/TaskSettingsPage';
-import { WorkStatusesSettingsPage } from '@/pages/settings/WorkStatusesSettingsPage';
-import { LeaveReasonsSettingsPage } from '@/pages/settings/LeaveReasonsSettingsPage';
-import { LeaveReasonsReportPage } from '@/pages/children/lifecycle/LeaveReasonsReportPage';
-import { TemplatesSettingsPage } from '@/pages/settings/TemplatesSettingsPage';
-import { TaskDetailPage } from '@/pages/tasks/TaskDetailPage';
-import { TasksPage } from '@/pages/tasks/TasksPage';
-import { ParentCreatePage } from '@/pages/parents/ParentCreatePage';
-import { ParentDetailPage } from '@/pages/parents/ParentDetailPage';
-import { ParentsListPage } from '@/pages/parents/ParentsListPage';
 import { NotFoundPage, RouteErrorPage } from '@/pages/NotFoundPage';
-import { BranchDetailPage } from '@/pages/branches/BranchDetailPage';
-import { BranchesListPage } from '@/pages/branches/BranchesListPage';
-import { AuditLogPage } from '@/pages/settings/AuditLogPage';
-import { ProfileSettingsPage } from '@/pages/settings/ProfileSettingsPage';
-import { RolesSettingsPage } from '@/pages/settings/RolesSettingsPage';
-import { SecuritySettingsPage } from '@/pages/settings/SecuritySettingsPage';
-import { SettingsLayout } from '@/pages/settings/SettingsLayout';
-import { CrmBulkPage } from '@/pages/settings/integrations/CrmBulkPage';
-import { CrmJournalPage } from '@/pages/settings/integrations/CrmJournalPage';
-import {
-  IntegrationsIndex,
-  IntegrationsLayout,
-} from '@/pages/settings/integrations/IntegrationsLayout';
-import { EmployeeDetailPage } from '@/pages/employees/EmployeeDetailPage';
-import { EmployeesAnalyticsPage } from '@/pages/employees/EmployeesAnalyticsPage';
-import { EmployeesListPage } from '@/pages/employees/EmployeesListPage';
-import {
-  DepartmentsSettingsPage,
-  PositionsSettingsPage,
-} from '@/pages/employees/settings/DirectorySettingsPage';
-import { HrSettingsPage } from '@/pages/employees/settings/HrSettingsPage';
+import { lazyPage } from './lazy-page';
+import { RouteSuspense } from './route-suspense';
 
-import { ClientWorkAnalyticsPage } from '@/pages/analytics/ClientWorkAnalyticsPage';
-import { MyBasePage } from '@/pages/my-base/MyBasePage';
-import { CareSettingsPage } from '@/pages/my-base/CareSettingsPage';
-import { CoachAnalyticsDetailPage } from '@/pages/analytics/CoachAnalyticsDetailPage';
-import { CoachesAnalyticsPage } from '@/pages/analytics/CoachesAnalyticsPage';
-import { MyCoachDashboardPage } from '@/pages/analytics/MyCoachDashboardPage';
+const DashboardPage = lazyPage(() => import('@/pages/DashboardPage'), 'DashboardPage');
+const LoginPage = lazyPage(() => import('@/pages/LoginPage'), 'LoginPage');
+const ChangePasswordPage = lazyPage(
+  () => import('@/pages/account/ChangePasswordPage'),
+  'ChangePasswordPage',
+);
+const ChildCreatePage = lazyPage(
+  () => import('@/pages/children/ChildCreatePage'),
+  'ChildCreatePage',
+);
+const ChildDetailPage = lazyPage(
+  () => import('@/pages/children/ChildDetailPage'),
+  'ChildDetailPage',
+);
+const ChildrenListPage = lazyPage(
+  () => import('@/pages/children/ChildrenListPage'),
+  'ChildrenListPage',
+);
+const EnrollmentCreatePage = lazyPage(
+  () => import('@/pages/enrollments/EnrollmentCreatePage'),
+  'EnrollmentCreatePage',
+);
+const TariffDetailPage = lazyPage(
+  () => import('@/pages/enrollments/TariffDetailPage'),
+  'TariffDetailPage',
+);
+const TariffsPage = lazyPage(() => import('@/pages/enrollments/TariffsPage'), 'TariffsPage');
+const GroupsPage = lazyPage(() => import('@/pages/groups/GroupsPage'), 'GroupsPage');
+const GroupDetailPage = lazyPage(() => import('@/pages/groups/GroupDetailPage'), 'GroupDetailPage');
+const HallPage = lazyPage(() => import('@/pages/groups/HallPage'), 'HallPage');
+const SchedulePage = lazyPage(() => import('@/pages/schedule/SchedulePage'), 'SchedulePage');
+const MyEarningsBasisPage = lazyPage(
+  () => import('@/pages/payroll/attribution/MyEarningsBasisPage'),
+  'MyEarningsBasisPage',
+);
+const MyPayslipsPage = lazyPage(
+  () => import('@/pages/me/payslips/MyPayslipsPage'),
+  'MyPayslipsPage',
+);
+const PayrollPage = lazyPage(() => import('@/pages/payroll/PayrollPage'), 'PayrollPage');
+const RankApplicationPage = lazyPage(
+  () => import('@/pages/ranks/RankApplicationPage'),
+  'RankApplicationPage',
+);
+const RankNewPage = lazyPage(() => import('@/pages/ranks/RankNewPage'), 'RankNewPage');
+const RanksListPage = lazyPage(() => import('@/pages/ranks/RanksListPage'), 'RanksListPage');
+const SubstitutionsPage = lazyPage(
+  () => import('@/pages/schedule/substitutions/SubstitutionsPage'),
+  'SubstitutionsPage',
+);
+const AttendancePage = lazyPage(
+  () => import('@/pages/attendance/AttendancePage'),
+  'AttendancePage',
+);
+const TrialsPage = lazyPage(() => import('@/pages/trials/TrialsPage'), 'TrialsPage');
+const ChargeDetailPage = lazyPage(
+  () => import('@/pages/finance/ChargeDetailPage'),
+  'ChargeDetailPage',
+);
+const FinancePage = lazyPage(() => import('@/pages/finance/FinancePage'), 'FinancePage');
+const ServiceDetailPage = lazyPage(
+  () => import('@/pages/services/ServiceDetailPage'),
+  'ServiceDetailPage',
+);
+const RiskSettingsPage = lazyPage(
+  () => import('@/pages/settings/RiskSettingsPage'),
+  'RiskSettingsPage',
+);
+const WorkCalendarSettingsPage = lazyPage(
+  () => import('@/pages/settings/WorkCalendarSettingsPage'),
+  'WorkCalendarSettingsPage',
+);
+const TaskSettingsPage = lazyPage(
+  () => import('@/pages/settings/TaskSettingsPage'),
+  'TaskSettingsPage',
+);
+const WorkStatusesSettingsPage = lazyPage(
+  () => import('@/pages/settings/WorkStatusesSettingsPage'),
+  'WorkStatusesSettingsPage',
+);
+const LeaveReasonsSettingsPage = lazyPage(
+  () => import('@/pages/settings/LeaveReasonsSettingsPage'),
+  'LeaveReasonsSettingsPage',
+);
+const LeaveReasonsReportPage = lazyPage(
+  () => import('@/pages/children/lifecycle/LeaveReasonsReportPage'),
+  'LeaveReasonsReportPage',
+);
+const TemplatesSettingsPage = lazyPage(
+  () => import('@/pages/settings/TemplatesSettingsPage'),
+  'TemplatesSettingsPage',
+);
+const TaskDetailPage = lazyPage(() => import('@/pages/tasks/TaskDetailPage'), 'TaskDetailPage');
+const TasksPage = lazyPage(() => import('@/pages/tasks/TasksPage'), 'TasksPage');
+const ParentCreatePage = lazyPage(
+  () => import('@/pages/parents/ParentCreatePage'),
+  'ParentCreatePage',
+);
+const ParentDetailPage = lazyPage(
+  () => import('@/pages/parents/ParentDetailPage'),
+  'ParentDetailPage',
+);
+const ParentsListPage = lazyPage(
+  () => import('@/pages/parents/ParentsListPage'),
+  'ParentsListPage',
+);
+const BranchDetailPage = lazyPage(
+  () => import('@/pages/branches/BranchDetailPage'),
+  'BranchDetailPage',
+);
+const BranchesListPage = lazyPage(
+  () => import('@/pages/branches/BranchesListPage'),
+  'BranchesListPage',
+);
+const AcademyPage = lazyPage(() => import('@/pages/academy/AcademyPage'), 'AcademyPage');
+const CoursePage = lazyPage(() => import('@/pages/academy/CoursePage'), 'CoursePage');
+const MyAssignmentPage = lazyPage(
+  () => import('@/pages/academy/MyAssignmentPage'),
+  'MyAssignmentPage',
+);
+const LibraryPage = lazyPage(() => import('@/pages/library/LibraryPage'), 'LibraryPage');
+const MaterialPage = lazyPage(() => import('@/pages/library/MaterialPage'), 'MaterialPage');
+const TimesheetPage = lazyPage(() => import('@/pages/timesheet/TimesheetPage'), 'TimesheetPage');
+const ChecklistsPage = lazyPage(
+  () => import('@/pages/checklists/ChecklistsPage'),
+  'ChecklistsPage',
+);
+const RunPage = lazyPage(() => import('@/pages/checklists/RunPage'), 'RunPage');
+const TemplatePage = lazyPage(() => import('@/pages/checklists/TemplatePage'), 'TemplatePage');
+const FranchiseCardPage = lazyPage(
+  () => import('@/pages/franchise/FranchiseCardPage'),
+  'FranchiseCardPage',
+);
+const FranchisePage = lazyPage(() => import('@/pages/franchise/FranchisePage'), 'FranchisePage');
+const RegistrationPage = lazyPage(
+  () => import('@/pages/franchise/RegistrationPage'),
+  'RegistrationPage',
+);
+const AuditLogPage = lazyPage(() => import('@/pages/settings/AuditLogPage'), 'AuditLogPage');
+const ProfileSettingsPage = lazyPage(
+  () => import('@/pages/settings/ProfileSettingsPage'),
+  'ProfileSettingsPage',
+);
+const ActTemplateEditor = lazyPage(
+  () => import('@/components/franchise/fulfillment/ActTemplateEditor'),
+  'ActTemplateEditor',
+);
+const RolesSettingsPage = lazyPage(
+  () => import('@/pages/settings/RolesSettingsPage'),
+  'RolesSettingsPage',
+);
+const SecuritySettingsPage = lazyPage(
+  () => import('@/pages/settings/SecuritySettingsPage'),
+  'SecuritySettingsPage',
+);
+const SettingsLayout = lazyPage(() => import('@/pages/settings/SettingsLayout'), 'SettingsLayout');
+const ApiClientsPage = lazyPage(
+  () => import('@/pages/settings/integrations/ApiClientsPage'),
+  'ApiClientsPage',
+);
+const QueuesPage = lazyPage(() => import('@/pages/settings/integrations/QueuesPage'), 'QueuesPage');
+const RegistryPage = lazyPage(
+  () => import('@/pages/settings/integrations/RegistryPage'),
+  'RegistryPage',
+);
+const CrmBulkPage = lazyPage(
+  () => import('@/pages/settings/integrations/CrmBulkPage'),
+  'CrmBulkPage',
+);
+const CrmJournalPage = lazyPage(
+  () => import('@/pages/settings/integrations/CrmJournalPage'),
+  'CrmJournalPage',
+);
+const IntegrationsIndex = lazyPage(
+  () => import('@/pages/settings/integrations/IntegrationsLayout'),
+  'IntegrationsIndex',
+);
+const IntegrationsLayout = lazyPage(
+  () => import('@/pages/settings/integrations/IntegrationsLayout'),
+  'IntegrationsLayout',
+);
+const EmployeeDetailPage = lazyPage(
+  () => import('@/pages/employees/EmployeeDetailPage'),
+  'EmployeeDetailPage',
+);
+const EmployeesAnalyticsPage = lazyPage(
+  () => import('@/pages/employees/EmployeesAnalyticsPage'),
+  'EmployeesAnalyticsPage',
+);
+const EmployeesListPage = lazyPage(
+  () => import('@/pages/employees/EmployeesListPage'),
+  'EmployeesListPage',
+);
+const DepartmentsSettingsPage = lazyPage(
+  () => import('@/pages/employees/settings/DirectorySettingsPage'),
+  'DepartmentsSettingsPage',
+);
+const PositionsSettingsPage = lazyPage(
+  () => import('@/pages/employees/settings/DirectorySettingsPage'),
+  'PositionsSettingsPage',
+);
+const HrSettingsPage = lazyPage(
+  () => import('@/pages/employees/settings/HrSettingsPage'),
+  'HrSettingsPage',
+);
+const BranchAnalyticsPage = lazyPage(
+  () => import('@/pages/analytics-dashboard/BranchAnalyticsPage'),
+  'BranchAnalyticsPage',
+);
+const CapacityRankingPage = lazyPage(
+  () => import('@/pages/analytics-dashboard/CapacityRankingPage'),
+  'CapacityRankingPage',
+);
+const KpiDashboardPage = lazyPage(
+  () => import('@/pages/analytics-dashboard/DashboardPage'),
+  'DashboardPage',
+);
+const EmployeesAnalyticsDashboardPage = lazyPage(
+  () => import('@/pages/analytics-dashboard/EmployeesAnalyticsDashboardPage'),
+  'EmployeesAnalyticsDashboardPage',
+);
+const TrialsSalesPage = lazyPage(
+  () => import('@/pages/analytics-dashboard/TrialsSalesPage'),
+  'TrialsSalesPage',
+);
+const ClientWorkAnalyticsPage = lazyPage(
+  () => import('@/pages/analytics/ClientWorkAnalyticsPage'),
+  'ClientWorkAnalyticsPage',
+);
+const MyBasePage = lazyPage(() => import('@/pages/my-base/MyBasePage'), 'MyBasePage');
+const CareSettingsPage = lazyPage(
+  () => import('@/pages/my-base/CareSettingsPage'),
+  'CareSettingsPage',
+);
+const CoachAnalyticsDetailPage = lazyPage(
+  () => import('@/pages/analytics/CoachAnalyticsDetailPage'),
+  'CoachAnalyticsDetailPage',
+);
+const CoachesAnalyticsPage = lazyPage(
+  () => import('@/pages/analytics/CoachesAnalyticsPage'),
+  'CoachesAnalyticsPage',
+);
+const MyCoachDashboardPage = lazyPage(
+  () => import('@/pages/analytics/MyCoachDashboardPage'),
+  'MyCoachDashboardPage',
+);
+const BaseReportPage = lazyPage(() => import('@/pages/reports/BaseReportPage'), 'BaseReportPage');
+const ReportBuilderPage = lazyPage(
+  () => import('@/pages/reports/ReportBuilderPage'),
+  'ReportBuilderPage',
+);
+const ReportsPage = lazyPage(() => import('@/pages/reports/ReportsPage'), 'ReportsPage');
+const ExpensesPage = lazyPage(() => import('@/pages/pnl/ExpensesPage'), 'ExpensesPage');
+const PnlPage = lazyPage(() => import('@/pages/pnl/PnlPage'), 'PnlPage');
 
 const RANKS_ANY = [
   PERMISSIONS.RANKS_APPLICATIONS_CREATE,
@@ -81,12 +274,52 @@ const RANKS_ANY = [
 
 const crumb = (fn: RouteHandle['crumb']): RouteHandle => ({ crumb: fn });
 
+const CHECKLISTS_ANY = [
+  PERMISSIONS.CHECKLISTS_READ,
+  PERMISSIONS.CHECKLISTS_TEMPLATES_MANAGE,
+  PERMISSIONS.CHECKLISTS_EXECUTE,
+  PERMISSIONS.STANDARDS_READ,
+  PERMISSIONS.AUDITS_READ,
+  PERMISSIONS.AUDITS_CONDUCT,
+] as const;
+const TEMPLATES_ANY = [
+  PERMISSIONS.CHECKLISTS_READ,
+  PERMISSIONS.CHECKLISTS_TEMPLATES_MANAGE,
+  PERMISSIONS.CHECKLISTS_EXECUTE,
+  PERMISSIONS.AUDITS_READ,
+  PERMISSIONS.AUDITS_CONDUCT,
+] as const;
+const RUNS_ANY = [PERMISSIONS.CHECKLISTS_READ, PERMISSIONS.CHECKLISTS_EXECUTE] as const;
+const AUDITS_ANY = [PERMISSIONS.AUDITS_READ, PERMISSIONS.AUDITS_CONDUCT] as const;
+
+const ACADEMY_ANY = [
+  PERMISSIONS.ACADEMY_READ,
+  PERMISSIONS.ACADEMY_MANAGE,
+  PERMISSIONS.ACADEMY_ASSIGN,
+  PERMISSIONS.ACADEMY_ATTEST,
+] as const;
+const COURSE_ANY = [
+  PERMISSIONS.ACADEMY_READ,
+  PERMISSIONS.ACADEMY_MANAGE,
+  PERMISSIONS.ACADEMY_ASSIGN,
+] as const;
+const TIMESHEET_ANY = [PERMISSIONS.TIMESHEET_SELF, PERMISSIONS.TIMESHEET_READ] as const;
+
+const FRANCHISE_ANY = [
+  PERMISSIONS.FRANCHISE_READ,
+  PERMISSIONS.FRANCHISE_REGISTRATIONS_READ,
+  PERMISSIONS.ROYALTY_READ,
+  PERMISSIONS.FRANCHISE_NETWORK_READ,
+] as const;
+
 export const routes: RouteObject[] = [
   {
     path: '/login',
     element: (
       <RedirectIfAuthenticated>
-        <LoginPage />
+        <RouteSuspense>
+          <LoginPage />
+        </RouteSuspense>
       </RedirectIfAuthenticated>
     ),
     errorElement: <RouteErrorPage />,
@@ -95,7 +328,14 @@ export const routes: RouteObject[] = [
     element: <RequireAuth />,
     errorElement: <RouteErrorPage />,
     children: [
-      { path: 'account/password', element: <ChangePasswordPage /> },
+      {
+        path: 'account/password',
+        element: (
+          <RouteSuspense>
+            <ChangePasswordPage />
+          </RouteSuspense>
+        ),
+      },
       {
         element: <ApplicationShell />,
         handle: crumb((m) => m.nav.home),
@@ -508,6 +748,247 @@ export const routes: RouteObject[] = [
             ],
           },
           {
+            path: 'franchise',
+            handle: crumb((m) => m.nav.franchise),
+            children: [
+              {
+                index: true,
+                element: (
+                  <RequirePermission anyOf={FRANCHISE_ANY}>
+                    <FranchisePage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: 'applications/new',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.FRANCHISE_REGISTRATIONS_MANAGE}>
+                    <RegistrationPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.fr.wizard.titleNew),
+              },
+              {
+                path: 'applications/:id',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.FRANCHISE_REGISTRATIONS_READ}>
+                    <RegistrationPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.fr.wizard.title),
+              },
+              {
+                path: ':id',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.FRANCHISE_READ}>
+                    <FranchiseCardPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.fr.card.title),
+              },
+            ],
+          },
+          {
+            path: 'checklists',
+            handle: crumb((m) => m.nav.checklists),
+            children: [
+              {
+                index: true,
+                element: (
+                  <RequirePermission anyOf={CHECKLISTS_ANY}>
+                    <ChecklistsPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: 'templates/:id',
+                element: (
+                  <RequirePermission anyOf={TEMPLATES_ANY}>
+                    <TemplatePage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.cl.template.crumb),
+              },
+              {
+                path: 'runs/:id',
+                element: (
+                  <RequirePermission anyOf={RUNS_ANY}>
+                    <RunPage kind="GENERAL" />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.cl.run.crumb),
+              },
+              {
+                path: 'audits/:id',
+                element: (
+                  <RequirePermission anyOf={AUDITS_ANY}>
+                    <RunPage kind="AUDIT" />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.cl.run.auditCrumb),
+              },
+            ],
+          },
+          {
+            path: 'library',
+            handle: crumb((m) => m.nav.library),
+            children: [
+              {
+                index: true,
+                element: (
+                  <RequirePermission permission={PERMISSIONS.LIBRARY_READ}>
+                    <LibraryPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: ':id',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.LIBRARY_READ}>
+                    <MaterialPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.lib.crumb),
+              },
+            ],
+          },
+          {
+            path: 'academy',
+            handle: crumb((m) => m.nav.academy),
+            children: [
+              {
+                index: true,
+                element: (
+                  <RequirePermission anyOf={ACADEMY_ANY}>
+                    <AcademyPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: 'courses/:id',
+                element: (
+                  <RequirePermission anyOf={COURSE_ANY}>
+                    <CoursePage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.acad.course.crumb),
+              },
+              {
+                path: 'my/:id',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.ACADEMY_READ}>
+                    <MyAssignmentPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.acad.learn.crumb),
+              },
+            ],
+          },
+          {
+            path: 'timesheet',
+            element: (
+              <RequirePermission anyOf={TIMESHEET_ANY}>
+                <TimesheetPage />
+              </RequirePermission>
+            ),
+            handle: crumb((m) => m.nav.timesheet),
+          },
+          {
+            path: 'pnl',
+            element: (
+              <RequirePermission permission={PERMISSIONS.PNL_READ}>
+                <PnlPage />
+              </RequirePermission>
+            ),
+            handle: crumb((m) => m.pnl.title),
+          },
+          {
+            path: 'expenses',
+            element: (
+              <RequirePermission permission={PERMISSIONS.EXPENSES_READ}>
+                <ExpensesPage />
+              </RequirePermission>
+            ),
+            handle: crumb((m) => m.exp.title),
+          },
+          {
+            path: 'reports',
+            handle: crumb((m) => m.rep.title),
+            children: [
+              {
+                index: true,
+                element: (
+                  <RequirePermission permission={PERMISSIONS.ANALYTICS_REPORTS_READ}>
+                    <ReportsPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: 'base/:key',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.ANALYTICS_REPORTS_READ}>
+                    <BaseReportPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.rep.title),
+              },
+              {
+                path: 'builder',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.ANALYTICS_BUILDER_USE}>
+                    <ReportBuilderPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.rep.builderTitle),
+              },
+            ],
+          },
+          {
+            path: 'analytics/dashboard',
+            element: (
+              <RequirePermission permission={PERMISSIONS.ANALYTICS_KPI_READ}>
+                <KpiDashboardPage />
+              </RequirePermission>
+            ),
+            handle: crumb((m) => m.ad.nav.dashboard),
+          },
+          {
+            path: 'analytics/capacity',
+            element: (
+              <RequirePermission permission={PERMISSIONS.ANALYTICS_KPI_READ}>
+                <CapacityRankingPage />
+              </RequirePermission>
+            ),
+            handle: crumb((m) => m.ad.nav.capacity),
+          },
+          {
+            path: 'analytics/employees',
+            element: (
+              <RequirePermission permission={PERMISSIONS.ANALYTICS_EMPLOYEES_READ}>
+                <EmployeesAnalyticsDashboardPage />
+              </RequirePermission>
+            ),
+            handle: crumb((m) => m.ad.nav.employees),
+          },
+          {
+            path: 'analytics/trials',
+            element: (
+              <RequirePermission permission={PERMISSIONS.TRIALS_ANALYTICS_READ}>
+                <TrialsSalesPage />
+              </RequirePermission>
+            ),
+            handle: crumb((m) => m.ad.nav.trials),
+          },
+          {
+            path: 'analytics/branches/:id',
+            element: (
+              <RequirePermission permission={PERMISSIONS.ANALYTICS_KPI_READ}>
+                <BranchAnalyticsPage />
+              </RequirePermission>
+            ),
+            handle: crumb((m) => m.ad.branchPage.title),
+          },
+          {
             path: 'analytics/client-work',
             element: (
               <RequirePermission
@@ -571,6 +1052,15 @@ export const routes: RouteObject[] = [
                 handle: crumb((m) => m.settings.roles),
               },
               {
+                path: 'act-template',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.FRANCHISE_FULFILLMENT_READ}>
+                    <ActTemplateEditor />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.fg.act.tab),
+              },
+              {
                 path: 'templates',
                 element: (
                   <RequirePermission permission={PERMISSIONS.TEMPLATES_MANAGE}>
@@ -614,6 +1104,15 @@ export const routes: RouteObject[] = [
                   </RequirePermission>
                 ),
                 handle: crumb((m) => m.care.taskSettings.tab),
+              },
+              {
+                path: 'work-calendar',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.TASKS_READ}>
+                    <WorkCalendarSettingsPage />
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.wcal.tab),
               },
               {
                 path: 'departments',
@@ -665,6 +1164,33 @@ export const routes: RouteObject[] = [
                       </RequirePermission>
                     ),
                     handle: crumb((m) => m.crm.nav.bulk),
+                  },
+                  {
+                    path: 'registry',
+                    element: (
+                      <RequirePermission permission={PERMISSIONS.INTEGRATIONS_REGISTRY_READ}>
+                        <RegistryPage />
+                      </RequirePermission>
+                    ),
+                    handle: crumb((m) => m.reg.nav.registry),
+                  },
+                  {
+                    path: 'queues',
+                    element: (
+                      <RequirePermission permission={PERMISSIONS.INTEGRATIONS_QUEUES_READ}>
+                        <QueuesPage />
+                      </RequirePermission>
+                    ),
+                    handle: crumb((m) => m.reg.nav.queues),
+                  },
+                  {
+                    path: 'api-clients',
+                    element: (
+                      <RequirePermission permission={PERMISSIONS.API_CLIENTS_MANAGE}>
+                        <ApiClientsPage />
+                      </RequirePermission>
+                    ),
+                    handle: crumb((m) => m.reg.nav.apiClients),
                   },
                 ],
               },

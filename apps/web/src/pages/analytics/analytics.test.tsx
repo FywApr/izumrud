@@ -42,6 +42,9 @@ vi.mock('@/shared/api/enrollments-api', () => ({
 vi.mock('@/shared/api/children-api', () => ({
   accessBranchesApi: { list: vi.fn().mockResolvedValue([]) },
 }));
+vi.mock('@/shared/api/organizations-api', () => ({
+  organizationsApi: { accessible: vi.fn().mockResolvedValue([]) },
+}));
 vi.mock('@/shared/api/endpoints', () => ({
   healthApi: { ready: vi.fn() },
   auditApi: {},

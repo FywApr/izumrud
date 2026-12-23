@@ -1,3 +1,5 @@
+import { FileInput } from '@/components/common/FileInput';
+import { DateField } from '@/components/common/DateField';
 import {
   COACH_REQUIRED_DOCUMENT_TYPES,
   EMPLOYEE_DOCUMENT_TYPES,
@@ -106,18 +108,18 @@ function UploadDialog({
             <Input maxLength={255} value={title} onChange={(e) => setTitle(e.target.value)} />
           </FormField>
           <FormField label={t.issuedOn}>
-            <Input type="date" value={issuedOn} onChange={(e) => setIssuedOn(e.target.value)} />
+            <DateField invalidValue="raw" clearable value={issuedOn} onChange={setIssuedOn} />
           </FormField>
           <FormField
             label={t.validUntil}
             description={t.validUntilHint}
             error={datesInvalid ? t.datesInvalid : undefined}
           >
-            <Input type="date" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
+            <DateField invalidValue="raw" clearable value={validUntil} onChange={setValidUntil} />
           </FormField>
           <FormField label={t.file} required description={t.fileHint} className="sm:col-span-2">
-            <Input
-              type="file"
+            <FileInput
+              value={file}
               accept="application/pdf,image/jpeg,image/png,image/webp"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />

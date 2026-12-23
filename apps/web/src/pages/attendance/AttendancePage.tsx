@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import {
   ATTENDANCE_STATUS_LABELS,
   LESSON_KIND_LABELS,
@@ -22,7 +23,6 @@ import { LessonSheet } from '@/components/schedule/LessonSheet';
 import { LessonStatusBadge } from '@/components/schedule/schedule-ui';
 import { addDaysIso, ruDate, shortDate } from '@/components/schedule/schedule-dates';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
@@ -145,11 +145,11 @@ function MarkingPanel({ params, set }: { params: URLSearchParams; set: SetParams
           >
             <ChevronLeft aria-hidden />
           </Button>
-          <Input
-            type="date"
+          <DateField
+            clearable
             aria-label={a.date}
             value={date}
-            onChange={(e) => set({ date: e.target.value || undefined, lesson: undefined })}
+            onChange={(v) => set({ date: v || undefined, lesson: undefined })}
           />
           <Button
             size="icon"
@@ -327,22 +327,24 @@ function TimesheetPanel({ params, set }: { params: URLSearchParams; set: SetPara
           <Label htmlFor="ts-from" className="text-[11px] text-muted-foreground">
             {a.from}
           </Label>
-          <Input
+          <DateField
+            className="h-12 rounded-xl"
+            clearable
             id="ts-from"
-            type="date"
             value={query.from}
-            onChange={(e) => set({ from: e.target.value, page: undefined })}
+            onChange={(v) => set({ from: v, page: undefined })}
           />
         </div>
         <div className="space-y-1">
           <Label htmlFor="ts-to" className="text-[11px] text-muted-foreground">
             {a.to}
           </Label>
-          <Input
+          <DateField
+            className="h-12 rounded-xl"
+            clearable
             id="ts-to"
-            type="date"
             value={query.to}
-            onChange={(e) => set({ to: e.target.value, page: undefined })}
+            onChange={(v) => set({ to: v, page: undefined })}
           />
         </div>
         <FilterSelect

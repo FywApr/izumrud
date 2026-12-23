@@ -54,7 +54,7 @@ export class CapacityService {
     private readonly access: BranchAccess,
   ) {}
 
-  private async load(branchIds: string[], from: string, to: string) {
+  async load(branchIds: string[], from: string, to: string) {
     const [halls, slots, groups, services, coaches] = await Promise.all([
       this.prisma.hall.findMany({
         where: { branchId: { in: branchIds } },
@@ -180,6 +180,112 @@ export class CapacityService {
     };
   }
 
+  /**
+   * Мощность филиала из уже загруженных данных (единственная реализация расчёта: карточка филиала,
+   * реестр и рейтинги аналитики ТЗ 2.5.5 используют её).
+   */
+  branchFacts(branchId: string, data: Awaited<ReturnType<CapacityService['load']>>) {
+    const hallRows = data.hallRows.filter((h) => h.row.branchId === branchId);
+    const groups = data.groups.filter((g) => g.branchId === branchId);
+    const services = data.services.filter((s) => s.branchId === branchId);
+    const halls: HallCapacity[] = hallRows
+      .filter(
+        (h) => h.activeNow || h.hours.occupiedMinutes > 0 || (h.hours.availableMinutes ?? 0) > 0,
+      )
+      .map(({ row, hours }) => ({
+        id: row.id,
+        name: row.name,
+        status: row.status,
+        areaSqm: row.areaSqm?.toFixed(2) ?? null,
+        availabilityDefined: row.availability !== null,
+        availableHours: hours.availableMinutes === null ? null : toHours(hours.availableMinutes),
+        occupiedHours: toHours(hours.occupiedMinutes),
+        freeHours:
+          hours.availableMinutes === null
+            ? null
+            : toHours(Math.max(hours.availableMinutes - hours.occupiedMinutes, 0)),
+        load: loadOf(hours.availableMinutes, hours.occupiedMinutes),
+      }));
+    const total = branchLoad(
+      hallRows.filter((h) => halls.some((x) => x.id === h.row.id)).map((h) => h.hours),
+    );
+    const withoutSchedule = halls.filter((h) => !h.availabilityDefined).map((h) => h.name);
+    const totals = {
+      activeHalls: hallRows.filter((h) => h.activeNow).length,
+      availableHours: total.availableMinutes === null ? null : toHours(total.availableMinutes),
+      occupiedHours: toHours(total.occupiedMinutes),
+      freeHours:
+        total.availableMinutes === null
+          ? null
+          : toHours(
+              Math.max(
+                total.availableMinutes -
+                  hallRows
+                    .filter((h) => h.hours.availableMinutes !== null)
+                    .reduce((sum, h) => sum + h.hours.occupiedMinutes, 0),
+                0,
+              ),
+            ),
+      load: total.load,
+    };
+    return {
+      halls,
+      totals,
+      groups: groupFill(groups.map((g) => ({ capacity: g.capacity, enrolled: g._count.services }))),
+      groupRows: groups.map((g) => ({
+        id: g.id,
+        capacity: g.capacity,
+        enrolled: g._count.services,
+      })),
+      uniqueChildren: new Set(services.map((x) => x.childId)).size,
+      withoutSchedule,
+    };
+  }
+
+  /**
+   * Мощность нескольких филиалов одним набором запросов (без N+1) — для сетевых рейтингов ТЗ 2.5.5.
+   * Права и область проверяет вызывающий код.
+   */
+  async factsFor(branchIds: string[], from: string, to: string) {
+    const result = new Map<string, ReturnType<CapacityService['branchFacts']>>();
+    if (branchIds.length === 0) return result;
+    const data = await this.load(branchIds, from, to);
+    for (const id of branchIds) result.set(id, this.branchFacts(id, data));
+    return result;
+  }
+
+  /** Недельный шаблон: график доступности залов и текущие слоты регулярного расписания (для свободных окон). */
+  async weeklyTemplates(branchIds: string[]) {
+    if (branchIds.length === 0) return { halls: [], slots: [] };
+    const today = parseDateOnly(todayIso());
+    const [halls, slots] = await Promise.all([
+      this.prisma.hall.findMany({
+        where: { branchId: { in: branchIds }, status: 'ACTIVE' },
+        select: { id: true, branchId: true, name: true, availability: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.scheduleSlot.findMany({
+        where: {
+          branchId: { in: branchIds },
+          archivedAt: null,
+          group: { status: 'ACTIVE' },
+          effectiveFrom: { lte: today },
+          OR: [{ effectiveTo: null }, { effectiveTo: { gte: today } }],
+        },
+        select: { hallId: true, dayOfWeek: true, startMinute: true, endMinute: true },
+      }),
+    ]);
+    return {
+      halls: halls.map((h) => ({
+        id: h.id,
+        branchId: h.branchId,
+        name: h.name,
+        availability: (h.availability as WeeklySchedule | null) ?? null,
+      })),
+      slots,
+    };
+  }
+
   /** Счётчики и загрузка для реестра (батчем по странице). */
   async metrics(
     branchIds: string[],
@@ -215,53 +321,16 @@ export class CapacityService {
   ): Promise<BranchCapacityView> {
     await this.access.assert(ctx, branchId, PERMISSIONS.BRANCHES_ANALYTICS_READ);
     const { from, to } = resolvePeriod(period.from, period.to);
-    const { hallRows, groups, services } = await this.load([branchId], from, to);
-    const halls: HallCapacity[] = hallRows
-      .filter(
-        (h) => h.activeNow || h.hours.occupiedMinutes > 0 || (h.hours.availableMinutes ?? 0) > 0,
-      )
-      .map(({ row, hours }) => ({
-        id: row.id,
-        name: row.name,
-        status: row.status,
-        areaSqm: row.areaSqm?.toFixed(2) ?? null,
-        availabilityDefined: row.availability !== null,
-        availableHours: hours.availableMinutes === null ? null : toHours(hours.availableMinutes),
-        occupiedHours: toHours(hours.occupiedMinutes),
-        freeHours:
-          hours.availableMinutes === null
-            ? null
-            : toHours(Math.max(hours.availableMinutes - hours.occupiedMinutes, 0)),
-        load: loadOf(hours.availableMinutes, hours.occupiedMinutes),
-      }));
-    const total = branchLoad(
-      hallRows.filter((h) => halls.some((x) => x.id === h.row.id)).map((h) => h.hours),
-    );
-    const withoutSchedule = halls.filter((h) => !h.availabilityDefined).map((h) => h.name);
+    const data = await this.load([branchId], from, to);
+    const facts = this.branchFacts(branchId, data);
+    const { halls, totals, groups, uniqueChildren, withoutSchedule } = facts;
     return {
       branchId,
       period: { from, to },
       halls,
-      totals: {
-        activeHalls: hallRows.filter((h) => h.activeNow).length,
-        availableHours: total.availableMinutes === null ? null : toHours(total.availableMinutes),
-        occupiedHours: toHours(total.occupiedMinutes),
-        freeHours:
-          total.availableMinutes === null
-            ? null
-            : toHours(
-                Math.max(
-                  total.availableMinutes -
-                    hallRows
-                      .filter((h) => h.hours.availableMinutes !== null)
-                      .reduce((s, h) => s + h.hours.occupiedMinutes, 0),
-                  0,
-                ),
-              ),
-        load: total.load,
-      },
-      groups: groupFill(groups.map((g) => ({ capacity: g.capacity, enrolled: g._count.services }))),
-      uniqueChildren: new Set(services.map((s) => s.childId)).size,
+      totals,
+      groups,
+      uniqueChildren,
       attendance: await this.attendanceRate(branchId, from, to),
       sources: [
         {

@@ -32,6 +32,8 @@ interface DataTableProps<TData extends object> {
   footer?: ReactNode;
   /** Доп. классы ячеек колонки по её id (адаптивное скрытие, закрепление). */
   columnClassName?: Partial<Record<string, string>>;
+  /** Доп. классы строки (например, подсветка просроченных). */
+  rowClassName?: (row: TData) => string | undefined;
 }
 
 const EMPTY: never[] = [];
@@ -53,6 +55,7 @@ export function DataTable<TData extends object>({
   className,
   footer,
   columnClassName,
+  rowClassName,
 }: DataTableProps<TData>) {
   const table = useTable({
     features: dataTableFeatures,
@@ -90,7 +93,10 @@ export function DataTable<TData extends object>({
         </TableHeader>
         <TableBody>
           {table.getRowModel().rows.map((row) => (
-            <TableRow key={row.id} className="border-border/60 hover:bg-accent/30">
+            <TableRow
+              key={row.id}
+              className={cn('border-border/60 hover:bg-accent/30', rowClassName?.(row.original))}
+            >
               {row.getAllCells().map((cell) => (
                 <TableCell
                   key={cell.id}

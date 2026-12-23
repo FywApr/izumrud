@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import type { EmployeeDetailView } from '@izumrud/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -12,7 +13,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { employeesApi } from '@/shared/api/employees-api';
 import { toApiError } from '@/shared/api/errors';
@@ -60,11 +60,11 @@ export function DismissDialog({
         </DialogHeader>
         <div className="space-y-3">
           <FormField label={m.date} required>
-            <Input
-              type="date"
+            <DateField
+              clearable
               min={employee.hiredOn.slice(0, 10)}
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={setDate}
             />
           </FormField>
           <FormField label={m.reason}>

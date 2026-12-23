@@ -175,6 +175,15 @@ export class CrmConnectionsService {
     client: ClientInfo,
   ): Promise<CrmCheckResult> {
     await this.assertOrganization(ctx, organizationId, P.INTEGRATIONS_CRM_CONFIGURE);
+    return this.checkAuthorized(user, organizationId, client);
+  }
+
+  /** Проверка без проверки прав — вызывающий код (в т.ч. единый реестр, ADR-074) обязан проверить доступ сам. */
+  async checkAuthorized(
+    user: RequestUser,
+    organizationId: string,
+    client: ClientInfo,
+  ): Promise<CrmCheckResult> {
     const connection = await this.find(organizationId);
     const adapter = this.registry.forConnection(connection);
     const outcome = await adapter.checkConnection();

@@ -23,7 +23,14 @@ import { AuditService } from '../audit/audit.service.js';
 import { dateOnly, fullName, parseDateOnly } from '../children-parents/shared/normalize.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { SystemTasksService } from '../tasks/system-tasks.service.js';
-import { LESSON_INCLUDE, lessonTitle, owned, toLessonView, type LessonRow } from './lesson-view.js';
+import {
+  LESSON_LIST_INCLUDE,
+  lessonTitle,
+  owned,
+  toLessonView,
+  withMarkCounts,
+  type LessonRow,
+} from './lesson-view.js';
 import { LessonsService, person } from './lessons.service.js';
 import { RosterService, type RosterEntry } from './roster.service.js';
 import { ScheduleAccess } from './schedule-access.js';
@@ -436,7 +443,7 @@ export class AttendanceService {
           q.coachId ? { coachId: q.coachId } : {},
         ],
       },
-      include: LESSON_INCLUDE,
+      include: LESSON_LIST_INCLUDE, // число отметок здесь не нужно — отметки читаются ниже по выбранным занятиям
       orderBy: [{ startsAt: 'asc' }],
       take: 5000,
     });
@@ -566,10 +573,10 @@ export class AttendanceService {
     let notices = 0;
     let closed = 0;
     const since = new Date(now.getTime() - CONTROL_LOOKBACK_DAYS * DAY_MS);
-    const lessons = await this.prisma.lesson.findMany({
+    const found = await this.prisma.lesson.findMany({
       where: { status: 'SCHEDULED', endsAt: { gte: since, lte: now } },
       include: {
-        ...LESSON_INCLUDE,
+        ...LESSON_LIST_INCLUDE,
         branch: {
           select: {
             id: true,
@@ -581,6 +588,7 @@ export class AttendanceService {
         },
       },
     });
+    const lessons = await withMarkCounts(this.prisma, found);
     const expected = await this.roster.expected(this.prisma, lessons);
     const settingsCache = new Map<string, Awaited<ReturnType<AttendanceService['settings']>>>();
     for (const l of lessons) {

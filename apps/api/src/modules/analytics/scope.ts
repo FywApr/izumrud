@@ -1,6 +1,7 @@
 import { PERMISSIONS, type PermissionCode } from '@izumrud/shared';
 import { AppException } from '../../common/errors/app.exception.js';
 import type { AccessContext } from '../access-control/access-context.js';
+import { resolveOrganizationForRequest } from '../access-control/resolve-organization.js';
 import type { PrismaService } from '../../database/prisma.service.js';
 
 export interface AnalyticsScope {
@@ -22,24 +23,7 @@ export async function resolveScope(
 ): Promise<AnalyticsScope> {
   const f = ctx.scopeFilter(permission);
   if (f.kind === 'none') throw AppException.forbidden();
-  let orgId = organizationId;
-  if (!orgId) {
-    if (f.kind === 'scoped' && f.organizationIds.length === 1 && f.branchIds.length === 0)
-      orgId = f.organizationIds[0];
-    else if (f.kind === 'scoped' && f.organizationIds.length === 0 && f.branchIds.length > 0) {
-      const b = await prisma.branch.findMany({
-        where: { id: { in: f.branchIds } },
-        select: { organizationId: true },
-      });
-      const orgs = [...new Set(b.map((x) => x.organizationId))];
-      if (orgs.length === 1) orgId = orgs[0];
-    } else {
-      const orgs = await prisma.organization.findMany({ select: { id: true }, take: 2 });
-      if (orgs.length === 1) orgId = orgs[0]!.id;
-    }
-  }
-  if (!orgId)
-    throw AppException.validation([{ field: 'organizationId', messages: ['Укажите организацию'] }]);
+  const orgId = await resolveOrganizationForRequest(prisma, ctx, permission, organizationId);
   if (!ctx.canAccessAny(permission, orgId, f.kind === 'scoped' ? f.branchIds : []))
     throw AppException.notFound('Данные не найдены');
   let branchIds: string[] | null = null;

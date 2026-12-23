@@ -60,6 +60,14 @@ import { TrialBillingService } from './trial-billing.service.js';
     { provide: BANK_ADAPTERS, useValue: [] },
     FinanceIntegrations,
   ],
-  exports: [ChargesService, DebtorsService, AccountsService, BankPaymentsService, PaymentsService],
+  exports: [
+    ChargesService,
+    DebtorsService,
+    AccountsService,
+    BankPaymentsService,
+    PaymentsService,
+    // Область и журнал лицевых счетов для движка аналитики (ADR-064): одна реализация формул.
+    FinanceCore,
+  ],
 })
 export class FinanceModule {}

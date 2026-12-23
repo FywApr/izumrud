@@ -162,7 +162,7 @@ describe('Создание ребёнка', () => {
     await userEvent.type(screen.getByLabelText(/Фамилия/), 'Тестов');
     await userEvent.type(screen.getByLabelText(/^Имя/), 'Тимур');
     expect(submit).toBeDisabled();
-    await userEvent.type(screen.getByLabelText(/Дата рождения/), '2017-05-14');
+    await userEvent.type(screen.getByLabelText(/Дата рождения/), '14.05.2017');
     await waitFor(() => expect(submit).toBeEnabled());
   });
 });

@@ -202,7 +202,7 @@ describe('Страница замен', () => {
     );
     await userEvent.type(
       within(screen.getByRole('group', { name: 'Дата с' })).getByLabelText('Дата с'),
-      '2026-12-01',
+      '01.12.2026',
     );
     await waitFor(() =>
       expect(listMock).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2026-12-01' })),

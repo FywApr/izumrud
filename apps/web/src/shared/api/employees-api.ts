@@ -265,8 +265,15 @@ export const employeesApi = {
     ).data;
   },
   // Справочники и настройки
-  async departments(status?: 'ACTIVE' | 'ARCHIVED'): Promise<DepartmentView[]> {
-    return (await http.get<DepartmentView[]>('/departments', { params: clean({ status }) })).data;
+  async departments(
+    status?: 'ACTIVE' | 'ARCHIVED',
+    organizationId?: string,
+  ): Promise<DepartmentView[]> {
+    return (
+      await http.get<DepartmentView[]>('/departments', {
+        params: clean({ status, organizationId }),
+      })
+    ).data;
   },
   async createDepartment(body: {
     name: string;
@@ -281,8 +288,13 @@ export const employeesApi = {
   ): Promise<DepartmentView> {
     return (await http.patch<DepartmentView>(`/departments/${id}`, body)).data;
   },
-  async positions(status?: 'ACTIVE' | 'ARCHIVED'): Promise<PositionView[]> {
-    return (await http.get<PositionView[]>('/positions', { params: clean({ status }) })).data;
+  async positions(
+    status?: 'ACTIVE' | 'ARCHIVED',
+    organizationId?: string,
+  ): Promise<PositionView[]> {
+    return (
+      await http.get<PositionView[]>('/positions', { params: clean({ status, organizationId }) })
+    ).data;
   },
   async createPosition(body: { name: string; organizationId?: string }): Promise<PositionView> {
     return (await http.post<PositionView>('/positions', body)).data;

@@ -47,7 +47,8 @@ export type DocumentBlock =
   | { kind: 'paragraph'; text: string }
   | { kind: 'signature' }
   | { kind: 'stamp' }
-  | { kind: 'space' };
+  | { kind: 'space' }
+  | { kind: 'table'; header: string[]; rows: string[][]; numeric: number[] };
 
 /** Разметка шаблона: «# » — заголовок по центру, «## » — подзаголовок, служебные строки подписи и печати. */
 export function toBlocks(text: string): DocumentBlock[] {

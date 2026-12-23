@@ -1,3 +1,4 @@
+import { MonthField } from '@/components/common/MonthField';
 import { PERMISSIONS, type PayoutStatus, type PayrollPayoutRegisterItem } from '@izumrud/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
@@ -10,7 +11,6 @@ import { FilterSelect } from '@/components/common/FilterSelect';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Money } from '@/components/finance/finance-ui';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toApiError } from '@/shared/api/errors';
 import { payrollCalcApi } from '@/shared/api/payroll-calc-api';
@@ -161,23 +161,23 @@ export function PayoutsTab() {
         ) : null}
         <div className="space-y-1.5">
           <Label htmlFor="payouts-month">{pay.acc.period.month}</Label>
-          <Input
+          <MonthField
+            size="lg"
             id="payouts-month"
-            type="month"
+            label={pay.acc.period.month}
             value={month}
             max={currentMonth()}
-            onChange={(e) =>
-              MONTH_RE.test(e.target.value) &&
+            onChange={(v) =>
+              MONTH_RE.test(v) &&
               setParams(
                 (prev) => {
                   const next = new URLSearchParams(prev);
-                  next.set('amonth', e.target.value);
+                  next.set('amonth', v);
                   return next;
                 },
                 { replace: true },
               )
             }
-            className="h-12 rounded-xl"
           />
         </div>
         {canExport && hasRun ? (

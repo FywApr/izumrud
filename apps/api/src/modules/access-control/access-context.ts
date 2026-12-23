@@ -54,6 +54,14 @@ export class AccessContext {
     return [...this.byPermission.keys()].sort();
   }
 
+  /** Разрешения, действующие в области «Сеть» (NETWORK). Только коды — без идентификаторов организаций. */
+  get networkPermissions(): PermissionCode[] {
+    return [...this.byPermission.entries()]
+      .filter(([, scopes]) => scopes.some((scope) => scope.type === 'NETWORK'))
+      .map(([permission]) => permission)
+      .sort();
+  }
+
   has(permission: PermissionCode): boolean {
     return (this.byPermission.get(permission)?.length ?? 0) > 0;
   }

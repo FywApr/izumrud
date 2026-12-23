@@ -376,21 +376,38 @@ export class FinanceCore {
    * reserved, acc)` — показатели лицевого счёта каждого ребёнка из журнала на момент `asOf`
    * (null — сейчас). Остаток = paid − allocated − refunded + acc. Используется списками, срезами
    * задолженности и сверкой: одна формула для API, UI и Excel.
+   *
+   * `childFilter` — необязательное условие на таблицу `children` с псевдонимом `ch` (область, филиал,
+   * статус, поиск): журнал агрегируется только по подходящим детям. Показатели каждого ребёнка не
+   * зависят от других детей, поэтому строки `fin` для подходящих детей те же, что без фильтра;
+   * вызывающий обязан сам применять то же условие при соединении `fin` с `children`.
    */
-  ledgerSql(asOf: Date | null): Prisma.Sql {
+  ledgerSql(asOf: Date | null, childFilter?: Prisma.Sql): Prisma.Sql {
     const at = (col: string) =>
       asOf ? Prisma.sql`${Prisma.raw(col)} <= ${asOf}` : Prisma.sql`TRUE`;
     const after = (col: string) =>
       asOf ? Prisma.sql`${Prisma.raw(col)} > ${asOf}` : Prisma.sql`FALSE`;
+    const ofChildren = (col: string) =>
+      childFilter
+        ? Prisma.sql`${Prisma.raw(col)} IN (SELECT ch.id FROM children ch WHERE ${childFilter})`
+        : Prisma.sql`TRUE`;
     return Prisma.sql`
       fin_charges AS (
         SELECT c.id, c.child_id, c.accrual_date, c.period, c.amount,
-          c.amount + COALESCE((SELECT SUM(j.amount) FROM charge_adjustments j
-                               WHERE j.charge_id = c.id AND ${at('j.created_at')}), 0) AS net,
-          COALESCE((SELECT SUM(a.amount) FROM payment_allocations a
-                    WHERE a.charge_id = c.id AND ${at('a.created_at')}
-                      AND (a.revoked_at IS NULL OR ${after('a.revoked_at')})), 0) AS paid
-        FROM charges c WHERE ${at('c.created_at')}
+          c.amount + COALESCE(adj.total, 0) AS net,
+          COALESCE(alloc.total, 0) AS paid
+        FROM charges c
+        LEFT JOIN (
+          SELECT j.charge_id, SUM(j.amount) AS total FROM charge_adjustments j
+          WHERE ${at('j.created_at')} AND ${ofChildren('j.child_id')} GROUP BY j.charge_id
+        ) adj ON adj.charge_id = c.id
+        LEFT JOIN (
+          SELECT a.charge_id, SUM(a.amount) AS total FROM payment_allocations a
+          WHERE ${at('a.created_at')} AND (a.revoked_at IS NULL OR ${after('a.revoked_at')})
+            AND ${ofChildren('a.child_id')}
+          GROUP BY a.charge_id
+        ) alloc ON alloc.charge_id = c.id
+        WHERE ${at('c.created_at')} AND ${ofChildren('c.child_id')}
       ),
       fin AS (
         SELECT child_id,
@@ -404,23 +421,37 @@ export class FinanceCore {
                  0::numeric AS paid, 0::numeric AS allocated, 0::numeric AS refunded, 0::numeric AS reserved, 0::numeric AS acc
           FROM fin_charges
           UNION ALL
-          SELECT child_id, 0, 0, 0, NULL::date, NULL::date, amount, 0, 0, 0, 0 FROM payments WHERE ${at('created_at')}
+          SELECT child_id, 0, 0, 0, NULL::date, NULL::date, amount, 0, 0, 0, 0 FROM payments WHERE ${at('created_at')} AND ${ofChildren('child_id')}
           UNION ALL
           SELECT child_id, 0, 0, 0, NULL, NULL, 0, amount, 0, 0, 0 FROM payment_allocations
             WHERE ${at('created_at')} AND (revoked_at IS NULL OR ${after('revoked_at')})
+              AND ${ofChildren('child_id')}
           UNION ALL
           SELECT child_id, 0, 0, 0, NULL, NULL, 0, 0, amount, 0, 0 FROM refunds
             WHERE child_id IS NOT NULL AND status = 'DONE' AND ${at('completed_at')}
+              AND ${ofChildren('child_id')}
           UNION ALL
           SELECT child_id, 0, 0, 0, NULL, NULL, 0, 0, 0, amount, 0 FROM refunds
             WHERE child_id IS NOT NULL AND ${at('requested_at')}
               AND (completed_at IS NULL OR ${after('completed_at')})
               AND (cancelled_at IS NULL OR ${after('cancelled_at')})
+              AND ${ofChildren('child_id')}
           UNION ALL
-          SELECT child_id, 0, 0, 0, NULL, NULL, 0, 0, 0, 0, amount FROM account_adjustments WHERE ${at('created_at')}
+          SELECT child_id, 0, 0, 0, NULL, NULL, 0, 0, 0, 0, amount FROM account_adjustments WHERE ${at('created_at')} AND ${ofChildren('child_id')}
         ) u
         GROUP BY child_id
       )`;
+  }
+
+  /**
+   * Условие `childFilter` для `ledgerSql`: отбрасывает тривиальные `TRUE` и возвращает undefined, если
+   * ограничивать нечем (тогда журнал считается по всем детям, как раньше).
+   */
+  childLedgerFilter(parts: readonly Prisma.Sql[]): Prisma.Sql | undefined {
+    const real = parts.filter(
+      (p) => !(p.values.length === 0 && p.strings.join('').trim() === 'TRUE'),
+    );
+    return real.length ? Prisma.join(real, ' AND ') : undefined;
   }
 
   searchClause(search: string | undefined, childAlias = 'ch'): Prisma.Sql {

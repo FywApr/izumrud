@@ -17,6 +17,7 @@ import type { ClientInfo, RequestUser } from '../../common/http/request-context.
 import { PrismaService } from '../../database/prisma.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { AccessContext } from '../access-control/access-context.js';
+import { accessibleOrganizationIds } from '../access-control/resolve-organization.js';
 import { AuditService } from '../audit/audit.service.js';
 import { ChildrenAccessPolicy } from '../children-parents/shared/access.policy.js';
 import { assertUpload, type UploadedFileLike } from '../children-parents/shared/file-validation.js';
@@ -125,10 +126,30 @@ export class DocumentTemplatesService {
     return ctx.has(PERMISSIONS.DOCUMENTS_GENERATE) || ctx.has(PERMISSIONS.TEMPLATES_MANAGE);
   }
 
+  /**
+   * C2: шаблоны, видимые пользователю: сетевые (organization_id IS NULL) и шаблоны организаций
+   * его области (по documents.generate / templates.manage).
+   */
+  private async visibleWhere(ctx: AccessContext): Promise<Prisma.DocumentTemplateWhereInput> {
+    const orgs = new Set<string>();
+    let all = false;
+    for (const permission of [PERMISSIONS.DOCUMENTS_GENERATE, PERMISSIONS.TEMPLATES_MANAGE]) {
+      const ids = await accessibleOrganizationIds(this.prisma, ctx, permission);
+      if (ids === 'all') all = true;
+      else ids.forEach((id) => orgs.add(id));
+    }
+    // Шаблон акта передачи франшизы ведётся отдельным API (/franchise/fulfillment/act-template).
+    const notAct: Prisma.DocumentTemplateWhereInput = { type: { not: 'FRANCHISE_TRANSFER_ACT' } };
+    if (all) return notAct;
+    return {
+      AND: [notAct, { OR: [{ organizationId: null }, { organizationId: { in: [...orgs] } }] }],
+    };
+  }
+
   async list(ctx: AccessContext, includeArchived = false): Promise<DocumentTemplateView[]> {
     if (!this.canUse(ctx)) throw AppException.forbidden();
     const templates = await this.prisma.documentTemplate.findMany({
-      where: includeArchived ? {} : { status: 'ACTIVE' },
+      where: { AND: [await this.visibleWhere(ctx), includeArchived ? {} : { status: 'ACTIVE' }] },
       orderBy: [{ type: 'asc' }, { name: 'asc' }],
       include: { versions: { orderBy: { version: 'desc' }, take: 1, include: VERSION_INCLUDE } },
     });
@@ -146,8 +167,8 @@ export class DocumentTemplatesService {
 
   async get(ctx: AccessContext, id: string): Promise<DocumentTemplateDetail> {
     if (!this.canUse(ctx)) throw AppException.forbidden();
-    const t = await this.prisma.documentTemplate.findUnique({
-      where: { id },
+    const t = await this.prisma.documentTemplate.findFirst({
+      where: { AND: [{ id }, await this.visibleWhere(ctx)] },
       include: { versions: { orderBy: { version: 'desc' }, include: VERSION_INCLUDE } },
     });
     if (!t) throw AppException.notFound('Шаблон не найден');
@@ -220,7 +241,7 @@ export class DocumentTemplatesService {
     client: ClientInfo,
   ) {
     const t = await this.prisma.documentTemplate.findUnique({ where: { id } });
-    if (!t) throw AppException.notFound('Шаблон не найден');
+    if (!t || t.type === 'FRANCHISE_TRANSFER_ACT') throw AppException.notFound('Шаблон не найден');
     if (!this.canManage(ctx, t.organizationId)) throw AppException.forbidden();
     this.assertContent(dto.content);
     const current = await this.prisma.documentTemplateVersion.findUniqueOrThrow({
@@ -269,7 +290,7 @@ export class DocumentTemplatesService {
     client: ClientInfo,
   ) {
     const t = await this.prisma.documentTemplate.findUnique({ where: { id } });
-    if (!t) throw AppException.notFound('Шаблон не найден');
+    if (!t || t.type === 'FRANCHISE_TRANSFER_ACT') throw AppException.notFound('Шаблон не найден');
     if (
       !ctx.canAccess(
         PERMISSIONS.TEMPLATES_STAMP,
@@ -283,9 +304,17 @@ export class DocumentTemplatesService {
       detected,
       'photo',
     );
+    // C3: печать сетевого шаблона хранится в организации головного офиса (OWN), детерминированно,
+    // а не в «первой попавшейся» (в т.ч. не в префиксе франчайзи).
     const organizationId =
       t.organizationId ??
-      (await this.prisma.organization.findFirstOrThrow({ select: { id: true } })).id;
+      (
+        await this.prisma.organization.findFirstOrThrow({
+          where: { type: 'OWN' },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: { id: true },
+        })
+      ).id;
     const key = this.storage.buildObjectKey({ organizationId, category: 'template-stamps' });
     await this.storage.putObject(key, processed.buffer, processed.mime);
     const current = await this.prisma.documentTemplateVersion.findUniqueOrThrow({
@@ -349,7 +378,7 @@ export class DocumentTemplatesService {
     client: ClientInfo,
   ) {
     const t = await this.prisma.documentTemplate.findUnique({ where: { id } });
-    if (!t) throw AppException.notFound('Шаблон не найден');
+    if (!t || t.type === 'FRANCHISE_TRANSFER_ACT') throw AppException.notFound('Шаблон не найден');
     if (!this.canManage(ctx, t.organizationId)) throw AppException.forbidden();
     await this.prisma.$transaction(async (tx) => {
       await tx.documentTemplate.update({ where: { id }, data: dto });
@@ -465,6 +494,15 @@ export class DocumentTemplatesService {
     return { t, version };
   }
 
+  /** Шаблон другой организации не применяется (сетевой — organization_id NULL — доступен всем). */
+  private assertTemplateOfOrganization(
+    t: { organizationId: string | null },
+    organizationId: string,
+  ) {
+    if (t.organizationId && t.organizationId !== organizationId)
+      throw AppException.badRequest('Шаблон не найден или в архиве');
+  }
+
   async preview(
     ctx: AccessContext,
     user: RequestUser,
@@ -473,7 +511,8 @@ export class DocumentTemplatesService {
     const { t, version } = await this.loadTemplate(dto.templateId);
     this.assertNotRankType(t.type);
     if (t.type === 'MEMO' && !dto.memo) throw AppException.badRequest('Заполните докладную');
-    const { values } = await this.values(ctx, user, dto);
+    const { scope, values } = await this.values(ctx, user, dto);
+    this.assertTemplateOfOrganization(t, scope.organizationId);
     const { text, missing } = renderTemplate(version.content, values);
     return { content: text, missing };
   }
@@ -514,6 +553,7 @@ export class DocumentTemplatesService {
       dto,
       options.permission,
     );
+    this.assertTemplateOfOrganization(t, scope.organizationId);
     const rendered = await this.renderDocument(
       t,
       version,
@@ -622,6 +662,10 @@ export class DocumentTemplatesService {
   // формируются из заявки (модуль ranks), а не общим действием «Сформировать».
   // ---------------------------------------------------------------------------
   private assertNotRankType(type: DocumentTemplateType) {
+    if (type === 'FRANCHISE_TRANSFER_ACT')
+      throw AppException.badRequest(
+        'Акт передачи по пакету формируется в разделе «Исполнение пакета»',
+      );
     if (type === 'RANK_APPLICATION' || type === 'RANK_PETITION' || type === 'PAYSLIP')
       throw AppException.badRequest(
         type === 'PAYSLIP'

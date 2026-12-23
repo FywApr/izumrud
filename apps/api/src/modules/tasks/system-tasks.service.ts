@@ -9,14 +9,19 @@ export interface SystemTaskInput {
   /** Ключ источника: одна задача на событие (повторные фоновые запуски не создают дублей). */
   sourceKey: string;
   organizationId: string;
-  branchId: string;
+  /** null — только для задач этапа запуска (kind = FRANCHISE), уровень организации. */
+  branchId: string | null;
   kind:
     | 'ATTENDANCE_MISSING'
     | 'TRIAL_FEEDBACK'
     | 'PAYMENT_PROMISE'
     | 'ACCOUNTING_REQUEST'
     /** Действие «Моей базы» (ТЗ 2.4.2, B10): плановая забота, «сообщить результат родителю». */
-    | 'CLIENT_CARE';
+    | 'CLIENT_CARE'
+    /** Задача этапа пути запуска франчайзи (ТЗ 2.5.17): уровень организации, `launchStageId` обязателен. */
+    | 'FRANCHISE'
+    /** Задача на исправление нарушения аудита (ТЗ 2.5.12): уровень филиала, source_key = checklist-finding:<id>. */
+    | 'GENERAL';
   /** Запрос в отдел учёта, созданный финансовым заявлением (ТЗ 2.1.29, 2.2.15–2.2.17). */
   requestType?:
     | 'SICK_RECALC'
@@ -38,6 +43,7 @@ export interface SystemTaskInput {
   dueAt: Date | null;
   childId?: string | null;
   lessonId?: string | null;
+  launchStageId?: string | null;
 }
 
 /**
@@ -74,6 +80,7 @@ export class SystemTasksService {
           dueAt: input.dueAt,
           childId: input.childId ?? null,
           lessonId: input.lessonId ?? null,
+          launchStageId: input.launchStageId ?? null,
           requestType: input.requestType ?? null,
           serviceId: input.serviceId ?? null,
           periodFrom: input.periodFrom ?? null,

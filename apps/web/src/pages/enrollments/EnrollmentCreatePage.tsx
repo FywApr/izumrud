@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import {
   MAX_DURATION_MONTHS,
   PERMISSIONS,
@@ -757,12 +758,7 @@ export function EnrollmentCreatePage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="start-date">{m.form.startDate}</Label>
-                  <Input
-                    id="start-date"
-                    type="date"
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                  />
+                  <DateField clearable id="start-date" value={startDate} onChange={setStartDate} />
                 </div>
               </div>
             </div>

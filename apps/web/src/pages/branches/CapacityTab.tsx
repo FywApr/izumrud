@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import type { BranchDetail } from '@izumrud/shared';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Baby, Clock, Gauge, Info, Users } from 'lucide-react';
@@ -8,24 +9,28 @@ import { ErrorState } from '@/components/common/ErrorState';
 import { KpiCard } from '@/components/common/KpiCard';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PanelCard } from '@/pages/children/detail/ChildSidePanel';
 import { branchesApi } from '@/shared/api/branches-api';
 import { useMessages } from '@/shared/i18n';
 import { formatDateTime } from '@/shared/lib/format';
+import { humanSourceLabel } from '@/shared/lib/source-label';
 
 /**
  * Производственная мощность (ТЗ 2.1.16, 2.5.5): доступные часы — из графика залов, занятые —
  * из расписания групп, вместимость и записи — из групп и услуг. Без графика — «Нет данных».
  */
 export function CapacityTab({ branch }: { branch: BranchDetail }) {
-  const m = useMessages().br.capacity;
+  const messages = useMessages();
+  const m = messages.br.capacity;
   const [period, setPeriod] = useState(branch.period);
+  // Пустая/неверная дата или перевёрнутый период — запрос не выполняется, показывается сообщение.
+  const invalid = !period.from || !period.to || period.to < period.from;
   const capacity = useQuery({
     queryKey: ['branches', branch.id, 'capacity', period],
     queryFn: () => branchesApi.capacity(branch.id, period),
     placeholderData: keepPreviousData,
+    enabled: !invalid,
   });
   const c = capacity.data;
   return (
@@ -33,20 +38,20 @@ export function CapacityTab({ branch }: { branch: BranchDetail }) {
       <div className="surface flex flex-wrap items-end gap-3 p-4">
         <div className="space-y-1">
           <Label htmlFor="cap-from">С</Label>
-          <Input
+          <DateField
+            clearable
             id="cap-from"
-            type="date"
             value={period.from}
-            onChange={(e) => e.target.value && setPeriod((p) => ({ ...p, from: e.target.value }))}
+            onChange={(v) => setPeriod((p) => ({ ...p, from: v }))}
           />
         </div>
         <div className="space-y-1">
           <Label htmlFor="cap-to">По</Label>
-          <Input
+          <DateField
+            clearable
             id="cap-to"
-            type="date"
             value={period.to}
-            onChange={(e) => e.target.value && setPeriod((p) => ({ ...p, to: e.target.value }))}
+            onChange={(v) => setPeriod((p) => ({ ...p, to: v }))}
           />
         </div>
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -54,7 +59,11 @@ export function CapacityTab({ branch }: { branch: BranchDetail }) {
           {m.formula}
         </p>
       </div>
-      {capacity.isLoading ? (
+      {invalid ? (
+        <p role="alert" className="text-sm text-destructive">
+          {messages.ad.filters.periodInvalid}
+        </p>
+      ) : capacity.isLoading ? (
         <LoadingSkeleton variant="table" />
       ) : capacity.error || !c ? (
         <ErrorState onRetry={() => void capacity.refetch()} />
@@ -150,7 +159,10 @@ export function CapacityTab({ branch }: { branch: BranchDetail }) {
                     }
                   />
                   <span className="min-w-0">
-                    <span className="font-medium">{s.metric}</span> — {s.source}
+                    <span className="font-medium">{s.metric}</span>
+                    {humanSourceLabel(s.source, messages)
+                      ? ` — ${humanSourceLabel(s.source, messages)}`
+                      : ''}
                     {s.note ? (
                       <span className="block text-xs text-muted-foreground">{s.note}</span>
                     ) : null}

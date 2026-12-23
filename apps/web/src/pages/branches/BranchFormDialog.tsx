@@ -7,9 +7,12 @@ import {
 } from '@izumrud/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { WeeklyScheduleEditor } from '@/components/branches/WeeklyScheduleEditor';
+import { RestrictionBanner } from '@/components/franchise/reports/RestrictionPanel';
+import { useRestriction } from '@/components/franchise/reports/use-restriction';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -93,6 +96,7 @@ export function BranchFormDialog({
   const [contactPerson, setContactPerson] = useState(branch?.contactPerson ?? '');
   const [administratorId, setAdministratorId] = useState(branch?.administrator?.id ?? NONE);
   const [comment, setComment] = useState(branch?.comment ?? '');
+  const [restrictedMessage, setRestrictedMessage] = useState<string | null>(null);
   const [hours, setHours] = useState<WeeklySchedule>(branch?.workingHours ?? []);
 
   const organizations = useQuery({
@@ -134,8 +138,16 @@ export function BranchFormDialog({
       onOpenChange(false);
       if (!branch) void navigate(`/branches/${saved.id}`);
     },
-    onError: (error) => toast.error(toApiError(error).message),
+    onError: (error) => {
+      const e = toApiError(error);
+      // Ограниченный режим франчайзи (ТЗ 2.5.18): понятное сообщение в форме, а не только всплывающее уведомление.
+      if (e.code === 'FRANCHISE_RESTRICTED') setRestrictedMessage(e.message);
+      else toast.error(e.message);
+    },
   });
+  const franchiseOrgId = !branch && type === 'FRANCHISE' ? effectiveOrg : '';
+  const restriction = useRestriction(franchiseOrgId || undefined, Boolean(franchiseOrgId));
+  const restricted = restriction.data?.restricted === true;
   const valid = name.trim() && (branch || effectiveOrg);
 
   return (
@@ -293,12 +305,32 @@ export function BranchFormDialog({
             />
           </Field>
         </div>
+        {franchiseOrgId ? (
+          <div className="space-y-2">
+            <RestrictionBanner organizationId={franchiseOrgId} compact />
+          </div>
+        ) : null}
+        {restrictedMessage && !restricted ? (
+          <div
+            role="alert"
+            className="space-y-1 rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900"
+            data-testid="branch-restricted-error"
+          >
+            <p className="font-semibold">{m.restricted.title}</p>
+            <p>{restrictedMessage}</p>
+            {franchiseOrgId ? (
+              <Link to={`/franchise/${franchiseOrgId}?tab=reports`} className="underline">
+                {m.restricted.link}
+              </Link>
+            ) : null}
+          </div>
+        ) : null}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             {f.cancel}
           </Button>
           <Button
-            disabled={!valid || mutation.isPending}
+            disabled={!valid || mutation.isPending || restricted}
             onClick={() => mutation.mutate()}
             data-testid="branch-submit"
           >

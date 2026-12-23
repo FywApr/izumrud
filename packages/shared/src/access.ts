@@ -78,3 +78,42 @@ export interface ResetPasswordResult {
   /** Показывается один раз; не сохраняется и не попадает в журнал. */
   temporaryPassword: string;
 }
+
+// ---------------------------------------------------------------------------
+// Редактор ролей (matrix «роль × разрешение»); права ролям назначает только заказчик через этот API
+// ---------------------------------------------------------------------------
+
+export const ROLE_CODE_PATTERN = /^[a-z][a-z0-9_]{2,63}$/;
+
+export interface PermissionCatalogItemView {
+  code: PermissionCode;
+  description: string;
+}
+
+/** Группа разрешений одного модуля; `feature` — функция пакета франшизы, которая включает модуль (null — ядро). */
+export interface PermissionCatalogGroupView {
+  module: string;
+  /** Код функции пакета (FEATURE_CATALOG) или null, если модуль не отключается пакетом. */
+  feature: string | null;
+  featureLabel: string | null;
+  permissions: PermissionCatalogItemView[];
+}
+
+export interface PermissionCatalogView {
+  groups: PermissionCatalogGroupView[];
+}
+
+export interface RoleCreateRequest {
+  code: string;
+  name: string;
+  description?: string | null;
+}
+
+export interface RoleUpdateRequest {
+  name?: string;
+  description?: string | null;
+}
+
+export interface RolePermissionsReplaceRequest {
+  permissions: PermissionCode[];
+}

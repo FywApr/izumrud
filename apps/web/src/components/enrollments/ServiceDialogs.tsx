@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import {
   MAX_DURATION_MONTHS,
   PERMISSIONS,
@@ -19,7 +20,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -129,12 +129,7 @@ export function EndServiceDialog({
         </DialogHeader>
         <div className="space-y-3">
           <Field label={m.endDialog.endDate} htmlFor="end-date">
-            <Input
-              id="end-date"
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-            />
+            <DateField clearable id="end-date" value={endDate} onChange={setEndDate} />
           </Field>
           <Field label={m.common.reason} htmlFor="end-reason">
             <Textarea
@@ -226,12 +221,7 @@ export function ExpelDialog({
             </div>
           ) : null}
           <Field label={m.expelDialog.endDate} htmlFor="expel-date">
-            <Input
-              id="expel-date"
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-            />
+            <DateField clearable id="expel-date" value={endDate} onChange={setEndDate} />
           </Field>
           <Field label={m.common.reason} htmlFor="expel-reason">
             <Textarea
@@ -436,11 +426,11 @@ function ChangeConditionsForm({ service, onDone }: { service: ServiceDetail; onD
               </Select>
             </Field>
             <Field label={m.changeDialog.effectiveFrom} htmlFor="change-from">
-              <Input
+              <DateField
+                clearable
                 id="change-from"
-                type="date"
                 value={effectiveFrom}
-                onChange={(e) => setEffectiveFrom(e.target.value)}
+                onChange={setEffectiveFrom}
               />
             </Field>
           </div>
@@ -696,12 +686,7 @@ function TransferForm({ service, onDone }: { service: ServiceDetail; onDone: () 
           />
         ) : null}
         <Field label={m.transferDialog.date} htmlFor="transfer-date">
-          <Input
-            id="transfer-date"
-            type="date"
-            value={transferDate}
-            onChange={(e) => setTransferDate(e.target.value)}
-          />
+          <DateField clearable id="transfer-date" value={transferDate} onChange={setTransferDate} />
         </Field>
         <Field label={m.common.reason} htmlFor="transfer-reason">
           <Textarea

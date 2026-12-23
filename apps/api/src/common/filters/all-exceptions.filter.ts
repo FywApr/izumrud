@@ -39,6 +39,29 @@ const DEFAULT_MESSAGES: Partial<Record<ErrorCode, string>> = {
   INTERNAL_ERROR: 'Внутренняя ошибка сервера',
 };
 
+/**
+ * Исчерпание пула соединений с БД: ожидание соединения (`pg`: «timeout exceeded when trying to connect»,
+ * Prisma P2024) или старт интерактивной транзакции (P2028 «Unable to start a transaction in the given time»).
+ * Это перегрузка, а не ошибка сервера: клиенту — 503 с просьбой повторить, а не 500.
+ */
+const POOL_TIMEOUT_PATTERN =
+  /timeout exceeded when trying to connect|Unable to start a transaction in the given time|Timed out fetching a new connection from the connection pool/i;
+
+export function isDbPoolTimeout(exception: unknown): boolean {
+  let current: unknown = exception;
+  for (let depth = 0; depth < 4 && current; depth++) {
+    if (current instanceof Prisma.PrismaClientKnownRequestError && current.code === 'P2024')
+      return true;
+    const message = current instanceof Error ? current.message : '';
+    if (POOL_TIMEOUT_PATTERN.test(message)) return true;
+    current = current instanceof Error ? (current as { cause?: unknown }).cause : undefined;
+  }
+  return false;
+}
+
+export const DB_OVERLOADED_MESSAGE =
+  'Сервер перегружен: не удалось получить соединение с базой данных. Повторите запрос через несколько секунд';
+
 interface Normalized {
   status: number;
   code: ErrorCode;
@@ -81,6 +104,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
     };
 
     if (!response.headersSent) {
+      if (normalized.status === HttpStatus.SERVICE_UNAVAILABLE && isDbPoolTimeout(exception))
+        response.setHeader('Retry-After', '3');
       response.status(normalized.status).json(body);
     }
   }
@@ -113,6 +138,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
       if (exception.code === 'P2025') {
         return { status: HttpStatus.NOT_FOUND, code: 'NOT_FOUND', message: 'Ресурс не найден' };
       }
+    }
+
+    if (isDbPoolTimeout(exception)) {
+      return {
+        status: HttpStatus.SERVICE_UNAVAILABLE,
+        code: 'SERVICE_UNAVAILABLE',
+        message: DB_OVERLOADED_MESSAGE,
+      };
     }
 
     return {

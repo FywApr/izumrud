@@ -9,6 +9,7 @@ import {
 import { AppException } from '../../../common/errors/app.exception.js';
 import { PrismaService } from '../../../database/prisma.service.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
+import { resolveOrganizationForRequest } from '../../access-control/resolve-organization.js';
 import type { AccessContext } from '../../access-control/access-context.js';
 import { D, ZERO, money } from '../../finance/domain/money.js';
 import {
@@ -80,26 +81,12 @@ export class AttributionService {
   ): Promise<Scope> {
     const f = ctx.scopeFilter(P.PAYROLL_ATTRIBUTION_READ);
     if (f.kind === 'none') throw AppException.forbidden();
-    let orgId = organizationId;
-    if (!orgId) {
-      if (f.kind === 'scoped' && f.organizationIds.length === 1 && f.branchIds.length === 0)
-        orgId = f.organizationIds[0];
-      else if (f.kind === 'scoped' && f.organizationIds.length === 0 && f.branchIds.length > 0) {
-        const b = await this.prisma.branch.findMany({
-          where: { id: { in: f.branchIds } },
-          select: { organizationId: true },
-        });
-        const orgs = [...new Set(b.map((x) => x.organizationId))];
-        if (orgs.length === 1) orgId = orgs[0];
-      } else {
-        const orgs = await this.prisma.organization.findMany({ select: { id: true }, take: 2 });
-        if (orgs.length === 1) orgId = orgs[0]!.id;
-      }
-    }
-    if (!orgId)
-      throw AppException.validation([
-        { field: 'organizationId', messages: ['Укажите организацию'] },
-      ]);
+    const orgId = await resolveOrganizationForRequest(
+      this.prisma,
+      ctx,
+      P.PAYROLL_ATTRIBUTION_READ,
+      organizationId,
+    );
     if (
       !ctx.canAccessAny(P.PAYROLL_ATTRIBUTION_READ, orgId, f.kind === 'scoped' ? f.branchIds : [])
     )

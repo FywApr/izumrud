@@ -14,6 +14,7 @@ import {
   resetDatabase,
   seedCatalog,
   type TestApp,
+  createFranchiseOrganization,
 } from './support/test-app.js';
 
 /** Заявки на разряды и шаблоны документов (ТЗ 2.3.6–2.3.7): реальная PostgreSQL *_test. */
@@ -122,7 +123,9 @@ describe('Заявки на разряды (integration)', () => {
     });
     orgA = (await t.prisma.organization.create({ data: { name: 'Школа A', type: 'OWN' } })).id;
     orgB = (
-      await t.prisma.organization.create({ data: { name: 'Франчайзи B', type: 'FRANCHISE' } })
+      await createFranchiseOrganization(t.prisma, {
+        data: { name: 'Франчайзи B', type: 'FRANCHISE' },
+      })
     ).id;
     const mkBranch = async (organizationId: string, name: string) =>
       (

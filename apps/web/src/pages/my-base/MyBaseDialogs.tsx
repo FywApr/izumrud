@@ -1,3 +1,4 @@
+import { ControlledDateField } from '@/components/common/ControlledDateMonth';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   CONTACT_TYPES,
@@ -15,6 +16,7 @@ import { Controller, useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { CreateTaskDialog } from '@/components/care/CreateTaskDialog';
 import { WorkStatusChip } from '@/components/care/WorkStatusChip';
+import { ControlledDateTimeField } from '@/components/common/ControlledDateMonth';
 import { FormField } from '@/components/common/FormField';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { EVENT_TONE, crmErrorMessage } from '@/components/crm/crm-ui';
@@ -157,7 +159,11 @@ export function ContactDialog({
             )}
           />
           <FormField label={m.contactedAt} error={errors.contactedAt} required>
-            <Input type="datetime-local" {...form.register('contactedAt')} />
+            <ControlledDateTimeField
+              control={form.control}
+              name="contactedAt"
+              timeLabel={`${m.contactedAt}: ${messages.common.dateField.time.toLowerCase()}`}
+            />
           </FormField>
           <FormField label={m.result} error={errors.result} required className="sm:col-span-2">
             <Input placeholder={m.resultPlaceholder} {...form.register('result')} />
@@ -166,7 +172,7 @@ export function ContactDialog({
             <Input {...form.register('nextAction')} />
           </FormField>
           <FormField label={m.nextActionAt} error={errors.nextActionAt}>
-            <Input type="date" {...form.register('nextActionAt')} />
+            <ControlledDateField control={form.control} name="nextActionAt" />
           </FormField>
           <FormField label={m.comment} error={errors.comment} className="sm:col-span-2">
             <Textarea rows={2} {...form.register('comment')} />

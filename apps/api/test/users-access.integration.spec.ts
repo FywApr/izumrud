@@ -19,6 +19,7 @@ import {
   resetDatabase,
   seedCatalog,
   type TestApp,
+  createFranchiseOrganization,
 } from './support/test-app.js';
 
 /** Учётные записи и доступы (фаза B2) на реальной PostgreSQL. Данные синтетические. */
@@ -88,7 +89,7 @@ describe('Учётные записи и доступы (integration)', () => {
       administrator: [P.EMPLOYEES_READ, P.EMPLOYEES_MANAGE],
     });
     const orgA = await t.prisma.organization.create({ data: { name: 'Сеть A', type: 'OWN' } });
-    const orgB = await t.prisma.organization.create({
+    const orgB = await createFranchiseOrganization(t.prisma, {
       data: { name: 'Франчайзи B', type: 'FRANCHISE' },
     });
     const a1 = await t.prisma.branch.create({ data: { organizationId: orgA.id, name: 'Центр' } });

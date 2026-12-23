@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import {
   PERMISSIONS,
   SUBSTITUTION_DISPLAY_LABELS,
@@ -21,7 +22,6 @@ import {
 } from '@/components/schedule/substitution-ui';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
 import { accessBranchesApi } from '@/shared/api/children-api';
 import { catalogApi } from '@/shared/api/enrollments-api';
 import { substitutionsApi } from '@/shared/api/substitutions-api';
@@ -201,21 +201,21 @@ export function SubstitutionsPage() {
           />
         ) : null}
         <FilterBox label={s.filters.from}>
-          <Input
-            type="date"
+          <DateField
+            clearable
             aria-label={s.filters.from}
             value={query.from ?? ''}
-            onChange={(e) => set({ from: e.target.value })}
-            className="h-6 border-0 p-0 shadow-none"
+            onChange={(v) => set({ from: v })}
+            className="h-6 w-full border-0 p-0 shadow-none"
           />
         </FilterBox>
         <FilterBox label={s.filters.to}>
-          <Input
-            type="date"
+          <DateField
+            clearable
             aria-label={s.filters.to}
             value={query.to ?? ''}
-            onChange={(e) => set({ to: e.target.value })}
-            className="h-6 border-0 p-0 shadow-none"
+            onChange={(v) => set({ to: v })}
+            className="h-6 w-full border-0 p-0 shadow-none"
           />
         </FilterBox>
         <label className="flex h-12 items-center gap-2 rounded-xl border bg-card px-3 text-sm">

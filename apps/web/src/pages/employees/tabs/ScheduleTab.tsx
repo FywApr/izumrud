@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import { weeklyScheduleError, type EmployeeDetailView, type WeeklySchedule } from '@izumrud/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, Plus } from 'lucide-react';
@@ -67,7 +68,7 @@ function ScheduleDialog({
         <div className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <FormField label={t.validFrom} required>
-              <Input type="date" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} />
+              <DateField clearable value={validFrom} onChange={setValidFrom} />
             </FormField>
             <FormField label={t.plannedHours} error={hoursInvalid ? t.hoursInvalid : undefined}>
               <Input inputMode="decimal" value={hours} onChange={(e) => setHours(e.target.value)} />

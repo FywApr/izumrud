@@ -148,10 +148,14 @@ export class GroupsRegistryService {
       include: REGISTRY_INCLUDE,
       take: 2000,
     });
+    // Число детей и посещаемость нужны по всем группам только для сортировки по ним; иначе считаем
+    // лишь для группы на запрошенной странице (иначе агрегаты читают журнал всех групп сети).
     const ids = rows.map((r) => r.id);
+    const sortByChildren = q.sort === 'children' || q.sort === 'free';
+    const sortByAttendance = q.sort === 'attendance';
     const [children, rates] = await Promise.all([
-      this.uniqueChildren(ids),
-      this.attendance.groupRates(ids),
+      sortByChildren ? this.uniqueChildren(ids) : new Map<string, number>(),
+      sortByAttendance ? this.attendance.groupRates(ids) : new Map<string, number | null>(),
     ]);
     const items = rows.map((r) => this.toItem(r, children.get(r.id) ?? 0, rates.get(r.id) ?? null));
     const dir = q.order === 'desc' ? -1 : 1;
@@ -168,8 +172,25 @@ export class GroupsRegistryService {
     items.sort((a, b) => dir * (cmp[q.sort ?? 'branch'] ?? cmp.branch!)(a, b));
     const total = items.length;
     const start = (q.page - 1) * q.pageSize;
+    const pageRows = items.slice(start, start + q.pageSize);
+    if (pageRows.length) {
+      const pageIds = pageRows.map((i) => i.id);
+      const [pageChildren, pageRates] = await Promise.all([
+        sortByChildren ? children : this.uniqueChildren(pageIds),
+        sortByAttendance ? rates : this.attendance.groupRates(pageIds),
+      ]);
+      const byId = new Map(rows.map((r) => [r.id, r]));
+      for (let i = 0; i < pageRows.length; i++) {
+        const it = pageRows[i]!;
+        pageRows[i] = this.toItem(
+          byId.get(it.id)!,
+          pageChildren.get(it.id) ?? 0,
+          pageRates.get(it.id) ?? null,
+        );
+      }
+    }
     return {
-      items: items.slice(start, start + q.pageSize),
+      items: pageRows,
       meta: {
         page: q.page,
         pageSize: q.pageSize,

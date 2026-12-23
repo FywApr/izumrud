@@ -434,6 +434,25 @@ export class MassRecalcService {
   async history(ctx: AccessContext, tariffId: string): Promise<MassRecalcView[]> {
     if (!ctx.has(PERMISSIONS.TARIFFS_READ) && !ctx.has(PERMISSIONS.FINANCE_TARIFFS_MASS_RECALC))
       throw AppException.forbidden();
+    // C6: тариф сетевой, счётчики услуг/детей и суммы — по всей сети. Пользователь области
+    // «Сеть» видит всё; остальные — только пока в системе нет чужих для них организаций.
+    const networkWide =
+      ctx.scopeFilter(PERMISSIONS.TARIFFS_READ).kind === 'all' ||
+      ctx.scopeFilter(PERMISSIONS.FINANCE_TARIFFS_MASS_RECALC).kind === 'all';
+    if (!networkWide) {
+      const own = new Set(
+        await this.core.organizationsFor(
+          ctx,
+          ctx.has(PERMISSIONS.TARIFFS_READ)
+            ? PERMISSIONS.TARIFFS_READ
+            : PERMISSIONS.FINANCE_TARIFFS_MASS_RECALC,
+        ),
+      );
+      const foreign = await this.prisma.organization.count({
+        where: { id: { notIn: [...own] } },
+      });
+      if (foreign > 0) throw AppException.forbidden();
+    }
     const rows = await this.prisma.tariffMassRecalculation.findMany({
       where: { tariffId },
       orderBy: { createdAt: 'desc' },

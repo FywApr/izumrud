@@ -32,6 +32,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import type { AccessContext } from '../access-control/access-context.js';
 import { AccessControlService } from '../access-control/access-control.service.js';
 import { AuditService } from '../audit/audit.service.js';
+import { syncFindingWithTask } from '../checklists/finding-task-sync.js';
 import { ChildDocumentsService } from '../children-parents/documents/child-documents.service.js';
 import { ChildrenAccessPolicy } from '../children-parents/shared/access.policy.js';
 import {
@@ -64,6 +65,12 @@ import type {
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | PrismaService;
+
+/** Зона задачи: филиала → его зона; задача уровня организации (этап запуска, ТЗ 2.5.17) — зона по умолчанию. */
+const ORGANIZATION_TASK_TIME_ZONE = 'Asia/Almaty';
+function taskTimeZone(task: { branch: { timeZone: string } | null }): string {
+  return task.branch?.timeZone ?? ORGANIZATION_TASK_TIME_ZONE;
+}
 
 const person = { select: { id: true, fullName: true } } as const;
 const childRef = {
@@ -271,6 +278,16 @@ export class TasksService {
     return this.settings(organizationId);
   }
 
+  /** C4: календарь организации читает пользователь с tasks.read в области этой организации (или её филиала). */
+  async readCalendarDays(ctx: AccessContext, organizationId: string) {
+    const f = ctx.scopeFilter(PERMISSIONS.TASKS_READ);
+    if (f.kind === 'none') throw AppException.forbidden();
+    const branchIds = f.kind === 'scoped' ? f.branchIds : [];
+    if (!ctx.canAccessAny(PERMISSIONS.TASKS_READ, organizationId, branchIds))
+      throw AppException.notFound('Организация не найдена');
+    return this.calendarDays(organizationId);
+  }
+
   async calendarDays(organizationId: string) {
     const rows = await this.prisma.workCalendarDay.findMany({
       where: { organizationId },
@@ -291,6 +308,14 @@ export class TasksService {
     client: ClientInfo,
   ) {
     if (!ctx.canAccess(PERMISSIONS.TASKS_CONFIGURE, { organizationId }))
+      throw AppException.forbidden();
+    // ADR-063 / ТЗ 2.5.18: рабочий календарь франчайзи определяет сроки сдачи отчётов в головной офис —
+    // менять его может только область «Сеть», а не сама организация-франчайзи.
+    const org = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { type: true },
+    });
+    if (org?.type === 'FRANCHISE' && ctx.scopeFilter(PERMISSIONS.TASKS_CONFIGURE).kind !== 'all')
       throw AppException.forbidden();
     if (!isRealDate(dto.date)) throw AppException.badRequest('Некорректная дата');
     await this.prisma.$transaction(async (tx) => {
@@ -323,7 +348,7 @@ export class TasksService {
   // ---------------------------------------------------------------------------
   // Доступ
   // ---------------------------------------------------------------------------
-  private scopeOf(t: { organizationId: string; branchId: string }) {
+  private scopeOf(t: { organizationId: string; branchId: string | null }) {
     return { organizationId: t.organizationId, branchId: t.branchId };
   }
 
@@ -331,7 +356,7 @@ export class TasksService {
     ctx: AccessContext,
     t: {
       organizationId: string;
-      branchId: string;
+      branchId: string | null;
       authorId: string | null;
       assigneeId: string | null;
     },
@@ -346,12 +371,12 @@ export class TasksService {
   /** Обработчик: ответственный по задаче либо сотрудник с tasks.process в филиале. */
   private isProcessor(
     ctx: AccessContext,
-    t: { organizationId: string; branchId: string; assigneeId: string | null },
+    t: { organizationId: string; branchId: string | null; assigneeId: string | null },
   ) {
     return t.assigneeId === ctx.userId || ctx.canAccess(PERMISSIONS.TASKS_PROCESS, this.scopeOf(t));
   }
 
-  private isApprover(ctx: AccessContext, t: { organizationId: string; branchId: string }) {
+  private isApprover(ctx: AccessContext, t: { organizationId: string; branchId: string | null }) {
     return ctx.canAccess(PERMISSIONS.TASKS_APPROVE, this.scopeOf(t));
   }
 
@@ -414,7 +439,7 @@ export class TasksService {
 
   private async assertAssignee(
     userId: string,
-    scope: { organizationId: string; branchId: string },
+    scope: { organizationId: string; branchId: string | null },
     kind: string,
   ) {
     const user = await this.prisma.user.findUnique({
@@ -447,7 +472,7 @@ export class TasksService {
       title: row.title,
       status: row.status,
       child: row.child ? { id: row.child.id, fullName: fullName(row.child) } : null,
-      branch: { id: row.branch.id, name: row.branch.name },
+      branch: row.branch ? { id: row.branch.id, name: row.branch.name } : null,
       author: row.author,
       assignee: row.assignee,
       dueAt: row.dueAt?.toISOString() ?? null,
@@ -462,7 +487,11 @@ export class TasksService {
   private async toDetail(ctx: AccessContext, row: DetailRow): Promise<TaskDetail> {
     const requiredFields = row.requestType ? await this.requiredFields(row.requestType) : [];
     const scope = row.childId
-      ? { id: row.childId, organizationId: row.organizationId, branchIds: [row.branchId] }
+      ? {
+          id: row.childId,
+          organizationId: row.organizationId,
+          branchIds: row.branchId ? [row.branchId] : [],
+        }
       : null;
     const financial = row.kind === 'ACCOUNTING_REQUEST';
     const actions = TASK_ACTIONS.filter((a) => this.canAct(ctx, row, a)).filter(
@@ -1386,14 +1415,14 @@ export class TasksService {
         const settings = await this.settings(task.organizationId, tx);
         const calendar = await this.calendar(task.organizationId, tx);
         data.submittedAt = now;
-        data.dueAt = addBusinessDays(now, settings.dueBusinessDays, task.branch.timeZone, calendar);
+        data.dueAt = addBusinessDays(now, settings.dueBusinessDays, taskTimeZone(task), calendar);
       }
       if (action === 'request_info') data.pausedAt = now;
       if (action === 'answer' && task.pausedAt && task.dueAt) {
         // Срок приостанавливался на время ожидания данных — продлеваем на рабочее время паузы.
         const calendar = await this.calendar(task.organizationId, tx);
-        const paused = businessMsBetween(task.pausedAt, now, task.branch.timeZone, calendar);
-        data.dueAt = addBusinessMs(task.dueAt, paused, task.branch.timeZone, calendar);
+        const paused = businessMsBetween(task.pausedAt, now, taskTimeZone(task), calendar);
+        data.dueAt = addBusinessMs(task.dueAt, paused, taskTimeZone(task), calendar);
         data.pausedAt = null;
       }
       if (['DONE', 'REJECTED', 'CANCELLED'].includes(rule.to)) data.closedAt = now;
@@ -1424,6 +1453,14 @@ export class TasksService {
           financialOperationRef: operationRef,
         },
         client,
+      );
+      // Задача на исправление нарушения аудита меняет статус замечания (ТЗ 2.5.12; Q-FR-30).
+      await syncFindingWithTask(
+        tx,
+        this.audit,
+        { id, sourceKey: task.sourceKey },
+        rule.to,
+        user.id,
       );
       await this.notifyOnTransition(tx, task, action, user.id);
     });
@@ -1475,7 +1512,7 @@ export class TasksService {
       id: string;
       number?: string;
       organizationId: string;
-      branchId: string;
+      branchId: string | null;
       childId: string | null;
     },
     action: string,
@@ -1702,7 +1739,7 @@ export class TasksService {
         cache.set(task.organizationId, org);
       }
       const { settings, calendar } = org;
-      const tz = task.branch.timeZone;
+      const tz = taskTimeZone(task);
       const base = {
         organizationId: task.organizationId,
         entityType: 'Task',

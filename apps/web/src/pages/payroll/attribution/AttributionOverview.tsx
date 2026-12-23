@@ -1,3 +1,4 @@
+import { MonthField } from '@/components/common/MonthField';
 import { PERMISSIONS, type AttributionCoachSummary } from '@izumrud/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Info } from 'lucide-react';
@@ -8,7 +9,6 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { FilterSelect } from '@/components/common/FilterSelect';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
 import { Money } from '@/components/finance/finance-ui';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   Sheet,
@@ -119,13 +119,7 @@ export function AttributionOverview() {
         />
         <div className="space-y-1.5">
           <Label htmlFor="attr-month">{m.month}</Label>
-          <Input
-            id="attr-month"
-            type="month"
-            value={month}
-            onChange={(e) => setMonth(e.target.value)}
-            className="h-12 rounded-xl"
-          />
+          <MonthField size="lg" id="attr-month" label={m.month} value={month} onChange={setMonth} />
         </div>
       </div>
       {!organizationId ? (

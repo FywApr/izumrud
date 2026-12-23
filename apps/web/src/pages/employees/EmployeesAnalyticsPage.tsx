@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import { EMPLOYEE_STATUSES, PERMISSIONS } from '@izumrud/shared';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, FileWarning, TrendingDown, UserMinus, UserPlus, Users } from 'lucide-react';
@@ -8,7 +9,6 @@ import { KpiCard } from '@/components/common/KpiCard';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PanelCard } from '@/pages/children/detail/ChildSidePanel';
 import { employeesApi } from '@/shared/api/employees-api';
@@ -63,22 +63,24 @@ export function EmployeesAnalyticsPage() {
           <Label htmlFor="an-from" className="text-[11px] text-muted-foreground">
             {t.from}
           </Label>
-          <Input
+          <DateField
+            className="h-12 rounded-xl"
+            clearable
             id="an-from"
-            type="date"
             value={from ?? d?.period.from.slice(0, 10) ?? ''}
-            onChange={(e) => set('from', e.target.value)}
+            onChange={(v) => set('from', v)}
           />
         </div>
         <div className="space-y-1">
           <Label htmlFor="an-to" className="text-[11px] text-muted-foreground">
             {t.to}
           </Label>
-          <Input
+          <DateField
+            className="h-12 rounded-xl"
+            clearable
             id="an-to"
-            type="date"
             value={to ?? d?.period.to.slice(0, 10) ?? ''}
-            onChange={(e) => set('to', e.target.value)}
+            onChange={(v) => set('to', v)}
           />
         </div>
         <FilterSelect

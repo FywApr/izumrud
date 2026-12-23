@@ -197,7 +197,7 @@ test('Группа → расписание → отмена и замена →
   await expect(sheet.getByText('Отменено').first()).toBeVisible();
   await sheet.getByRole('button', { name: 'Назначить замену' }).click();
   const move = page.getByRole('dialog').last();
-  await move.getByLabel('Новая дата').fill(addDays(today, 4));
+  await move.getByLabel('Новая дата').fill(addDays(today, 4).split('-').reverse().join('.'));
   await move.getByLabel('Начало').fill('06:00');
   await move.getByLabel('Окончание').fill('07:00');
   await move.getByLabel('Причина', { exact: true }).fill('Замена после ремонта');

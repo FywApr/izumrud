@@ -24,7 +24,11 @@ async function scanPng(width: number, height: number) {
   return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
-describe('ImageProcessingService (ТЗ, раздел 3)', () => {
+// Обработка крупных синтетических изображений (sharp: шум 3600×2400, перебор качества JPEG) CPU-ёмка и при
+// параллельном прогоне всего набора тестов занимает больше стандартных 5 с — таймаут задаётся явно для набора.
+const HEAVY_IMAGE_TIMEOUT_MS = 60_000;
+
+describe('ImageProcessingService (ТЗ, раздел 3)', { timeout: HEAVY_IMAGE_TIMEOUT_MS }, () => {
   it('поворачивает по EXIF orientation и удаляет метаданные', async () => {
     const input = await noisyJpeg(600, 400, 6); // 6 — повернуть на 90°
     const out = await service.process(input, 'image/jpeg', 'photo');

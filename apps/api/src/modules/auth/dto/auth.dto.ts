@@ -38,6 +38,7 @@ export class CurrentUserDto implements CurrentUser {
   @ApiProperty({ enum: ['ACTIVE', 'BLOCKED'] }) status: UserStatus;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) lastLoginAt: string | null;
   @ApiProperty({ enum: ALL_PERMISSION_CODES, isArray: true }) permissions: PermissionCode[];
+  @ApiProperty({ enum: ALL_PERMISSION_CODES, isArray: true }) networkPermissions: PermissionCode[];
   @ApiProperty({ type: AccessAssignmentDto, isArray: true }) assignments: AccessAssignmentDto[];
   @ApiProperty() passwordChangeRequired: boolean;
 }

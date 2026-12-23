@@ -1,3 +1,5 @@
+import { FileInput } from '@/components/common/FileInput';
+import { DateField } from '@/components/common/DateField';
 import {
   BANK_OPERATION_STATUSES,
   BANK_OPERATION_STATUS_LABELS,
@@ -339,9 +341,9 @@ function RefundForm({
           />
         </Field>
         <Field id="rf-file" label={t.refunds.application}>
-          <Input
+          <FileInput
             id="rf-file"
-            type="file"
+            value={file}
             accept="application/pdf,image/jpeg,image/png,image/webp"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           />
@@ -696,10 +698,6 @@ function RegisterForm({ onDone }: { onDone: () => void }) {
   const qc = useQueryClient();
   const today = todayInAlmaty();
   const { orgs } = useFinanceBranches(PERMISSIONS.FINANCE_BANK_MATCH);
-  const methods = useQuery({
-    queryKey: ['finance', 'methods'],
-    queryFn: () => financeApi.methods(),
-  });
   const [organizationId, setOrganizationId] = useState('');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(today);
@@ -707,6 +705,12 @@ function RegisterForm({ onDone }: { onDone: () => void }) {
   const [purpose, setPurpose] = useState('');
   const [payer, setPayer] = useState('');
   const org = organizationId || orgs[0]?.id || '';
+  // Способы оплаты — только выбранной организации.
+  const methods = useQuery({
+    queryKey: ['finance', 'methods', org],
+    queryFn: () => financeApi.methods(org),
+    enabled: Boolean(org),
+  });
   const save = useMutation({
     mutationFn: () =>
       financeApi.registerOperation({
@@ -735,7 +739,10 @@ function RegisterForm({ onDone }: { onDone: () => void }) {
           <FieldSelect
             label={t.reconciliation.organization}
             value={org}
-            onChange={setOrganizationId}
+            onChange={(v) => {
+              setOrganizationId(v);
+              setMethodId('');
+            }}
             options={orgs.map((o) => ({ value: o.id, label: o.name }))}
           />
         ) : null}
@@ -744,13 +751,7 @@ function RegisterForm({ onDone }: { onDone: () => void }) {
             <MoneyInput id="reg-amount" value={amount} onChange={setAmount} />
           </Field>
           <Field id="reg-date" label={t.common.date}>
-            <Input
-              id="reg-date"
-              type="date"
-              max={today}
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-            />
+            <DateField id="reg-date" max={today} value={date} onChange={setDate} />
           </Field>
         </div>
         <FieldSelect
@@ -773,7 +774,15 @@ function RegisterForm({ onDone }: { onDone: () => void }) {
           {t.common.cancel}
         </Button>
         <Button
-          disabled={!org || !isMoney(amount) || !methodId || !purpose.trim() || save.isPending}
+          disabled={
+            !org ||
+            !date ||
+            date > today ||
+            !isMoney(amount) ||
+            !methodId ||
+            !purpose.trim() ||
+            save.isPending
+          }
           onClick={() => save.mutate()}
         >
           {t.common.save}

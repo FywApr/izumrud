@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import { useQuery } from '@tanstack/react-query';
 import { Ban, CalendarClock, CalendarRange, Clock } from 'lucide-react';
 import { useState } from 'react';
@@ -11,7 +12,6 @@ import { LessonSheet } from '@/components/schedule/LessonSheet';
 import { LessonStatusBadge, SlotsSummary } from '@/components/schedule/schedule-ui';
 import { addDaysIso, ruDate, shortDate } from '@/components/schedule/schedule-dates';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { scheduleApi } from '@/shared/api/schedule-api';
 import { useMessages } from '@/shared/i18n';
@@ -81,18 +81,13 @@ export function HallPage() {
           <Label htmlFor="hall-from" className="text-[11px] text-muted-foreground">
             {m.attendance.from}
           </Label>
-          <Input
-            id="hall-from"
-            type="date"
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
-          />
+          <DateField clearable id="hall-from" value={from} onChange={setFrom} />
         </div>
         <div className="space-y-1">
           <Label htmlFor="hall-to" className="text-[11px] text-muted-foreground">
             {m.attendance.to}
           </Label>
-          <Input id="hall-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          <DateField clearable id="hall-to" value={to} onChange={setTo} />
         </div>
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

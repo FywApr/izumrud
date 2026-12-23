@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -109,11 +110,11 @@ export function PayoutFormDialog({
             />
           </FormField>
           <FormField label={m.paidOn} required error={touched ? errors.paidOn : undefined}>
-            <Input
-              type="date"
+            <DateField
+              clearable
               max={today}
               value={values.paidOn}
-              onChange={(e) => set('paidOn')(e.target.value)}
+              onChange={(v) => set('paidOn')(v)}
             />
           </FormField>
           <FormField label={m.method} required error={show('method')}>

@@ -6,7 +6,9 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { FilterSelect } from '@/components/common/FilterSelect';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
+import { OrganizationSelect } from '@/components/common/OrganizationSelect';
 import { PageHeader } from '@/components/common/PageHeader';
+import { useOrganizationScope } from '@/components/common/use-organization-scope';
 import { Button } from '@/components/ui/button';
 import {
   Table,
@@ -42,12 +44,14 @@ export function CoachesAnalyticsPage() {
   const { can } = useAuth();
   const f = useAnalyticsFilters();
   const branches = useBranchOptions(PERMISSIONS.COACHES_ANALYTICS_READ);
+  const scope = useOrganizationScope(PERMISSIONS.COACHES_ANALYTICS_READ);
+  const organizationId = scope.organizationParam;
   // Справочник подразделений — GET /departments (employees.read); без права фильтр скрыт.
   const canDepartments = can(PERMISSIONS.EMPLOYEES_READ);
   const departments = useQuery({
-    queryKey: ['employees', 'departments', 'all'],
-    queryFn: () => employeesApi.departments(),
-    enabled: canDepartments,
+    queryKey: ['employees', 'departments', 'all', organizationId ?? null],
+    queryFn: () => employeesApi.departments(undefined, organizationId),
+    enabled: canDepartments && !scope.isLoading,
     staleTime: 30_000,
   });
   // Список тренеров — GET /coaches (groups.read); без права фильтр скрыт.
@@ -64,11 +68,12 @@ export function CoachesAnalyticsPage() {
     branchId: f.branchId,
     departmentId: f.departmentId,
     coachId: f.coachId,
+    organizationId,
   };
   const query = useQuery({
     queryKey: ['analytics', 'coaches', filters],
     queryFn: () => analyticsApi.coaches(filters),
-    enabled: !f.periodInvalid,
+    enabled: !f.periodInvalid && !scope.isLoading,
   });
   const report = query.data;
   const items = report?.items ?? [];
@@ -86,6 +91,11 @@ export function CoachesAnalyticsPage() {
         aria-label={m.an.clientWork.filters}
       >
         <PeriodFields from={f.from} to={f.to} onChange={f.set} />
+        <OrganizationSelect
+          scope={scope}
+          className="lg:w-full lg:max-w-none"
+          onChange={() => f.clear(['branchId', 'departmentId', 'coachId'])}
+        />
         <FilterSelect
           label={m.an.branch}
           className="lg:w-full lg:max-w-none"

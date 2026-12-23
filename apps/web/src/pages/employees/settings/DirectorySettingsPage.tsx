@@ -7,7 +7,9 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { FormField } from '@/components/common/FormField';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
+import { OrganizationSelect } from '@/components/common/OrganizationSelect';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { useOrganizationScope } from '@/components/common/use-organization-scope';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -36,11 +38,13 @@ function EditDialog({
   kind,
   item,
   items,
+  organizationId,
   onOpenChange,
 }: {
   kind: Kind;
   item: Item | null;
   items: Item[];
+  organizationId?: string;
   onOpenChange: (o: boolean) => void;
 }) {
   const m = useMessages();
@@ -55,11 +59,15 @@ function EditDialog({
       if (kind === 'departments') {
         return item
           ? employeesApi.updateDepartment(item.id, { name: trimmed, parentId: parentId || null })
-          : employeesApi.createDepartment({ name: trimmed, parentId: parentId || undefined });
+          : employeesApi.createDepartment({
+              name: trimmed,
+              parentId: parentId || undefined,
+              organizationId,
+            });
       }
       return item
         ? employeesApi.updatePosition(item.id, { name: trimmed })
-        : employeesApi.createPosition({ name: trimmed });
+        : employeesApi.createPosition({ name: trimmed, organizationId });
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['employees'] });
@@ -118,12 +126,15 @@ function DirectorySettings({ kind }: { kind: Kind }) {
   const queryClient = useQueryClient();
   const [archived, setArchived] = useState(false);
   const [editing, setEditing] = useState<Item | 'new' | null>(null);
+  const scope = useOrganizationScope(PERMISSIONS.EMPLOYEES_READ);
+  const organizationId = scope.organizationParam;
   const list = useQuery({
-    queryKey: ['employees', kind, 'settings', archived],
+    queryKey: ['employees', kind, 'settings', archived, organizationId ?? null],
     queryFn: async (): Promise<Item[]> =>
       kind === 'departments'
-        ? await employeesApi.departments(archived ? undefined : 'ACTIVE')
-        : await employeesApi.positions(archived ? undefined : 'ACTIVE'),
+        ? await employeesApi.departments(archived ? undefined : 'ACTIVE', organizationId)
+        : await employeesApi.positions(archived ? undefined : 'ACTIVE', organizationId),
+    enabled: !scope.isLoading,
   });
   const setStatus = useMutation({
     mutationFn: (v: { id: string; status: 'ACTIVE' | 'ARCHIVED' }) =>
@@ -165,6 +176,7 @@ function DirectorySettings({ kind }: { kind: Kind }) {
           ) : null}
         </div>
       </header>
+      <OrganizationSelect scope={scope} />
       {!canConfigure ? <p className="text-xs text-muted-foreground">{t.readOnly}</p> : null}
       {list.isLoading ? (
         <LoadingSkeleton variant="table" />
@@ -228,6 +240,7 @@ function DirectorySettings({ kind }: { kind: Kind }) {
           kind={kind}
           item={editing === 'new' ? null : editing}
           items={items}
+          organizationId={organizationId}
           onOpenChange={() => setEditing(null)}
         />
       ) : null}

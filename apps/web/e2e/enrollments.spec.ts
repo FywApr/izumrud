@@ -32,7 +32,7 @@ test('Дети → Карточка → Оформить абонемент → 
   await page.goto('/children/new');
   await page.getByLabel('Фамилия').first().fill(lastName);
   await page.getByLabel(/^Имя/).first().fill('Алина');
-  await page.getByLabel('Дата рождения').fill('2018-03-03');
+  await page.getByLabel('Дата рождения').fill('03.03.2018');
   await page.getByTestId('child-submit').click();
   await expect(page).toHaveURL(/\/children\/[0-9a-f-]{36}$/);
 
@@ -93,7 +93,7 @@ test('Отчисление: закрываемые услуги, докумен�
   await page.goto('/children/new');
   await page.getByLabel('Фамилия').first().fill(lastName);
   await page.getByLabel(/^Имя/).first().fill('Алина');
-  await page.getByLabel('Дата рождения').fill('2018-03-03');
+  await page.getByLabel('Дата рождения').fill('03.03.2018');
   await page.getByTestId('child-submit').click();
   await expect(page).toHaveURL(/\/children\/[0-9a-f-]{36}$/);
   const childUrl = page.url();

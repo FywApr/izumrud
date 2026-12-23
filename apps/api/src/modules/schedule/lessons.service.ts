@@ -19,7 +19,14 @@ import { dateOnly, parseDateOnly } from '../children-parents/shared/normalize.js
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { SystemTasksService } from '../tasks/system-tasks.service.js';
 import { LessonGeneratorService } from './lesson-generator.service.js';
-import { LESSON_INCLUDE, lessonTitle, owned, toLessonView, type LessonRow } from './lesson-view.js';
+import {
+  LESSON_LIST_INCLUDE,
+  lessonTitle,
+  owned,
+  toLessonView,
+  withMarkCounts,
+  type LessonRow,
+} from './lesson-view.js';
 import {
   OccupancyService,
   lessonOverlapError,
@@ -132,10 +139,11 @@ export class LessonsService {
   // Чтение
   // ---------------------------------------------------------------------------
   async loadReadable(ctx: AccessContext, id: string, db: Tx | PrismaService = this.prisma) {
-    const row = await db.lesson.findUnique({ where: { id }, include: LESSON_INCLUDE });
-    if (!row || !ScheduleAccess.canReadLesson(ctx, owned(row)))
+    const found = await db.lesson.findUnique({ where: { id }, include: LESSON_LIST_INCLUDE });
+    if (!found || !ScheduleAccess.canReadLesson(ctx, owned(found)))
       throw AppException.notFound('Занятие не найдено');
-    return row;
+    const [row] = await withMarkCounts(db, [found]);
+    return row!;
   }
 
   private assertRange(from: string, to: string) {
@@ -153,24 +161,27 @@ export class LessonsService {
     );
     if (!scope) throw AppException.forbidden();
     const LIMIT = 2000;
-    const rows = await this.prisma.lesson.findMany({
-      where: {
-        AND: [
-          scope,
-          { date: { gte: parseDateOnly(q.from), lte: parseDateOnly(q.to) } },
-          q.branchId ? { branchId: q.branchId } : {},
-          q.hallId ? { hallId: q.hallId } : {},
-          q.coachId ? { coachId: q.coachId } : {},
-          q.groupId ? { groupId: q.groupId } : {},
-          q.kind ? { kind: q.kind } : {},
-          q.status ? { status: q.status } : {},
-          q.mine ? { coach: { userId: ctx.userId } } : {},
-        ],
-      },
-      include: LESSON_INCLUDE,
-      orderBy: [{ startsAt: 'asc' }, { hall: { name: 'asc' } }],
-      take: LIMIT + 1,
-    });
+    const rows = await withMarkCounts(
+      this.prisma,
+      await this.prisma.lesson.findMany({
+        where: {
+          AND: [
+            scope,
+            { date: { gte: parseDateOnly(q.from), lte: parseDateOnly(q.to) } },
+            q.branchId ? { branchId: q.branchId } : {},
+            q.hallId ? { hallId: q.hallId } : {},
+            q.coachId ? { coachId: q.coachId } : {},
+            q.groupId ? { groupId: q.groupId } : {},
+            q.kind ? { kind: q.kind } : {},
+            q.status ? { status: q.status } : {},
+            q.mine ? { coach: { userId: ctx.userId } } : {},
+          ],
+        },
+        include: LESSON_LIST_INCLUDE,
+        orderBy: [{ startsAt: 'asc' }, { hall: { name: 'asc' } }],
+        take: LIMIT + 1,
+      }),
+    );
     const now = new Date();
     const items = rows.slice(0, LIMIT);
     const started = items.filter((r) => r.status === 'SCHEDULED' && r.startsAt <= now);
@@ -427,7 +438,7 @@ export class LessonsService {
         return lesson.id;
       });
       return toLessonView(
-        await this.prisma.lesson.findUniqueOrThrow({ where: { id }, include: LESSON_INCLUDE }),
+        await this.prisma.lesson.findUniqueOrThrow({ where: { id }, include: LESSON_LIST_INCLUDE }),
       );
     } catch (error) {
       throw lessonOverlapError(error) ?? error;
@@ -987,9 +998,13 @@ export class LessonsService {
           date: parseDateOnly(dto.date),
           status: 'SCHEDULED',
         },
-        select: { id: true, branchId: true, _count: { select: { marks: true } } },
+        select: { id: true, branchId: true },
       });
-      const free = lessons.filter((l) => l._count.marks === 0);
+      const withMarks = await withMarkCounts(
+        tx,
+        lessons.map((l) => ({ ...l, _count: {} })),
+      );
+      const free = withMarks.filter((l) => l._count.marks === 0);
       if (free.length) {
         await tx.lesson.updateMany({
           where: { id: { in: free.map((l) => l.id) }, status: 'SCHEDULED' },
@@ -1127,15 +1142,17 @@ export class LessonsService {
     const periodTo = to ?? addDays(periodFrom, 13);
     this.assertRange(periodFrom, periodTo);
     const [rows, groups] = await Promise.all([
-      this.prisma.lesson.findMany({
-        where: {
-          hallId,
-          date: { gte: parseDateOnly(periodFrom), lte: parseDateOnly(periodTo) },
-        },
-        include: LESSON_INCLUDE,
-        orderBy: { startsAt: 'asc' },
-        take: 1500,
-      }),
+      this.prisma.lesson
+        .findMany({
+          where: {
+            hallId,
+            date: { gte: parseDateOnly(periodFrom), lte: parseDateOnly(periodTo) },
+          },
+          include: LESSON_LIST_INCLUDE,
+          orderBy: { startsAt: 'asc' },
+          take: 1500,
+        })
+        .then((found) => withMarkCounts(this.prisma, found)),
       this.prisma.group.findMany({
         where: { hallId, status: 'ACTIVE' },
         include: {

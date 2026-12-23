@@ -7,7 +7,7 @@ import type { AccessContext } from '../access-control/access-context.js';
 import { AuditService } from '../audit/audit.service.js';
 import { dateOnly, parseDateOnly } from '../children-parents/shared/normalize.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
-import { LESSON_INCLUDE, owned } from './lesson-view.js';
+import { LESSON_LIST_INCLUDE, owned, withMarkCounts } from './lesson-view.js';
 import { LessonsService, TRANSFER_INCLUDE, toTransferView } from './lessons.service.js';
 import { lessonOverlapError } from './occupancy.service.js';
 import { ScheduleAccess } from './schedule-access.js';
@@ -215,10 +215,12 @@ export class TransferRequestsService {
           },
         });
         if (claimed.count === 0) throw AppException.conflict('Заявка уже обработана');
-        const lesson = await tx.lesson.findUniqueOrThrow({
+        const found = await tx.lesson.findUniqueOrThrow({
           where: { id: req.lessonId },
-          include: LESSON_INCLUDE,
+          include: LESSON_LIST_INCLUDE,
         });
+        const [lessonRow] = await withMarkCounts(tx, [found]);
+        const lesson = lessonRow!;
         const newLessonId = await this.lessons.applyMove(
           tx,
           lesson,

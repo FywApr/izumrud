@@ -18,6 +18,8 @@ import { FinanceModule } from '../finance/finance.module.js';
 import { TasksModule } from '../tasks/tasks.module.js';
 import { TasksService } from '../tasks/tasks.service.js';
 import { CrmDispatcherService } from '../integrations/crm/crm-dispatcher.service.js';
+import { FranchiseModule } from '../franchise/franchise.module.js';
+import { ReportingJobsService } from '../franchise/reporting/reporting-jobs.service.js';
 import { IntegrationsModule } from '../integrations/integrations.module.js';
 import { ClientWorkEventsService } from '../children-parents/client-work/my-base/client-work-events.service.js';
 import { MyBaseModule } from '../children-parents/client-work/my-base/my-base.module.js';
@@ -52,6 +54,8 @@ export const JOBS = {
   CLIENT_WORK_EVENTS: 'client-work-events',
   /** ТЗ 2.4.2 (B10): выполненный запрос в отдел учёта → «сообщить результат родителю». */
   CLIENT_WORK_FOLLOW_UPS: 'client-work-follow-ups',
+  /** ТЗ 2.5.12, 2.5.18: отчёты франчайзи — создание, напоминания 3/1 день, SLA ГО, ограниченный режим (идемпотентно). */
+  FRANCHISE_DEADLINES: 'franchise-deadlines',
 } as const;
 
 /**
@@ -156,6 +160,11 @@ export class SchedulerRegistrar implements OnApplicationBootstrap {
         { every: 15 * 60_000 },
         { name: JOBS.CLIENT_WORK_FOLLOW_UPS },
       );
+      await this.queue.upsertJobScheduler(
+        JOBS.FRANCHISE_DEADLINES,
+        { pattern: '10 * * * *', tz: 'Asia/Almaty' },
+        { name: JOBS.FRANCHISE_DEADLINES },
+      );
       await this.queue.add(JOBS.FINANCE_ACCRUAL, {}, { removeOnComplete: 100, removeOnFail: 100 });
       await this.queue.add(JOBS.DEBT_SNAPSHOTS, {}, { removeOnComplete: 100, removeOnFail: 100 });
       // Первый запуск после старта: календарь формируется, не дожидаясь ночи (идемпотентно).
@@ -182,6 +191,7 @@ export class SchedulerProcessor extends WorkerHost {
     private readonly riskSnapshots: RiskSnapshotsService,
     private readonly crm: CrmDispatcherService,
     private readonly clientWorkEvents: ClientWorkEventsService,
+    private readonly franchiseReporting: ReportingJobsService,
   ) {
     super();
   }
@@ -218,6 +228,8 @@ export class SchedulerProcessor extends WorkerHost {
         return this.clientWorkEvents.runAll();
       case JOBS.CLIENT_WORK_FOLLOW_UPS:
         return this.clientWorkEvents.generateFollowUps();
+      case JOBS.FRANCHISE_DEADLINES:
+        return this.franchiseReporting.runDeadlines();
       default:
         return null;
     }
@@ -236,6 +248,7 @@ const jobsEnabled = process.env.JOBS_ENABLED !== 'false' && process.env.JOBS_ENA
     AnalyticsModule,
     IntegrationsModule,
     MyBaseModule,
+    FranchiseModule,
   ],
   // Воркер не поднимается, если фоновые задания выключены (интеграционные тесты).
   providers: jobsEnabled ? [SchedulerRegistrar, SchedulerProcessor] : [SchedulerRegistrar],

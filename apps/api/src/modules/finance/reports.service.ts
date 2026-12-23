@@ -59,9 +59,11 @@ export class ReportsService {
     const [charges] = await this.prisma.$queryRaw<
       { s: Prisma.Decimal | null; adj: Prisma.Decimal | null; n: bigint }[]
     >`
-      SELECT SUM(c.amount) AS s, SUM(COALESCE((SELECT SUM(j.amount) FROM charge_adjustments j WHERE j.charge_id = c.id), 0)) AS adj,
+      SELECT SUM(c.amount) AS s, SUM(COALESCE(adj.s, 0)) AS adj,
              COUNT(*) AS n
-      FROM charges c WHERE ${chargeScope} AND ${branchC}
+      FROM charges c
+      LEFT JOIN (SELECT charge_id, SUM(amount) AS s FROM charge_adjustments GROUP BY charge_id) adj ON adj.charge_id = c.id
+      WHERE ${chargeScope} AND ${branchC}
         AND c.period BETWEEN date_trunc('month', ${from}::date)::date AND ${to}::date`;
     const [ledger] = await this.prisma.$queryRaw<
       {
@@ -77,15 +79,30 @@ export class ReportsService {
              SUM(f.paid - f.allocated - f.refunded + f.acc) AS balance, SUM(f.reserved) AS reserved,
              COUNT(*) FILTER (WHERE f.paid - f.allocated - f.refunded + f.acc > 0) AS holders
       FROM fin f JOIN children ch ON ch.id = f.child_id WHERE ${kids} AND ${branchK}`;
-    const orgs = await this.core.organizationsFor(ctx, PERMISSIONS.FINANCE_READ);
+    // C7: счётчики по области пользователя (организации + филиалы), а не по всей организации.
+    // Банковские операции не имеют филиала — их видят только пользователи с областью организации/сети.
+    const sf = ctx.scopeFilter(PERMISSIONS.FINANCE_READ);
+    const scopedWhere =
+      sf.kind === 'all'
+        ? {}
+        : {
+            OR: [
+              ...(sf.kind === 'scoped' && sf.organizationIds.length
+                ? [{ organizationId: { in: sf.organizationIds } }]
+                : []),
+              ...(sf.kind === 'scoped' && sf.branchIds.length
+                ? [{ branchId: { in: sf.branchIds } }]
+                : []),
+            ],
+          };
+    const orgLevel =
+      sf.kind === 'all'
+        ? {}
+        : { organizationId: { in: sf.kind === 'scoped' ? sf.organizationIds : [] } };
     const [unmatched, pendingRefunds, pendingRecalcs] = await Promise.all([
-      this.prisma.bankOperation.count({
-        where: { organizationId: { in: orgs }, status: 'UNMATCHED' },
-      }),
-      this.prisma.refund.count({ where: { organizationId: { in: orgs }, status: 'PENDING' } }),
-      this.prisma.recalculationRequest.count({
-        where: { organizationId: { in: orgs }, status: 'PENDING' },
-      }),
+      this.prisma.bankOperation.count({ where: { ...orgLevel, status: 'UNMATCHED' } }),
+      this.prisma.refund.count({ where: { ...scopedWhere, status: 'PENDING' } }),
+      this.prisma.recalculationRequest.count({ where: { ...scopedWhere, status: 'PENDING' } }),
     ]);
     return {
       from,
@@ -167,6 +184,11 @@ export class ReportsService {
 
     switch (kind) {
       case 'payment-methods': {
+        // Справочник способов — уровня организации: только организации области пользователя (C1).
+        const reportOrgs = await this.core.organizationsFor(ctx, PERMISSIONS.FINANCE_REPORTS_READ);
+        const methodOrgFilter = reportOrgs.length
+          ? Prisma.sql`m.organization_id IN (${Prisma.join(reportOrgs.map((id) => Prisma.sql`${id}::uuid`))})`
+          : Prisma.sql`FALSE`;
         // Все способы из справочника, включая новые и архивные: отчёт подхватывает справочник сам.
         const rows = await this.prisma.$queryRaw<
           {
@@ -180,7 +202,8 @@ export class ReportsService {
           SELECT m.name, m.channel, m.status::text AS status, COUNT(p.id) AS n, SUM(p.amount) AS s
           FROM payment_methods m
           LEFT JOIN payments p ON p.method_id = m.id AND ${Prisma.join(paymentFilter, ' AND ')}
-          WHERE ${q.organizationId ? Prisma.sql`m.organization_id = ${q.organizationId}::uuid` : Prisma.sql`TRUE`}
+          WHERE ${methodOrgFilter}
+            AND ${q.organizationId ? Prisma.sql`m.organization_id = ${q.organizationId}::uuid` : Prisma.sql`TRUE`}
             AND ${q.methodId ? Prisma.sql`m.id = ${q.methodId}::uuid` : Prisma.sql`TRUE`}
           GROUP BY m.id, m.name, m.channel, m.status ORDER BY m.name`;
         const data = rows.map((r) => ({
@@ -221,11 +244,13 @@ export class ReportsService {
           }[]
         >`
           SELECT b.name AS branch, c.category, d.name AS direction, COUNT(*) AS n, SUM(c.amount) AS amount,
-                 SUM(COALESCE((SELECT SUM(j.amount) FROM charge_adjustments j WHERE j.charge_id = c.id), 0)) AS adj,
-                 SUM(COALESCE((SELECT SUM(a.amount) FROM payment_allocations a WHERE a.charge_id = c.id AND a.revoked_at IS NULL), 0)) AS paid,
+                 SUM(COALESCE(adj.s, 0)) AS adj,
+                 SUM(COALESCE(pd.s, 0)) AS paid,
                  SUM(c.voucher_funding_amount) AS voucher
           FROM charges c JOIN branches b ON b.id = c.branch_id JOIN tariffs t ON t.id = c.tariff_id
           LEFT JOIN directions d ON d.id = t.direction_id
+          LEFT JOIN (SELECT charge_id, SUM(amount) AS s FROM charge_adjustments GROUP BY charge_id) adj ON adj.charge_id = c.id
+          LEFT JOIN (SELECT charge_id, SUM(amount) AS s FROM payment_allocations WHERE revoked_at IS NULL GROUP BY charge_id) pd ON pd.charge_id = c.id
           WHERE ${Prisma.join(chargeFilter, ' AND ')}
             AND c.period BETWEEN date_trunc('month', ${from}::date)::date AND ${to}::date
           GROUP BY b.name, c.category, d.name ORDER BY b.name, c.category`;

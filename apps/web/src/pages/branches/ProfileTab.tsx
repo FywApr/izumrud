@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import {
   AREA_CHANGE_KIND_LABELS,
   BRANCH_PROFILE_SECTIONS,
@@ -142,12 +143,12 @@ function AreaDialog({
             </fieldset>
           ) : null}
           <Field label={m.effectiveFrom} htmlFor="area-from" required>
-            <Input
+            <DateField
+              clearable
               id="area-from"
-              type="date"
               max={todayAlmaty()}
               value={effectiveFrom}
-              onChange={(e) => setEffectiveFrom(e.target.value)}
+              onChange={setEffectiveFrom}
             />
           </Field>
           <Field label={m.reason} htmlFor="area-reason" required>
@@ -272,12 +273,7 @@ function HallDialog({
                 />
               </Field>
               <Field label={m.hallFrom} htmlFor="hall-from" required>
-                <Input
-                  id="hall-from"
-                  type="date"
-                  value={usedFrom}
-                  onChange={(e) => setUsedFrom(e.target.value)}
-                />
+                <DateField clearable id="hall-from" value={usedFrom} onChange={setUsedFrom} />
               </Field>
             </>
           ) : null}
@@ -316,12 +312,7 @@ function HallDialog({
             {endOpen ? (
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label={m.hallEndDate} htmlFor="hall-to" required>
-                  <Input
-                    id="hall-to"
-                    type="date"
-                    value={usedTo}
-                    onChange={(e) => setUsedTo(e.target.value)}
-                  />
+                  <DateField clearable id="hall-to" value={usedTo} onChange={setUsedTo} />
                 </Field>
                 <Field label={m.reason} htmlFor="hall-end-reason" required>
                   <Input

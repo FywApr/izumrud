@@ -1,7 +1,16 @@
-import { cloneElement, isValidElement, useId, type ReactElement, type ReactNode } from 'react';
+import {
+  cloneElement,
+  isValidElement,
+  useId,
+  useMemo,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import type { FieldError } from 'react-hook-form';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
+import { FieldControlContext } from './field-control-context';
 
 interface FormFieldProps {
   label: string;
@@ -28,7 +37,15 @@ export function FormField({
   const id = useId();
   const errorId = `${id}-error`;
   const descriptionId = `${id}-description`;
-  const message = typeof error === 'string' ? error : error?.message;
+  const [controlMessage, setControlMessage] = useState<string | null>(null);
+  const controlContext = useMemo(() => ({ reportMessage: setControlMessage }), []);
+  // Пустая строка от поля — «ошибку схемы не показывать» (ввод не закончен); null — своего мнения нет.
+  const message =
+    controlMessage !== null
+      ? controlMessage || undefined
+      : typeof error === 'string'
+        ? error
+        : error?.message;
   const describedBy =
     [description ? descriptionId : null, message ? errorId : null].filter(Boolean).join(' ') ||
     undefined;
@@ -53,7 +70,9 @@ export function FormField({
         ) : null}
       </Label>
       <div className="relative">
-        {control}
+        <FieldControlContext.Provider value={controlContext}>
+          {control}
+        </FieldControlContext.Provider>
         {trailing}
       </div>
       {description ? (

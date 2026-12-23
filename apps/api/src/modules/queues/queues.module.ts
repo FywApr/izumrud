@@ -104,8 +104,11 @@ export class RedisModule {}
     RedisModule,
     BullModule.forRootAsync({
       imports: [RedisModule],
-      inject: [REDIS_CLIENT],
-      useFactory: (redis: Redis) => ({ connection: redis, prefix: 'izumrud' }),
+      inject: [REDIS_CLIENT, AppConfig],
+      useFactory: (redis: Redis, config: AppConfig) => ({
+        connection: redis,
+        prefix: config.get('QUEUE_PREFIX'),
+      }),
     }),
     BullModule.registerQueue({ name: QUEUES.SYSTEM }),
   ],

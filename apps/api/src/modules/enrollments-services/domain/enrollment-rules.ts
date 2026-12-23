@@ -413,7 +413,9 @@ export function resolveDiscount(input: DiscountInput, ctx: DiscountContext): Res
     input.type !== 'NONE' &&
     (VOUCHER_CATEGORIES.includes(ctx.category) || (ctx.paymentType ?? 'REGULAR') !== 'REGULAR')
   )
-    throw new RuleViolation('Скидки к ваучерным тарифам не применяются до решения Q-E6');
+    throw new RuleViolation(
+      'Скидки к ваучерным тарифам не применяются до согласования с заказчиком',
+    );
   if (rule.special && !ctx.canGrantSpecial)
     throw new RuleViolation('Индивидуальное спецусловие доступно только руководству');
   if (rule.firstSaleOnly && ctx.saleType !== 'FIRST_SALE')

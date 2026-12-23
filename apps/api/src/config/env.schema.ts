@@ -41,8 +41,15 @@ export const envSchema = z
     CORS_ORIGINS: csvUrls,
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(1),
 
+    /** Размер пула соединений Prisma/pg на процесс API (под нагрузкой дашборды выполняют много запросов параллельно). */
+    DATABASE_POOL_MAX: z.coerce.number().int().min(5).max(100).default(20),
     DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'Ожидается postgresql:// URL'),
     REDIS_URL: z.string().regex(/^rediss?:\/\//, 'Ожидается redis:// URL'),
+    /** Префикс ключей очередей BullMQ. Интеграционные тесты используют свой, чтобы dev-стенд не забирал их задачи. */
+    QUEUE_PREFIX: z
+      .string()
+      .regex(/^[a-z0-9-]+$/, 'Только латиница в нижнем регистре, цифры и дефис')
+      .default('izumrud'),
 
     S3_ENDPOINT: z.url(),
     S3_PUBLIC_ENDPOINT: z.url(),

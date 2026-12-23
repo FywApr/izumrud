@@ -30,6 +30,9 @@ export function renderWithAuth(path: string, auth: Partial<AuthContextValue>) {
     logoutAll: async () => undefined,
     refreshProfile: async () => undefined,
     can: (permission) => auth.user?.permissions.includes(permission) ?? false,
+    // В тестах без явного networkPermissions область «Сеть» приравнена к permissions (задайте networkPermissions: [] для франчайзи).
+    canNetwork: (permission) =>
+      (auth.user?.networkPermissions ?? auth.user?.permissions)?.includes(permission) ?? false,
     ...auth,
   };
   const router = createMemoryRouter(routes, { initialEntries: [path] });

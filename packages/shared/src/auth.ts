@@ -30,6 +30,8 @@ export interface CurrentUser {
   status: UserStatus;
   lastLoginAt: string | null;
   permissions: PermissionCode[];
+  /** Разрешения, действующие в области «Сеть» (для скрытия вкладок головного офиса; сервер проверяет область сам). API всегда возвращает поле. */
+  networkPermissions?: PermissionCode[];
   assignments: AccessAssignmentView[];
   /** true — пароль временный: доступны только `GET /auth/me`, `POST /auth/change-password`, выход. */
   passwordChangeRequired: boolean;

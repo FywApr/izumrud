@@ -4,6 +4,7 @@ import { AppException } from '../../common/errors/app.exception.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { AccessContext } from '../access-control/access-context.js';
+import { resolveOrganizationForRequest } from '../access-control/resolve-organization.js';
 
 /** Минимум данных сотрудника для проверки области. */
 export interface EmployeeScopeInfo {
@@ -157,19 +158,8 @@ export class EmployeeAccess {
       if (!exists) throw AppException.forbidden('Нет прав на работу с выбранной организацией');
       return requested;
     }
-    const scope = ctx.scopeFilter(permission);
-    if (scope.kind === 'none') throw AppException.forbidden();
-    if (scope.kind === 'scoped') {
-      if (scope.organizationIds.length === 1) return scope.organizationIds[0] as string;
-      throw AppException.validation([
-        { field: 'organizationId', messages: ['Укажите организацию'] },
-      ]);
-    }
-    const organizations = await this.prisma.organization.findMany({
-      select: { id: true },
-      take: 2,
+    return resolveOrganizationForRequest(this.prisma, ctx, permission, undefined, {
+      viaBranches: false,
     });
-    if (organizations.length === 1) return (organizations[0] as { id: string }).id;
-    throw AppException.validation([{ field: 'organizationId', messages: ['Укажите организацию'] }]);
   }
 }

@@ -23,7 +23,9 @@ import { ErrorState } from '@/components/common/ErrorState';
 import { FilterSelect } from '@/components/common/FilterSelect';
 import { KpiCard } from '@/components/common/KpiCard';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
+import { OrganizationSelect } from '@/components/common/OrganizationSelect';
 import { PageHeader } from '@/components/common/PageHeader';
+import { useOrganizationScope } from '@/components/common/use-organization-scope';
 import { Badge } from '@/components/ui/badge';
 import {
   Table,
@@ -289,17 +291,19 @@ export function ClientWorkAnalyticsPage() {
   const { can } = useAuth();
   const f = useAnalyticsFilters();
   const branches = useBranchOptions(PERMISSIONS.CLIENT_WORK_ANALYTICS_READ);
-  const base = { from: f.from, to: f.to, branchId: f.branchId };
+  const scope = useOrganizationScope(PERMISSIONS.CLIENT_WORK_ANALYTICS_READ);
+  const organizationId = scope.organizationParam;
+  const base = { from: f.from, to: f.to, branchId: f.branchId, organizationId };
   const query = useQuery<ClientWorkReport>({
     queryKey: ['analytics', 'client-work', { ...base, adminId: f.adminId }],
     queryFn: () => analyticsApi.clientWork({ ...base, adminId: f.adminId }),
-    enabled: !f.periodInvalid,
+    enabled: !f.periodInvalid && !scope.isLoading,
   });
   // Список администраторов берётся из отчёта без фильтра по администратору.
   const adminsQuery = useQuery<ClientWorkReport>({
     queryKey: ['analytics', 'client-work', { ...base, adminId: undefined }],
     queryFn: () => analyticsApi.clientWork(base),
-    enabled: !f.periodInvalid && Boolean(f.adminId),
+    enabled: !f.periodInvalid && !scope.isLoading && Boolean(f.adminId),
   });
   const d = query.data;
   const adminSource = f.adminId ? adminsQuery.data : d;
@@ -329,6 +333,11 @@ export function ClientWorkAnalyticsPage() {
         aria-label={t.filters}
       >
         <PeriodFields from={f.from} to={f.to} onChange={f.set} />
+        <OrganizationSelect
+          scope={scope}
+          className="lg:w-full lg:max-w-none"
+          onChange={() => f.set('branchId', '')}
+        />
         <FilterSelect
           label={m.an.branch}
           className="lg:w-full lg:max-w-none"

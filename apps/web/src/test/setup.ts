@@ -1,6 +1,10 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach } from 'vitest';
+
+// Страницы маршрутов грузятся лениво (динамический import): при параллельном прогоне первому
+// рендеру нужно больше стандартной секунды.
+configure({ asyncUtilTimeout: 5000 });
 
 afterEach(() => {
   cleanup();

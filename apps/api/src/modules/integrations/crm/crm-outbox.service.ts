@@ -1,6 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { CRM_EVENT_STATUS_LABELS, type CrmEventStatus } from '@izumrud/shared';
+import {
+  CRM_EVENT_KIND_LABELS,
+  CRM_EVENT_STATUS_LABELS,
+  PERMISSIONS,
+  type CrmEventKind,
+  type CrmEventStatus,
+} from '@izumrud/shared';
 import { PrismaService } from '../../../database/prisma.service.js';
+import { NotificationsService } from '../../notifications/notifications.service.js';
+import { usersWithPermissionIn } from '../../franchise/reporting/reporting-support.js';
 import {
   Prisma,
   type IntegrationOutboxEvent,
@@ -56,6 +64,7 @@ export class CrmOutboxService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly registry: CrmAdapterRegistry,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async log(db: Db, entry: LogInput): Promise<void> {
@@ -237,7 +246,38 @@ export class CrmOutboxService {
         outboxEventId: event.id,
       });
       if (adapter.provider) await this.touchConnection(tx, event.organizationId, outcome, now);
+      if (next.status === 'FAILED') await this.notifyDead(tx, event, next.lastError);
     });
+  }
+
+  /**
+   * Конечная ошибка (dead): событие больше не повторяется автоматически — уведомляем ответственных за
+   * интеграции организации и сети (ТЗ 2.5.15). Текст ошибки уже очищен от секретов; один раз на событие.
+   */
+  private async notifyDead(
+    tx: Prisma.TransactionClient,
+    event: IntegrationOutboxEvent,
+    lastError: string | null,
+  ): Promise<void> {
+    const scope = { organizationId: event.organizationId, network: true };
+    const recipients = [
+      ...(await usersWithPermissionIn(tx, PERMISSIONS.INTEGRATIONS_REGISTRY_MANAGE, scope)),
+      ...(await usersWithPermissionIn(tx, PERMISSIONS.INTEGRATIONS_CRM_RETRY, scope)),
+    ];
+    await this.notifications.notifyUsers(
+      recipients,
+      {
+        organizationId: event.organizationId,
+        kind: 'INTEGRATION_DEAD',
+        title: 'Событие интеграции не доставлено',
+        body: `Событие «${CRM_EVENT_KIND_LABELS[event.kind as CrmEventKind] ?? event.kind}» не удалось передать во внешнюю систему: ${(lastError ?? 'ошибка').slice(0, 300)}. Требуется ручной повтор.`,
+        entityType: 'IntegrationOutboxEvent',
+        entityId: event.id,
+        link: '/integrations',
+        dedupeKey: `integration-dead:${event.id}`,
+      },
+      tx,
+    );
   }
 
   /** Индикатор соединения: успех → CONNECTED; сбой соединения → ERROR. Прочие ошибки не меняют статус. */

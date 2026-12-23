@@ -1,3 +1,4 @@
+import { MonthField } from '@/components/common/MonthField';
 import { useQuery } from '@tanstack/react-query';
 import { UserX } from 'lucide-react';
 import { useState } from 'react';
@@ -5,7 +6,6 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
 import { PageHeader } from '@/components/common/PageHeader';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toApiError, type ApiError } from '@/shared/api/errors';
 import { payrollAttributionApi } from '@/shared/api/payroll-attribution-api';
@@ -34,13 +34,7 @@ export function MyEarningsBasisPage() {
       </p>
       <div className="space-y-1.5">
         <Label htmlFor="mine-month">{m.month}</Label>
-        <Input
-          id="mine-month"
-          type="month"
-          value={month}
-          onChange={(e) => setMonth(e.target.value)}
-          className="h-12 w-52 rounded-xl"
-        />
+        <MonthField id="mine-month" label={m.month} value={month} onChange={setMonth} />
       </div>
       {notLinked ? (
         <div data-testid="not-linked">

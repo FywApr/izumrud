@@ -6,6 +6,7 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
 import { PageHeader } from '@/components/common/PageHeader';
+import { useOrganizationScope } from '@/components/common/use-organization-scope';
 import { Button } from '@/components/ui/button';
 import { analyticsApi } from '@/shared/api/analytics-api';
 import { toApiError } from '@/shared/api/errors';
@@ -22,11 +23,17 @@ export function CoachAnalyticsDetailPage() {
   const { can } = useAuth();
   const { coachId = '' } = useParams();
   const f = useAnalyticsFilters();
-  const period = { from: f.from, to: f.to, branchId: f.branchId };
+  const scope = useOrganizationScope(PERMISSIONS.COACHES_ANALYTICS_READ);
+  const period = {
+    from: f.from,
+    to: f.to,
+    branchId: f.branchId,
+    organizationId: scope.organizationParam,
+  };
   const query = useQuery({
     queryKey: ['analytics', 'coach-dashboard', coachId, period],
     queryFn: () => analyticsApi.coachDashboard(coachId, period),
-    enabled: !f.periodInvalid && Boolean(coachId),
+    enabled: !f.periodInvalid && !scope.isLoading && Boolean(coachId),
   });
   const d = query.data;
   const error = query.error ? toApiError(query.error) : null;

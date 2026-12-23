@@ -1,3 +1,4 @@
+import { MonthField } from '@/components/common/MonthField';
 import { PERMISSIONS } from '@izumrud/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback } from 'react';
@@ -7,7 +8,6 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { FilterSelect } from '@/components/common/FilterSelect';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toApiError } from '@/shared/api/errors';
 import { payrollCalcApi } from '@/shared/api/payroll-calc-api';
@@ -116,15 +116,13 @@ export function AccrualsTab() {
         ) : null}
         <div className="space-y-1.5">
           <Label htmlFor="acc-month">{m.period.month}</Label>
-          <Input
+          <MonthField
+            size="lg"
             id="acc-month"
-            type="month"
+            label={m.period.month}
             value={month}
             max={currentMonth()}
-            onChange={(e) =>
-              MONTH_RE.test(e.target.value) && set({ amonth: e.target.value, statement: undefined })
-            }
-            className="h-12 rounded-xl"
+            onChange={(v) => MONTH_RE.test(v) && set({ amonth: v, statement: undefined })}
           />
         </div>
       </div>

@@ -69,7 +69,8 @@ function TaskRow({ task }: { task: TaskListItem }) {
         </div>
         <p className="text-sm text-muted-foreground">
           {task.child ? `${task.child.fullName} · ` : ''}
-          {task.branch.name} · {m.assignee}: {task.assignee?.fullName ?? '—'}
+          {task.branch ? `${task.branch.name} · ` : `${m.organizationLevel} · `}
+          {m.assignee}: {task.assignee?.fullName ?? '—'}
         </p>
         {task.financialOperationRef ? (
           <p className="text-xs">
@@ -109,7 +110,7 @@ export function TaskList({
   const query: TasksQuery = {
     ...base,
     ...(status !== ALL ? { status: status as TaskStatus } : {}),
-    ...(type === 'GENERAL' || type === 'MEMO'
+    ...(type === 'GENERAL' || type === 'MEMO' || type === 'FRANCHISE'
       ? { kind: type }
       : type !== ALL
         ? { requestType: type as AccountingRequestType }
@@ -143,6 +144,7 @@ export function TaskList({
             })),
             { value: 'GENERAL', label: TASK_KIND_LABELS.GENERAL },
             { value: 'MEMO', label: TASK_KIND_LABELS.MEMO },
+            { value: 'FRANCHISE', label: TASK_KIND_LABELS.FRANCHISE },
           ]}
         />
         <FilterSelect

@@ -1,3 +1,4 @@
+import { MonthField as CommonMonthField } from '@/components/common/MonthField';
 import {
   KPI_CODES,
   KPI_LABELS,
@@ -31,7 +32,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import {
   Sheet,
   SheetContent,
@@ -243,11 +243,12 @@ export function PayTermsPanel({ organizationId }: { organizationId: string }) {
           <label htmlFor="pt-month" className="text-xs font-medium text-muted-foreground">
             {t.filters.month}
           </label>
-          <Input
+          <CommonMonthField
+            size="lg"
             id="pt-month"
-            type="month"
+            label={t.filters.month}
             value={month}
-            onChange={(e) => e.target.value && set({ pmonth: e.target.value })}
+            onChange={(v) => v && set({ pmonth: v })}
           />
         </div>
       </FilterBar>

@@ -74,6 +74,31 @@ export async function renderPdf(blocks: DocumentBlock[], options: PdfOptions): P
           ],
         });
         break;
+      case 'table':
+        content.push({
+          margin: [0, 4, 0, 8],
+          table: {
+            headerRows: 1,
+            widths: block.header.map((_, i) => (i === 0 ? '*' : 'auto')),
+            body: [
+              block.header.map((h, i) => ({
+                text: h,
+                bold: true,
+                fontSize: 8,
+                alignment: block.numeric.includes(i) ? 'right' : 'left',
+              })),
+              ...block.rows.map((r) =>
+                r.map((t, i) => ({
+                  text: t,
+                  fontSize: 8,
+                  alignment: block.numeric.includes(i) ? 'right' : 'left',
+                })),
+              ),
+            ],
+          },
+          layout: 'lightHorizontalLines',
+        });
+        break;
       case 'stamp':
         content.push(
           options.stamp

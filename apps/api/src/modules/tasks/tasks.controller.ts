@@ -202,8 +202,12 @@ export class TasksController {
 
   @Get('organizations/:organizationId/work-calendar')
   @ApiOperation({ summary: 'Исключения рабочего календаря (по умолчанию пн–пт)' })
-  calendar(@Param('organizationId', ParseUUIDPipe) organizationId: string) {
-    return this.tasks.calendarDays(organizationId);
+  @RequirePermissions(PERMISSIONS.TASKS_READ)
+  async calendar(
+    @Req() req: Request,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+  ) {
+    return this.tasks.readCalendarDays(await this.ctx(req), organizationId);
   }
 
   @Put('organizations/:organizationId/work-calendar')

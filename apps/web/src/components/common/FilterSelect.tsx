@@ -20,15 +20,23 @@ interface FilterSelectProps {
   options: FilterOption[];
   onChange: (value: string) => void;
   className?: string;
+  disabled?: boolean;
 }
 
 const BOX =
   'h-12 w-full min-w-0 rounded-xl border-border bg-card px-3 shadow-xs lg:w-40 lg:max-w-64 lg:grow';
 
 /** Селект фильтра с подписью внутри поля («Филиал / Все филиалы»), как в макете ТЗ. */
-export function FilterSelect({ label, value, options, onChange, className }: FilterSelectProps) {
+export function FilterSelect({
+  label,
+  value,
+  options,
+  onChange,
+  className,
+  disabled,
+}: FilterSelectProps) {
   return (
-    <Select value={value} onValueChange={onChange}>
+    <Select value={value} onValueChange={onChange} {...(disabled ? { disabled } : {})}>
       <SelectTrigger
         aria-label={label}
         title={options.find((o) => o.value === value)?.label}

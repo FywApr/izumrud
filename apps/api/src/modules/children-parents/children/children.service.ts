@@ -59,6 +59,8 @@ import type {
 type Tx = Prisma.TransactionClient;
 
 const MIN_BIRTH_DATE = '1990-01-01';
+/** Предел списка id детей из совпадений по родителям (больше — исходное EXISTS-условие). */
+const SEARCH_ID_LIST_LIMIT = 2000;
 
 type Snapshot = NonNullable<Awaited<ReturnType<ChildrenRepository['findSnapshot']>>>;
 
@@ -130,7 +132,7 @@ export class ChildrenService {
       and.push({ id: { in: await this.repository.childIdsWithWorkStatus(query.workStatusId) } });
     if (query.responsibleAdminId)
       and.push(this.responsibleAdminWhere(ctx, query.responsibleAdminId, query.branchId));
-    if (query.search) and.push(...this.searchWhere(ctx, query.search));
+    if (query.search) and.push(...(await this.searchWhere(ctx, query.search)));
     // ТЗ 2.1.1: фильтр «Задолженность» — по реальным начислениям модуля «Финансы».
     if (query.debt) {
       const ids = await this.integrations.finance?.debtorIds(ctx);
@@ -218,40 +220,36 @@ export class ChildrenService {
    * Поиск: каждое слово должно встретиться в ФИО ребёнка, коде, ФИО родителя или (при праве на
    * контакты) в телефоне родителя. ИИН через этот параметр не ищется — он не должен попадать в URL.
    */
-  private searchWhere(ctx: AccessContext, search: string): Prisma.ChildWhereInput[] {
+  private async searchWhere(ctx: AccessContext, search: string): Promise<Prisma.ChildWhereInput[]> {
     const contactsScope = this.policy.childScopeWhere(ctx, PERMISSIONS.PARENTS_CONTACTS_READ);
-    return normalizeSearch(search)
-      .split(' ')
-      .filter(Boolean)
-      .slice(0, 5)
-      .map((token) => {
+    const tokens = normalizeSearch(search).split(' ').filter(Boolean).slice(0, 5);
+    return Promise.all(
+      tokens.map(async (token) => {
+        // Совпадение по родителю: список id детей (индексный поиск) либо, если совпадений слишком
+        // много, исходное условие «есть родитель с таким ФИО» — результат один и тот же.
+        const byName: Prisma.ParentWhereInput = { searchName: { contains: token } };
+        const nameIds = await this.repository.childIdsByParent(byName, SEARCH_ID_LIST_LIMIT);
         const or: Prisma.ChildWhereInput[] = [
           { searchName: { contains: token } },
           { code: { contains: token.toUpperCase() } },
-          { parents: { some: { parent: { searchName: { contains: token } } } } },
+          nameIds ? { id: { in: nameIds } } : { parents: { some: { parent: byName } } },
         ];
         const digits = phoneSearchDigits(token);
         if (digits && /^\d+$/.test(token.replace(/[+\-()]/g, '')) && contactsScope) {
+          const byPhone: Prisma.ParentWhereInput = {
+            OR: [{ phone: { contains: digits } }, { whatsappPhone: { contains: digits } }],
+          };
+          const phoneIds = await this.repository.childIdsByParent(byPhone, SEARCH_ID_LIST_LIMIT);
           or.push({
             AND: [
               contactsScope,
-              {
-                parents: {
-                  some: {
-                    parent: {
-                      OR: [
-                        { phone: { contains: digits } },
-                        { whatsappPhone: { contains: digits } },
-                      ],
-                    },
-                  },
-                },
-              },
+              phoneIds ? { id: { in: phoneIds } } : { parents: { some: { parent: byPhone } } },
             ],
           });
         }
         return { OR: or };
-      });
+      }),
+    );
   }
 
   private medicalWhere(medical: MedicalFilter, today: string): Prisma.ChildWhereInput {

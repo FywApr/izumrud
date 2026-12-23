@@ -15,7 +15,14 @@ export const DOCUMENT_TEMPLATE_TYPES = [
   'RANK_PETITION',
   'PAYSLIP',
 ] as const;
-export type DocumentTemplateType = (typeof DOCUMENT_TEMPLATE_TYPES)[number];
+/**
+ * Служебный тип сетевого шаблона акта передачи по пакету франшизы (ТЗ 2.5.17). Не входит в
+ * DOCUMENT_TEMPLATE_TYPES: общий справочник шаблонов его не создаёт и не показывает; редактируется через
+ * `/franchise/fulfillment/act-template`.
+ */
+export const FRANCHISE_TRANSFER_ACT_TEMPLATE_TYPE = 'FRANCHISE_TRANSFER_ACT' as const;
+export type DocumentTemplateType =
+  (typeof DOCUMENT_TEMPLATE_TYPES)[number] | typeof FRANCHISE_TRANSFER_ACT_TEMPLATE_TYPE;
 export const DOCUMENT_TEMPLATE_TYPE_LABELS: Record<DocumentTemplateType, string> = {
   APPLICATION: 'Заявление',
   EXPULSION_ORDER: 'Приказ на отчисление',
@@ -24,6 +31,7 @@ export const DOCUMENT_TEMPLATE_TYPE_LABELS: Record<DocumentTemplateType, string>
   RANK_APPLICATION: 'Заявление на разряд',
   RANK_PETITION: 'Ходатайство (Қолдау хат) на разряд',
   PAYSLIP: 'Расчётный лист',
+  FRANCHISE_TRANSFER_ACT: 'Акт передачи по пакету франшизы',
 };
 
 /**

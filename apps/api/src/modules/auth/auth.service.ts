@@ -192,6 +192,7 @@ export class AuthService {
       status: user.status,
       lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
       permissions: context.permissions,
+      networkPermissions: context.networkPermissions,
       assignments,
       passwordChangeRequired: user.mustChangePassword,
     };

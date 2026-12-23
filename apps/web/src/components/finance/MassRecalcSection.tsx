@@ -1,3 +1,5 @@
+import { MonthField } from '@/components/common/MonthField';
+import { DateField } from '@/components/common/DateField';
 import {
   PERMISSIONS,
   PRICE_SCOPES,
@@ -11,6 +13,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import { ErrorState } from '@/components/common/ErrorState';
 import { FieldSelect } from '@/components/schedule/FieldSelect';
 import { Button } from '@/components/ui/button';
 import {
@@ -65,7 +68,15 @@ export function MassRecalcSection({ tariff }: { tariff: TariffDetail }) {
       </div>
       <p className="text-xs text-muted-foreground">{t.mass.text}</p>
       <h3 className="text-sm font-medium">{t.mass.history}</h3>
-      {history.data?.length ? (
+      {history.error ? (
+        <ErrorState
+          error={history.error}
+          title={toApiError(history.error).status === 403 ? t.mass.noAccess : undefined}
+          onRetry={
+            toApiError(history.error).status === 403 ? undefined : () => void history.refetch()
+          }
+        />
+      ) : history.data?.length ? (
         <ul className="space-y-1 text-sm">
           {history.data.map((h) => (
             <li key={h.id}>
@@ -311,14 +322,14 @@ function MassForm({ tariff, onDone }: { tariff: TariffDetail; onDone: () => void
                 label={t.mass.retroMonth}
                 hint={monthOk ? t.mass.retroMonthHint : undefined}
               >
-                <Input
+                <MonthField
                   id="mass-month"
-                  type="month"
+                  label={t.mass.retroMonth}
                   max={currentMonth}
                   value={month}
-                  aria-invalid={!monthOk}
-                  onChange={(e) => {
-                    setMonth(e.target.value);
+                  invalid={!monthOk}
+                  onChange={(v) => {
+                    setMonth(v);
                     reset();
                   }}
                 />
@@ -395,12 +406,12 @@ function MassForm({ tariff, onDone }: { tariff: TariffDetail; onDone: () => void
               }))}
             />
             <Field id="mass-from" label={t.mass.from} hint={t.mass.fromHint}>
-              <Input
+              <DateField
+                clearable
                 id="mass-from"
-                type="date"
                 value={from}
-                onChange={(e) => {
-                  setFrom(e.target.value);
+                onChange={(v) => {
+                  setFrom(v);
                   reset();
                 }}
               />

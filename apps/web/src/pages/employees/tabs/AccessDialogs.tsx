@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import type { RoleView, ScopeType } from '@izumrud/shared';
 import { SCOPE_TYPES } from '@izumrud/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -350,24 +351,14 @@ export function GrantDialog({
           ) : null}
           <div className="grid gap-3 sm:grid-cols-2">
             <FormField label={t.validFrom} description={t.validFromHint}>
-              <Input
-                type="date"
-                min={today}
-                value={validFrom}
-                onChange={(e) => setValidFrom(e.target.value)}
-              />
+              <DateField clearable min={today} value={validFrom} onChange={setValidFrom} />
             </FormField>
             <FormField
               label={t.validTo}
               description={t.validToHint}
               error={datesInvalid ? t.datesInvalid : undefined}
             >
-              <Input
-                type="date"
-                min={validFrom || today}
-                value={validTo}
-                onChange={(e) => setValidTo(e.target.value)}
-              />
+              <DateField clearable min={validFrom || today} value={validTo} onChange={setValidTo} />
             </FormField>
           </div>
           {error ? (

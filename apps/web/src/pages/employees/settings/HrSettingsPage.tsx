@@ -2,9 +2,11 @@ import { PERMISSIONS, type EmployeeHrSettingsView } from '@izumrud/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { OrganizationSelect } from '@/components/common/OrganizationSelect';
 import { ErrorState } from '@/components/common/ErrorState';
 import { FormField } from '@/components/common/FormField';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
+import { useOrganizationScope } from '@/components/common/use-organization-scope';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { employeesApi } from '@/shared/api/employees-api';
@@ -73,12 +75,27 @@ function HrForm({ data }: { data: EmployeeHrSettingsView }) {
 
 /** Порог «документ истекает» (Q-HR-02): 1–365 дней, по умолчанию 30. */
 export function HrSettingsPage() {
+  const scope = useOrganizationScope(PERMISSIONS.EMPLOYEES_READ);
   const query = useQuery({
-    queryKey: ['employees', 'hr-settings'],
-    queryFn: () => employeesApi.hrSettings(),
+    queryKey: ['employees', 'hr-settings', scope.organizationParam ?? null],
+    queryFn: () => employeesApi.hrSettings(scope.organizationParam),
+    enabled: !scope.isLoading,
   });
-  if (query.isLoading) return <LoadingSkeleton variant="card" />;
-  if (query.error || !query.data)
-    return <ErrorState description={query.error?.message} onRetry={() => void query.refetch()} />;
-  return <HrForm key={query.data.documentExpiringDays} data={query.data} />;
+  const body =
+    query.isLoading || scope.isLoading ? (
+      <LoadingSkeleton variant="card" />
+    ) : query.error || !query.data ? (
+      <ErrorState description={query.error?.message} onRetry={() => void query.refetch()} />
+    ) : (
+      <HrForm
+        key={`${query.data.organizationId}:${query.data.documentExpiringDays}`}
+        data={query.data}
+      />
+    );
+  return (
+    <div className="space-y-4">
+      <OrganizationSelect scope={scope} />
+      {body}
+    </div>
+  );
 }

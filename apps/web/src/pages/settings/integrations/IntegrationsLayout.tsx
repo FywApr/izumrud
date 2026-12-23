@@ -1,4 +1,5 @@
 import { PERMISSIONS, type PermissionCode } from '@izumrud/shared';
+import { RouteSuspense } from '@/app/route-suspense';
 import { Navigate, NavLink, Outlet } from 'react-router';
 import { ErrorState } from '@/components/common/ErrorState';
 import { cn } from '@/lib/utils';
@@ -7,7 +8,7 @@ import { useMessages, type Messages } from '@/shared/i18n';
 import { CrmSettingsPage } from './CrmSettingsPage';
 
 const LINKS: {
-  key: keyof Messages['crm']['nav'];
+  key: keyof Messages['crm']['nav'] | keyof Messages['reg']['nav'];
   path: string;
   end?: boolean;
   permission: PermissionCode;
@@ -27,6 +28,21 @@ const LINKS: {
     key: 'bulk',
     path: '/settings/integrations/bulk',
     permission: PERMISSIONS.CLIENT_WORK_BULK_REMINDERS,
+  },
+  {
+    key: 'registry',
+    path: '/settings/integrations/registry',
+    permission: PERMISSIONS.INTEGRATIONS_REGISTRY_READ,
+  },
+  {
+    key: 'queues',
+    path: '/settings/integrations/queues',
+    permission: PERMISSIONS.INTEGRATIONS_QUEUES_READ,
+  },
+  {
+    key: 'apiClients',
+    path: '/settings/integrations/api-clients',
+    permission: PERMISSIONS.API_CLIENTS_MANAGE,
   },
 ];
 
@@ -62,14 +78,18 @@ export function IntegrationsLayout() {
                     )
                   }
                 >
-                  {m.crm.nav[l.key]}
+                  {l.key in m.crm.nav
+                    ? m.crm.nav[l.key as keyof Messages['crm']['nav']]
+                    : m.reg.nav[l.key as keyof Messages['reg']['nav']]}
                 </NavLink>
               </li>
             ))}
           </ul>
         </nav>
       ) : null}
-      <Outlet />
+      <RouteSuspense>
+        <Outlet />
+      </RouteSuspense>
     </div>
   );
 }

@@ -21,6 +21,7 @@ vi.mock('@/shared/api/finance-api', () => ({
   newRequestKey: () => 'ktest',
   financeApi: {
     account: async () => ({
+      organizationId: 'org-1',
       debt: '0.00',
       balance: '0.00',
       reserved: '0.00',
@@ -123,8 +124,8 @@ describe('«Выполнить из запроса» во вкладке фин�
       'href',
       `/tasks/${TASK}`,
     );
-    expect(await screen.findByLabelText('С')).toHaveValue('2026-12-01');
-    expect(screen.getByLabelText('По')).toHaveValue('2026-12-10');
+    expect(await screen.findByLabelText('С')).toHaveValue('01.12.2026');
+    expect(screen.getByLabelText('По')).toHaveValue('10.12.2026');
   });
 
   it('возврат: сумма подставлена', async () => {

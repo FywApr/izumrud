@@ -14,6 +14,7 @@ import { PrismaService } from '../../database/prisma.service.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { AccessContext } from '../access-control/access-context.js';
 import { AuditService } from '../audit/audit.service.js';
+import { RestrictedModeService } from '../franchise/restrictions/restricted-mode.service.js';
 import { BranchAccess } from './branch-access.js';
 import type {
   BranchListQueryDto,
@@ -113,6 +114,7 @@ export class BranchesService {
     private readonly access: BranchAccess,
     private readonly capacity: CapacityService,
     private readonly financeRegistry: BranchFinanceRegistry,
+    private readonly restricted: RestrictedModeService,
   ) {}
 
   private financeMetrics(ctx: AccessContext, ids: string[], from: string, to: string) {
@@ -333,6 +335,9 @@ export class BranchesService {
         organizationId: org.id,
       });
     const id = await this.prisma.$transaction(async (tx: Tx) => {
+      // ТЗ 2.5.18: ограниченный режим франчайзи (просрочен обязательный отчёт) блокирует создание новых филиалов.
+      // Проверка — в той же транзакции, что и создание.
+      await this.restricted.assertNotRestricted(org.id, 'BRANCH_CREATE', tx);
       const row = await tx.branch.create({
         data: {
           ...cardData(dto),

@@ -85,6 +85,7 @@ function renderUi(ui: ReactElement, permissions: PermissionCode[], path = '/') {
     logoutAll: async () => undefined,
     refreshProfile: async () => undefined,
     can: (p) => permissions.includes(p),
+    canNetwork: () => false,
   };
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createMemoryRouter([{ path: '*', element: ui }], { initialEntries: [path] });

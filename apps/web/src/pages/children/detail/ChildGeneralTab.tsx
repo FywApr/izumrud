@@ -1,3 +1,4 @@
+import { ControlledDateField } from '@/components/common/ControlledDateMonth';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { PARENT_RELATION_LABELS, type ChildCommentView, type ChildDetail } from '@izumrud/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -131,7 +132,7 @@ export function ChildEditDialog({
             <Input {...register('middleName')} />
           </FormField>
           <FormField label={c.birthDate} error={formState.errors.birthDate} required>
-            <Input type="date" max={todayInAlmaty()} {...register('birthDate')} />
+            <ControlledDateField control={control} name="birthDate" max={todayInAlmaty()} />
           </FormField>
           {child.abilities.viewIin ? (
             <>

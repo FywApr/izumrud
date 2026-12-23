@@ -6,6 +6,7 @@ import {
   type CrmEventKind,
   type CrmEventView,
   type CrmLogEntryView,
+  type CrmProvider,
 } from '@izumrud/shared';
 import type {
   IntegrationConnection,
@@ -28,7 +29,7 @@ export function toConnectionView(
   const status = row?.status ?? 'NOT_CONNECTED';
   return {
     organizationId,
-    provider: row?.provider ?? 'AMOCRM',
+    provider: (row?.provider ?? 'AMOCRM') as CrmProvider,
     status,
     statusLabel: CRM_CONNECTION_STATUS_LABELS[status],
     baseUrl: row?.baseUrl ?? null,
@@ -49,7 +50,7 @@ export function toEventView(e: IntegrationOutboxEvent): CrmEventView {
     id: e.id,
     organizationId: e.organizationId,
     branchId: e.branchId,
-    provider: e.provider,
+    provider: e.provider as CrmProvider,
     kind: e.kind,
     kindLabel: CRM_EVENT_KIND_LABELS[e.kind as CrmEventKind] ?? e.kind,
     entityType: e.entityType,
@@ -73,7 +74,7 @@ export function toLogView(l: IntegrationLog): CrmLogEntryView {
     id: l.id,
     organizationId: l.organizationId,
     branchId: l.branchId,
-    provider: l.provider,
+    provider: l.provider as CrmProvider | null,
     action: l.action,
     kind: l.kind,
     externalId: l.externalId,

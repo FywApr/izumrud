@@ -5,6 +5,11 @@ import type {
   CurrentUser,
   LoginRequest,
   Paginated,
+  PermissionCatalogView,
+  PermissionCode,
+  RoleCreateRequest,
+  RolePermissionsReplaceRequest,
+  RoleUpdateRequest,
   RoleView,
 } from '@izumrud/shared';
 import { csrfHeaders, http } from './http';
@@ -46,6 +51,22 @@ export const auditApi = {
 export const accessApi = {
   async roles(): Promise<RoleView[]> {
     return (await http.get<RoleView[]>('/access/roles')).data;
+  },
+  async permissionCatalog(): Promise<PermissionCatalogView> {
+    return (await http.get<PermissionCatalogView>('/access/permission-catalog')).data;
+  },
+  async createRole(body: RoleCreateRequest): Promise<RoleView> {
+    return (await http.post<RoleView>('/access/roles', body)).data;
+  },
+  async updateRole(id: string, body: RoleUpdateRequest): Promise<RoleView> {
+    return (await http.patch<RoleView>(`/access/roles/${id}`, body)).data;
+  },
+  async setRolePermissions(id: string, permissions: PermissionCode[]): Promise<RoleView> {
+    const body: RolePermissionsReplaceRequest = { permissions };
+    return (await http.put<RoleView>(`/access/roles/${id}/permissions`, body)).data;
+  },
+  async deleteRole(id: string): Promise<void> {
+    await http.delete(`/access/roles/${id}`);
   },
 };
 

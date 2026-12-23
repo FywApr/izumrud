@@ -22,7 +22,9 @@ function randomName(prefix: string): string {
   return `${prefix}${suffix}`;
 }
 function randomPhone(): string {
-  return `+7700${String(Math.floor(Math.random() * 10_000_000)).padStart(7, '0')}`;
+  // Код +7701 не используют другие спецификации (они берут +7700), поэтому номер не совпадёт
+  // с родителями, накопленными на стенде, и не вызовет окно «Возможный дубликат».
+  return `+7701${String(Math.floor(Math.random() * 10_000_000)).padStart(7, '0')}`;
 }
 
 async function signIn(page: Page, user: { email: string; password: string }) {
@@ -51,7 +53,7 @@ test('Вход → Дети → Добавить ребёнка с новым р
   await expect(submit).toBeDisabled();
   await page.getByLabel('Фамилия').first().fill(lastName);
   await page.getByLabel(/^Имя/).first().fill('Арман');
-  await page.getByLabel('Дата рождения').fill('2018-06-15');
+  await page.getByLabel('Дата рождения').fill('15.06.2018');
   await page.getByText('Создать нового').click();
   await page.getByLabel('Фамилия').nth(1).fill(lastName);
   await page.getByLabel(/^Имя/).nth(1).fill('Алия');
@@ -80,7 +82,7 @@ test('Вход → Родители → Добавить родителя → П
   await page.goto('/children/new');
   await page.getByLabel('Фамилия').first().fill(childName);
   await page.getByLabel(/^Имя/).first().fill('Данияр');
-  await page.getByLabel('Дата рождения').fill('2017-02-02');
+  await page.getByLabel('Дата рождения').fill('02.02.2017');
   await page.getByTestId('child-submit').click();
   await expect(page).toHaveURL(/\/children\/[0-9a-f-]{36}$/);
 
@@ -112,7 +114,7 @@ test('Поиск и фильтры синхронизируются с URL', asy
   await page.goto('/children/new');
   await page.getByLabel('Фамилия').first().fill(lastName);
   await page.getByLabel(/^Имя/).first().fill('Ерлан');
-  await page.getByLabel('Дата рождения').fill('2016-09-09');
+  await page.getByLabel('Дата рождения').fill('09.09.2016');
   await page.getByTestId('child-submit').click();
   await expect(page).toHaveURL(/\/children\/[0-9a-f-]{36}$/);
 

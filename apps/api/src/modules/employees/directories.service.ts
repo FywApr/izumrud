@@ -11,6 +11,7 @@ import type { ClientInfo, RequestUser } from '../../common/http/request-context.
 import { PrismaService } from '../../database/prisma.service.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { AccessContext } from '../access-control/access-context.js';
+import { resolveOrganizationForRequest } from '../access-control/resolve-organization.js';
 import { AuditService } from '../audit/audit.service.js';
 import { fullName } from '../children-parents/shared/normalize.js';
 import { EmployeeAccess } from './employee-access.js';
@@ -372,23 +373,14 @@ export class DirectoriesService {
     query: HrSettingsQueryDto,
   ): Promise<EmployeeHrSettingsView> {
     const visible = await this.access.visibleOrganizationIds(ctx, PERMISSIONS.EMPLOYEES_READ);
-    let organizationId = query.organizationId;
-    if (organizationId) {
-      if (visible !== 'all' && !visible.includes(organizationId)) throw AppException.forbidden();
-    } else if (visible !== 'all' && visible.length === 1) {
-      organizationId = visible[0] as string;
-    } else if (visible === 'all') {
-      const organizations = await this.prisma.organization.findMany({
-        select: { id: true },
-        take: 2,
-      });
-      if (organizations.length === 1) organizationId = (organizations[0] as { id: string }).id;
-    }
-    if (!organizationId) {
-      throw AppException.validation([
-        { field: 'organizationId', messages: ['Укажите организацию'] },
-      ]);
-    }
+    if (query.organizationId && visible !== 'all' && !visible.includes(query.organizationId))
+      throw AppException.forbidden();
+    const organizationId = await resolveOrganizationForRequest(
+      this.prisma,
+      ctx,
+      PERMISSIONS.EMPLOYEES_READ,
+      query.organizationId,
+    );
     const row = await this.prisma.organizationHrSettings.findUnique({ where: { organizationId } });
     return {
       organizationId,

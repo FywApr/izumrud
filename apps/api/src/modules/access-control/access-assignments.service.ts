@@ -123,12 +123,13 @@ export class AccessAssignmentsService {
     if (!role) {
       throw AppException.validation([{ field: 'roleCode', messages: ['Роль не найдена'] }]);
     }
-    const beyond = role.permissions
+    // Предварительная проверка (быстрый отказ); окончательная — под блокировкой роли внутри транзакции.
+    const beyond0 = role.permissions
       .map((p) => p.permission.code as PermissionCode)
       .filter((code) => !ctx.canAccess(code, resource));
-    if (beyond.length > 0) {
+    if (beyond0.length > 0) {
       throw AppException.forbidden(
-        `Роль содержит разрешения, которых нет у вас в этой области (${beyond.length})`,
+        `Роль содержит разрешения, которых нет у вас в этой области (${beyond0.length})`,
       );
     }
 
@@ -150,6 +151,24 @@ export class AccessAssignmentsService {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`access_user:${dto.userId}`}))`;
       // Состояние цели перечитывается под блокировкой: уволенный/удалённый после проверки не получит доступ.
       await this.managed.resolve(ctx, dto.userId, PERMISSIONS.ACCESS_MANAGE, tx);
+
+      // Состав разрешений роли перечитывается под той же блокировкой, что и в редакторе ролей: расширение роли
+      // между проверкой и выдачей не даст обойти анти-эскалацию.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`role_editor:${role.id}`}))`;
+      const fresh = await tx.role.findUnique({
+        where: { id: role.id },
+        select: { permissions: { select: { permission: { select: { code: true } } } } },
+      });
+      if (!fresh)
+        throw AppException.validation([{ field: 'roleCode', messages: ['Роль не найдена'] }]);
+      const beyond = fresh.permissions
+        .map((p) => p.permission.code as PermissionCode)
+        .filter((code) => !ctx.canAccess(code, resource));
+      if (beyond.length > 0) {
+        throw AppException.forbidden(
+          `Роль содержит разрешения, которых нет у вас в этой области (${beyond.length})`,
+        );
+      }
 
       const overlapping = await tx.accessAssignment.findFirst({
         where: {

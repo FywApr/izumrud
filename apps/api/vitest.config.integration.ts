@@ -28,6 +28,8 @@ export default defineConfig({
       DATABASE_URL: databaseUrl,
       DATABASE_URL_TEST: databaseUrl,
       REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:6379/0',
+      // Отдельный префикс очередей: dev-API на том же Redis не должен забирать задачи тестов.
+      QUEUE_PREFIX: 'izumrud-test',
       WEB_ORIGIN: 'http://localhost:5173',
       CORS_ORIGINS: 'http://localhost:5173',
       S3_ENDPOINT: process.env.S3_ENDPOINT ?? 'http://localhost:9000',

@@ -43,6 +43,7 @@ import {
   resetDatabase,
   seedCatalog,
   type TestApp,
+  createFranchiseOrganization,
 } from './support/test-app.js';
 
 /**
@@ -221,7 +222,7 @@ describe('Финансы и оплаты (integration, PostgreSQL)', () => {
       network_manager: [P.FINANCE_READ, P.FINANCE_REPORTS_READ],
     });
     const orgA = await t.prisma.organization.create({ data: { name: 'Сеть A', type: 'OWN' } });
-    const orgB = await t.prisma.organization.create({
+    const orgB = await createFranchiseOrganization(t.prisma, {
       data: { name: 'Франчайзи B', type: 'FRANCHISE' },
     });
     const mk = (organizationId: string, name: string, city: string) =>
@@ -1164,7 +1165,8 @@ describe('Финансы и оплаты (integration, PostgreSQL)', () => {
       status: 'PENDING',
       document: expect.objectContaining({ id: doc.id }),
     });
-    expect(r.ruleNotice).toMatch(/Q-FIN-03/);
+    expect(r.ruleNotice).toMatch(/не утверждены/);
+    expect(r.ruleNotice).not.toMatch(/Q-FIN-/);
     expect(r.taskNumber).toMatch(/^Z-/);
     // 48: отметки посещаемости не создают корректировок.
     expect(await t.prisma.chargeAdjustment.count({ where: { childId: child.id } })).toBe(0);

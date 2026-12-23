@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import {
   CRM_CONNECTION_STATUS_LABELS,
   CRM_EVENT_KIND_LABELS,
@@ -457,23 +458,23 @@ export function CrmJournalPage() {
           />
         ) : null}
         <FilterBox label={m.filters.from}>
-          <input
-            type="date"
+          <DateField
+            clearable
             aria-label={m.filters.from}
             value={from}
             max={to || undefined}
-            onChange={(e) => update({ from: e.target.value, page: undefined })}
-            className="w-full bg-transparent text-sm font-medium outline-none"
+            onChange={(v) => update({ from: v, page: undefined })}
+            className="w-full border-0 bg-transparent px-0 text-sm font-medium shadow-none focus-visible:ring-0"
           />
         </FilterBox>
         <FilterBox label={m.filters.to}>
-          <input
-            type="date"
+          <DateField
+            clearable
             aria-label={m.filters.to}
             value={to}
             min={from || undefined}
-            onChange={(e) => update({ to: e.target.value, page: undefined })}
-            className="w-full bg-transparent text-sm font-medium outline-none"
+            onChange={(v) => update({ to: v, page: undefined })}
+            className="w-full border-0 bg-transparent px-0 text-sm font-medium shadow-none focus-visible:ring-0"
           />
         </FilterBox>
       </FilterBar>

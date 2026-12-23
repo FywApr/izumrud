@@ -13,7 +13,7 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
     super({
       adapter: new PrismaPg({
         connectionString: config.get('DATABASE_URL'),
-        max: 10,
+        max: config.get('DATABASE_POOL_MAX'),
         connectionTimeoutMillis: 5_000,
         idleTimeoutMillis: 30_000,
       }),

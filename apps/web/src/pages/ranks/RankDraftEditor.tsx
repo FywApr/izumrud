@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import { PERMISSIONS } from '@izumrud/shared';
 import type { RankApplicationDetail, RankChildOption } from '@izumrud/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -240,10 +241,10 @@ export function RankDraftEditor({ detail }: Props) {
                       />
                     </FormField>
                     <FormField label={f.competitionDate}>
-                      <Input
-                        type="date"
+                      <DateField
+                        clearable
                         value={item.competitionDate}
-                        onChange={(e) => patch(item.childId, { competitionDate: e.target.value })}
+                        onChange={(v) => patch(item.childId, { competitionDate: v })}
                       />
                     </FormField>
                     <FormField label={f.result} required error={err(item.result)}>

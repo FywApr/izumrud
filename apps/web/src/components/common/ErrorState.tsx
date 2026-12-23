@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { AlertTriangle, Lock, RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -10,8 +11,12 @@ interface ErrorStateProps {
   /** Идентификатор запроса из ответа API — помогает найти ошибку в логах. */
   requestId?: string;
   onRetry?: () => void;
+  /** Подпись кнопки повтора (по умолчанию «Повторить»). */
+  retryLabel?: string;
   variant?: 'error' | 'forbidden';
   className?: string;
+  /** Дополнительные действия рядом с кнопкой повтора (например, «На главную»). */
+  extraActions?: ReactNode;
   /**
    * Исходная ошибка запроса. Для ответов 4xx показывается сообщение сервера (AppException) вместо
    * общего текста о подключении; 403 — вариант «нет доступа»; requestId берётся из ошибки.
@@ -24,8 +29,10 @@ export function ErrorState({
   description,
   requestId,
   onRetry,
+  retryLabel,
   variant: variantProp,
   className,
+  extraActions,
   error,
 }: ErrorStateProps) {
   const m = useMessages();
@@ -59,11 +66,16 @@ export function ErrorState({
           </p>
         ) : null}
       </div>
-      {onRetry ? (
-        <Button variant="outline" onClick={onRetry}>
-          <RotateCw aria-hidden />
-          {m.common.retry}
-        </Button>
+      {onRetry || extraActions ? (
+        <div className="flex flex-wrap justify-center gap-2">
+          {onRetry ? (
+            <Button variant="outline" onClick={onRetry}>
+              <RotateCw aria-hidden />
+              {retryLabel ?? m.common.retry}
+            </Button>
+          ) : null}
+          {extraActions}
+        </div>
       ) : null}
     </div>
   );

@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import {
   CONTACT_TYPES,
   CONTACT_TYPE_LABELS,
@@ -382,12 +383,12 @@ function ContactForm({ row, onDone }: { row: DebtorRow; onDone: () => void }) {
           />
         </Field>
         <Field id="debt-promise" label={t.debtors.promised}>
-          <Input
+          <DateField
+            clearable
             id="debt-promise"
-            type="date"
             min={today}
             value={promised}
-            onChange={(e) => setPromised(e.target.value)}
+            onChange={setPromised}
           />
         </Field>
         <Field id="debt-comment" label={t.common.comment}>

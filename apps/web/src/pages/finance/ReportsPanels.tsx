@@ -1,3 +1,4 @@
+import { MonthField } from '@/components/common/MonthField';
 import {
   FINANCE_REPORTS,
   FINANCE_REPORT_LABELS,
@@ -19,7 +20,6 @@ import {
 } from '@/components/finance/finance-utils';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   Table,
@@ -295,11 +295,12 @@ export function ReconciliationPanel({
             <div className="flex flex-wrap items-end gap-2">
               <div className="space-y-1">
                 <Label htmlFor="accrual-month">{t.reconciliation.accrualStart}</Label>
-                <Input
+                <MonthField
+                  size="lg"
                   id="accrual-month"
-                  type="month"
+                  label={t.reconciliation.accrualStart}
                   value={startMonth}
-                  onChange={(e) => setStartMonth(e.target.value)}
+                  onChange={setStartMonth}
                 />
               </div>
               <Button disabled={!org || start.isPending} onClick={() => start.mutate()}>

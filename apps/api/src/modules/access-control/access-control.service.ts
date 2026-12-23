@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import type { AccessAssignmentView, PermissionCode, RoleView, ScopeType } from '@izumrud/shared';
+import type {
+  AccessAssignmentView,
+  AccessibleOrganizationView,
+  PermissionCode,
+  RoleView,
+  ScopeType,
+} from '@izumrud/shared';
 import type { Request } from 'express';
 import { AppException } from '../../common/errors/app.exception.js';
 import { PrismaService } from '../../database/prisma.service.js';
@@ -10,6 +16,7 @@ import {
   type AccessScope,
   type ResourceScope,
 } from './access-context.js';
+import { applyPackageGating } from './package-gating.js';
 
 /** Условие «назначение действует сейчас». */
 export function activeAssignmentWhere(now: Date): Prisma.AccessAssignmentWhereInput {
@@ -17,6 +24,13 @@ export function activeAssignmentWhere(now: Date): Prisma.AccessAssignmentWhereIn
     validFrom: { lte: now },
     OR: [{ validTo: null }, { validTo: { gt: now } }],
   };
+}
+
+/** Условие «назначение пакета франчайзи действует сейчас». */
+export function activeFranchiseAssignmentWhere(
+  now: Date,
+): Prisma.FranchisePackageAssignmentWhereInput {
+  return { validFrom: { lte: now }, OR: [{ validTo: null }, { validTo: { gt: now } }] };
 }
 
 @Injectable()
@@ -54,7 +68,34 @@ export class AccessControlService {
         grants.push({ permission: permission.code as PermissionCode, scope });
       }
     }
-    return new AccessContext(userId, grants);
+    return new AccessContext(userId, await this.gateByPackage(grants, now));
+  }
+
+  /**
+   * Гейтинг пакета франшизы (ADR-061): один запрос на загрузку контекста, только если среди грантов есть
+   * организации-франчайзи. Действующая версия — назначение с valid_from <= now < valid_to.
+   */
+  private async gateByPackage(grants: AccessGrant[], now: Date): Promise<AccessGrant[]> {
+    const orgIds = new Set<string>();
+    for (const g of grants) if (g.scope.type !== 'NETWORK') orgIds.add(g.scope.organizationId);
+    if (orgIds.size === 0) return grants;
+    const franchises = await this.prisma.organization.findMany({
+      where: { id: { in: [...orgIds] }, type: 'FRANCHISE' },
+      select: {
+        id: true,
+        franchiseAssignments: {
+          where: activeFranchiseAssignmentWhere(now),
+          orderBy: { validFrom: 'desc' },
+          take: 1,
+          select: { packageVersion: { select: { features: true } } },
+        },
+      },
+    });
+    const features = new Map<string, ReadonlySet<string>>();
+    for (const f of franchises) {
+      features.set(f.id, new Set(f.franchiseAssignments[0]?.packageVersion.features ?? []));
+    }
+    return applyPackageGating(grants, features);
   }
 
   /** Бросает 403, если ресурс вне области пользователя по данному разрешению. */
@@ -117,6 +158,32 @@ export class AccessControlService {
         name: true,
         organization: { select: { id: true, name: true, type: true } },
       },
+    });
+  }
+
+  /** Активные организации, в которых у пользователя есть указанное разрешение (с учётом гейтинга пакета). */
+  async listOrganizations(
+    context: AccessContext,
+    permission: PermissionCode,
+  ): Promise<AccessibleOrganizationView[]> {
+    const scope = context.scopeFilter(permission);
+    if (scope.kind === 'none') return [];
+    const where: Prisma.OrganizationWhereInput =
+      scope.kind === 'all'
+        ? { status: 'ACTIVE' }
+        : {
+            status: 'ACTIVE',
+            OR: [
+              ...(scope.organizationIds.length ? [{ id: { in: scope.organizationIds } }] : []),
+              ...(scope.branchIds.length
+                ? [{ branches: { some: { id: { in: scope.branchIds } } } }]
+                : []),
+            ],
+          };
+    return this.prisma.organization.findMany({
+      where,
+      orderBy: [{ type: 'asc' }, { name: 'asc' }],
+      select: { id: true, name: true, type: true },
     });
   }
 

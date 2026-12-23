@@ -1,6 +1,7 @@
 import { DebtorsPanel } from '@/pages/finance/DebtorsPanel';
 import {
   BRANCH_STATUS_LABELS,
+  PERMISSIONS,
   BRANCH_TYPE_LABELS,
   TRAINING_LEVEL_LABELS,
   type BranchDetail,
@@ -29,6 +30,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { LoadValue } from '@/components/branches/LoadValue';
 import { scheduleSummary } from '@/components/branches/schedule-summary';
+import { BranchAnalyticsTab } from '@/components/analytics-dashboard/BranchAnalyticsView';
 import { IntegrationValue } from '@/components/children-parents/NotConnected';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
@@ -53,6 +55,7 @@ import { branchesApi } from '@/shared/api/branches-api';
 import { catalogApi } from '@/shared/api/enrollments-api';
 import type { ApiError } from '@/shared/api/errors';
 import { toApiError } from '@/shared/api/errors';
+import { useAuth } from '@/shared/auth/auth-context';
 import { useMessages } from '@/shared/i18n';
 import { formatDateTime, formatMoney } from '@/shared/lib/format';
 import { BranchFormDialog } from './BranchFormDialog';
@@ -379,6 +382,7 @@ function StaffTab({ branch }: { branch: BranchDetail }) {
  */
 export function BranchDetailPage() {
   const m = useMessages().br;
+  const { can } = useAuth();
   const { id = '' } = useParams();
   const [params, setParams] = useSearchParams();
   const tab = (TABS.includes(params.get('tab') as Tab) ? params.get('tab') : 'overview') as Tab;
@@ -591,7 +595,11 @@ export function BranchDetailPage() {
           <Unavailable text={m.unavailable.household} />
         </TabsContent>
         <TabsContent value="analytics" className="pt-4">
-          <Unavailable text={m.unavailable.analytics} />
+          {can(PERMISSIONS.ANALYTICS_KPI_READ) ? (
+            <BranchAnalyticsTab branchId={b.id} organizationId={b.organization.id} />
+          ) : (
+            <Unavailable text={m.unavailable.noAccess} />
+          )}
         </TabsContent>
       </Tabs>
 

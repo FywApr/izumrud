@@ -198,7 +198,7 @@ export class ChargesService {
       },
     });
     const mode = BILLING_MODE_BY_CATEGORY[service.category];
-    if (mode === 'MANUAL') throw new BillingError('Категория без автоначисления (Q-FIN-05)');
+    if (mode === 'MANUAL') throw new BillingError('Категория без автоначисления');
     const sourceKey =
       mode === 'ONE_TIME' ? `svc:${service.id}:once` : `svc:${service.id}:${ym(month)}`;
     const exists = await this.prisma.charge.findUnique({
@@ -460,6 +460,13 @@ export class ChargesService {
     if (q.category) where.push(Prisma.sql`c.category = ${q.category}::tariff_category`);
     if (q.directionId) where.push(Prisma.sql`t.direction_id = ${q.directionId}::uuid`);
     const statusFilter = q.status ? Prisma.sql`WHERE status = ${q.status}` : Prisma.empty;
+    // Суммы корректировок/распределений считаются один раз на начисление предагрегированными LEFT JOIN,
+    // ограниченными теми же фильтрами (без них — полное сканирование журналов сети при выборке одного ребёнка).
+    const matched = Prisma.sql`
+      SELECT c.id FROM charges c
+      JOIN children ch ON ch.id = c.child_id
+      JOIN tariffs t ON t.id = c.tariff_id
+      WHERE ${Prisma.join(where, ' AND ')}`;
     const rows = await this.prisma.$queryRaw<
       {
         id: string;
@@ -488,13 +495,20 @@ export class ChargesService {
       WITH s AS (
         SELECT c.id, c.number, c.kind, c.child_id, c.branch_id, c.service_id, c.tariff_id, c.category,
                c.period, c.accrual_date, c.amount, c.created_at,
-               COALESCE((SELECT SUM(j.amount) FROM charge_adjustments j WHERE j.charge_id = c.id), 0) AS adj,
-               (SELECT COUNT(*) FROM charge_adjustments j WHERE j.charge_id = c.id) AS adj_n,
-               COALESCE((SELECT SUM(a.amount) FROM payment_allocations a
-                          WHERE a.charge_id = c.id AND a.revoked_at IS NULL), 0) AS paid
+               COALESCE(adj.s, 0) AS adj,
+               COALESCE(adj.n, 0) AS adj_n,
+               COALESCE(pd.s, 0) AS paid
         FROM charges c
         JOIN children ch ON ch.id = c.child_id
         JOIN tariffs t ON t.id = c.tariff_id
+        LEFT JOIN (
+          SELECT j.charge_id, SUM(j.amount) AS s, COUNT(*) AS n FROM charge_adjustments j
+          WHERE j.charge_id IN (${matched}) GROUP BY j.charge_id
+        ) adj ON adj.charge_id = c.id
+        LEFT JOIN (
+          SELECT a.charge_id, SUM(a.amount) AS s FROM payment_allocations a
+          WHERE a.revoked_at IS NULL AND a.charge_id IN (${matched}) GROUP BY a.charge_id
+        ) pd ON pd.charge_id = c.id
         WHERE ${Prisma.join(where, ' AND ')}
       ), st AS (
         SELECT s.*, CASE
@@ -689,10 +703,7 @@ export class ChargesService {
         ...computeOneTimeCharge(period, billing).calculation,
         mode: 'MANUAL',
         total: money(amount),
-        notes: [
-          `Цена условий: ${money(billing.parentAmount)} ₸`,
-          'Сумма указана сотрудником (Q-FIN-05)',
-        ],
+        notes: [`Цена условий: ${money(billing.parentAmount)} ₸`, 'Сумма указана сотрудником'],
       };
       const charge = await tx.charge.create({
         data: {

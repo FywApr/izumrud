@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import { PERMISSIONS, type PermissionCode } from '@izumrud/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Banknote, Landmark, Receipt, Wallet } from 'lucide-react';
@@ -9,7 +10,6 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { AddPaymentDialog } from '@/components/finance/AddPaymentDialog';
 import { useFinanceBranches, useFinanceMessages } from '@/components/finance/finance-utils';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/shared/auth/auth-context';
@@ -72,10 +72,14 @@ export function FinancePage() {
   const requested = params.get('tab') as TabKey | null;
   const tab: TabKey =
     requested && visible.includes(requested) ? requested : (visible[0] ?? 'payments');
+  // Пустая/некорректная дата не оставляет прежний фильтр «молча»: запросы по периоду отключаются,
+  // под полями показывается ошибка (как в аналитике: период недействителен — данные не показываем).
+  const periodValid = Boolean(from && to && from <= to);
   const branch = branchId === ALL ? undefined : branchId;
   const summary = useQuery({
     queryKey: ['finance', 'summary', from, to, branch],
     queryFn: () => financeApi.summary({ from, to, branchId: branch }),
+    enabled: periodValid,
   });
   const s = summary.data;
   const filters = { from, to, branchId: branch };
@@ -94,7 +98,7 @@ export function FinancePage() {
           ) : null
         }
       />
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
+      <div className="grid gap-3 sm:grid-cols-3 sm:items-end lg:grid-cols-4">
         <FilterSelect
           label={t.common.branch}
           value={branchId}
@@ -107,25 +111,32 @@ export function FinancePage() {
         />
         <div className="space-y-1.5">
           <Label htmlFor="fin-from">{t.common.from}</Label>
-          <Input
+          <DateField
+            className="h-12 rounded-xl"
+            clearable
             id="fin-from"
-            type="date"
             value={from}
             max={to}
-            onChange={(e) => e.target.value && setFrom(e.target.value)}
+            onChange={setFrom}
           />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="fin-to">{t.common.to}</Label>
-          <Input
+          <DateField
+            className="h-12 rounded-xl"
+            clearable
             id="fin-to"
-            type="date"
             value={to}
             min={from}
-            onChange={(e) => e.target.value && setTo(e.target.value)}
+            onChange={setTo}
           />
         </div>
       </div>
+      {!periodValid ? (
+        <p role="alert" className="text-sm font-medium text-destructive">
+          {t.common.periodInvalid}
+        </p>
+      ) : null}
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4" data-testid="finance-kpi">
         <KpiCard
           title={t.kpi.payments}
@@ -184,7 +195,7 @@ export function FinancePage() {
           </TabsList>
         </div>
         <TabsContent value="payments">
-          <PaymentsPanel {...filters} />
+          {periodValid ? <PaymentsPanel {...filters} /> : null}
         </TabsContent>
         <TabsContent value="charges">
           <ChargesPanel branchId={branch} />
@@ -208,10 +219,10 @@ export function FinancePage() {
           <RecalcsPanel branchId={branch} />
         </TabsContent>
         <TabsContent value="reports">
-          <ReportsPanel {...filters} />
+          {periodValid ? <ReportsPanel {...filters} /> : null}
         </TabsContent>
         <TabsContent value="reconciliation">
-          <ReconciliationPanel {...filters} />
+          {periodValid ? <ReconciliationPanel {...filters} /> : null}
         </TabsContent>
         <TabsContent value="methods">
           <MethodsPanel />

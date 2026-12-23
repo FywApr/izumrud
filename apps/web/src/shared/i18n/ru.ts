@@ -17,6 +17,21 @@ import { ruAnalytics } from './ru.analytics';
 import { ruIntegrations } from './ru.integrations';
 import { ruLifecycle } from './ru.lifecycle';
 import { ruMyBase } from './ru.my-base';
+import { ruReports } from './ru.reports';
+import { ruExpenses, ruPnl } from './ru.pnl';
+import { ruAnalyticsDashboard } from './ru.analytics-dashboard';
+import { ruFranchise } from './ru.franchise';
+import { ruFranchiseReports } from './ru.franchise-reports';
+import { ruFranchiseLaunch } from './ru.franchise-launch';
+import { ruFranchiseNetwork } from './ru.franchise-network';
+import { ruIntegrationsRegistry } from './ru.integrations-registry';
+import { ruChecklists } from './ru.checklists';
+import { ruAcademy } from './ru.academy';
+import { ruLibrary } from './ru.library';
+import { ruTimesheet } from './ru.timesheet';
+import { ruRoyalty } from './ru.royalty';
+import { ruWorkCalendar } from './ru.work-calendar';
+import { ruFranchiseGaps } from './ru.franchise-gaps';
 
 export const ru = {
   cp: ruChildren,
@@ -34,6 +49,22 @@ export const ru = {
   crm: ruIntegrations,
   lc: ruLifecycle,
   mb: ruMyBase,
+  rep: ruReports,
+  pnl: ruPnl,
+  exp: ruExpenses,
+  ad: ruAnalyticsDashboard,
+  fr: ruFranchise,
+  roy: ruRoyalty,
+  frr: ruFranchiseReports,
+  frl: ruFranchiseLaunch,
+  frn: ruFranchiseNetwork,
+  reg: ruIntegrationsRegistry,
+  cl: ruChecklists,
+  lib: ruLibrary,
+  acad: ruAcademy,
+  tsh: ruTimesheet,
+  wcal: ruWorkCalendar,
+  fg: ruFranchiseGaps,
   app: {
     name: 'IZUMRUD',
     tagline: 'Сеть школ гимнастики',
@@ -46,6 +77,11 @@ export const ru = {
     childrenParents: 'Дети и родители',
     enrollments: 'Зачисление и услуги',
     branches: 'Филиалы',
+    franchise: 'Франчайзинговая сеть',
+    checklists: 'Чек-листы и аудиты',
+    library: 'Библиотека',
+    academy: 'Академия',
+    timesheet: 'Учёт рабочего времени',
     groupsHalls: 'Группы и залы',
     schedule: 'Расписание',
     substitutions: 'Замены тренеров',
@@ -61,6 +97,14 @@ export const ru = {
     clientWorkAnalytics: 'Аналитика клиентской работы',
     leaveReasonsReport: 'Причины ухода',
     coachesAnalytics: 'Аналитика тренеров',
+    reports: 'Отчёты',
+    reportBuilder: 'Конструктор отчётов',
+    kpiDashboard: 'Управленческий дашборд',
+    kpiEmployees: 'Сотрудники (аналитика)',
+    kpiTrials: 'Пробные и продажи',
+    kpiCapacity: 'Мощность филиалов',
+    pnl: 'ОПиУ',
+    expenses: 'Расходы',
     myCoachDashboard: 'Мой дашборд',
     settings: 'Настройки',
     mainSection: 'Разделы',
@@ -122,6 +166,48 @@ export const ru = {
   },
   common: {
     loading: 'Загрузка…',
+    monthWord: 'месяц',
+    yearWord: 'год',
+    /** Человекочитаемые названия технических источников данных (ключ — префикс идентификатора). */
+    sources: {
+      AcademySummaryService: 'Академия',
+      'SummaryService.audits': 'Аудиты',
+      'SummaryService.checklists': 'Чек-листы',
+      TrialsAnalyticsService: 'Пробные занятия',
+      'KpiFinanceBlockService.finance:PAID': 'Оплаты',
+      KpiFinanceBlockService: 'Финансы',
+      'KpiDashboardService.dashboard:AVG_ATTENDANCE': 'Посещаемость',
+      KpiDashboardService: 'Показатели сети',
+      RoyaltyService: 'Роялти',
+      RestrictedModeService: 'ограниченный режим',
+      franchise_profiles: 'Профиль франчайзи и документы',
+      franchise_registration_documents: 'Профиль франчайзи и документы',
+      franchise_transfer_acts: 'Профиль франчайзи и документы',
+      franchise_reports: 'Отчётность франчайзи',
+      'franchise.registration': 'Регистрация франчайзи',
+      client_work: 'Работа с клиентами',
+      PAYROLL_POSTING: 'Зарплата',
+    } as Record<string, string>,
+    dateField: {
+      format: 'Введите дату в формате ДД.ММ.ГГГГ',
+      notInCalendar: 'Такой даты нет в календаре',
+      notBefore: (d: string) => `Не раньше ${d}`,
+      notAfter: (d: string) => `Не позже ${d}`,
+      openCalendar: 'Открыть календарь',
+      calendar: 'Календарь',
+      time: 'Время',
+    },
+    fileInput: {
+      choose: 'Выбрать файл',
+      chooseMany: 'Выбрать файлы',
+      none: 'Файл не выбран',
+      noneMany: 'Файлы не выбраны',
+      remove: 'Убрать файл',
+      removeMany: 'Убрать файлы',
+      count: (n: number) => `Выбрано файлов: ${n}`,
+    },
+    scrollHint: 'Таблица шире экрана: прокрутите её по горизонтали',
+    organization: 'Организация',
     retry: 'Повторить',
     cancel: 'Отмена',
     confirm: 'Подтвердить',
@@ -147,6 +233,10 @@ export const ru = {
     yes: 'Да',
     no: 'Нет',
     unexpectedError: 'Произошла непредвиденная ошибка',
+    chunkLoadTitle: 'Не удалось загрузить страницу',
+    chunkLoadText:
+      'Возможно, вышла новая версия приложения или пропало соединение. Обновите страницу.',
+    reloadPage: 'Обновить страницу',
   },
   modules: {
     preparingTitle: 'Модуль готовится',

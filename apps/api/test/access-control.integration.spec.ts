@@ -7,6 +7,7 @@ import {
   resetDatabase,
   seedCatalog,
   type TestApp,
+  createFranchiseOrganization,
 } from './support/test-app.js';
 
 interface Fixture {
@@ -60,7 +61,7 @@ describe('Access control: разрешения и область организ�
     const orgA = await t.prisma.organization.create({
       data: { name: 'Тестовая организация A', type: 'OWN' },
     });
-    const orgB = await t.prisma.organization.create({
+    const orgB = await createFranchiseOrganization(t.prisma, {
       data: { name: 'Тестовый франчайзи B', type: 'FRANCHISE' },
     });
     const [branchA1, branchA2, branchB1] = await Promise.all([

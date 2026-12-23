@@ -34,6 +34,8 @@ export interface AuthContextValue {
   refreshProfile: () => Promise<void>;
   /** Только для отображения UI. Сервер проверяет права независимо. */
   can: (permission: PermissionCode) => boolean;
+  /** Разрешение, действующее в области «Сеть» (вкладки/действия головного офиса). Только для UI; сервер проверяет сам. */
+  canNetwork: (permission: PermissionCode) => boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -129,6 +131,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       logoutAll,
       refreshProfile,
       can: (permission) => user?.permissions.includes(permission) ?? false,
+      canNetwork: (permission) => user?.networkPermissions?.includes(permission) ?? false,
     }),
     [status, user, sessionExpired, signedOut, login, logout, logoutAll, refreshProfile],
   );

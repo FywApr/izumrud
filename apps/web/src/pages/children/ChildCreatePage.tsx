@@ -1,3 +1,5 @@
+import { FileInput } from '@/components/common/FileInput';
+import { ControlledDateField } from '@/components/common/ControlledDateMonth';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { PARENT_RELATION_TYPES, PERMISSIONS, type ConflictCandidate } from '@izumrud/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -215,7 +217,12 @@ export function ChildCreatePage() {
           <Input autoComplete="off" {...register('middleName')} />
         </FormField>
         <FormField label={c.birthDate} error={errors.birthDate} required>
-          <Input type="date" max={todayInAlmaty()} min="1990-01-01" {...register('birthDate')} />
+          <ControlledDateField
+            control={control}
+            name="birthDate"
+            max={todayInAlmaty()}
+            min="1990-01-01"
+          />
         </FormField>
         {canIin ? (
           <FormField label={c.iin} error={errors.iin} description={c.iinHint}>
@@ -226,9 +233,9 @@ export function ChildCreatePage() {
         )}
         <div className="space-y-1.5">
           <Label htmlFor="child-photo">{c.photo}</Label>
-          <Input
+          <FileInput
             id="child-photo"
-            type="file"
+            value={photo}
             accept="image/jpeg,image/png,image/webp"
             onChange={(event) => setPhoto(event.target.files?.[0] ?? null)}
           />

@@ -11,6 +11,7 @@ export const TASK_KINDS = [
   'TRIAL_FEEDBACK',
   'PAYMENT_PROMISE',
   'CLIENT_CARE',
+  'FRANCHISE',
 ] as const;
 export type TaskKind = (typeof TASK_KINDS)[number];
 /** Виды, которые сотрудник создаёт вручную; остальные — системные (ТЗ 2.1.21, 2.1.26). */
@@ -24,6 +25,7 @@ export const TASK_KIND_LABELS: Record<TaskKind, string> = {
   TRIAL_FEEDBACK: 'Обратная связь после пробного',
   PAYMENT_PROMISE: 'Обещанная дата оплаты',
   CLIENT_CARE: 'Клиентская работа',
+  FRANCHISE: 'Задача этапа запуска франчайзи',
 };
 
 export const ACCOUNTING_REQUEST_TYPES = [
@@ -220,7 +222,8 @@ export interface TaskListItem {
   title: string;
   status: TaskStatus;
   child: { id: string; fullName: string } | null;
-  branch: { id: string; name: string };
+  /** null — задача уровня организации (этап запуска франчайзи, ТЗ 2.5.17). */
+  branch: { id: string; name: string } | null;
   author: { id: string; fullName: string } | null;
   assignee: { id: string; fullName: string } | null;
   dueAt: string | null;

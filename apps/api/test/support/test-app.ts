@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import {
   AUTH_COOKIES,
+  FEATURE_CODES,
   PERMISSION_CATALOG,
   ROLE_CODES,
   ROLE_LABELS,
@@ -64,7 +65,7 @@ export async function createTestApp(options: { storage?: FakeStorage } = {}): Pr
 /** Полная очистка тестовой БД (TRUNCATE не активирует триггер запрета UPDATE/DELETE аудита). */
 export async function resetDatabase(prisma: PrismaService): Promise<void> {
   await prisma.$executeRawUnsafe(
-    'TRUNCATE TABLE trial_offsets, accounting_coach_assignments, voucher_surcharge_options, bank_operation_events, bank_operations, payment_invoices, debt_snapshots, tariff_mass_recalculations, recalculation_requests, refunds, account_adjustments, payment_allocations, payments, charge_adjustments, charges, payment_methods, finance_periods, organization_finance_settings, schedule_outbox_events, trial_feedback_revisions, trial_feedback, trial_bookings, lesson_transfer_requests, attendance_mark_changes, attendance_marks, lesson_events, lessons, schedule_generation_state, school_holidays, group_tariff_overrides, notifications, task_attachments, task_events, generated_documents, document_template_versions, document_templates, child_work_statuses, tasks, accounting_request_type_configs, organization_task_settings, work_calendar_days, child_responsible_admins, child_contacts, organization_risk_settings, child_medical_suspensions, equipment_movements, equipment_items, equipment_categories, branch_profile_photos, branch_area_changes, branch_profiles, child_expulsions, service_change_request_events, service_change_requests, service_transfers, service_sales, child_service_condition_slots, child_service_conditions, child_services, tariff_price_version_branches, tariff_price_versions, tariff_branches, tariffs, schedule_slots, groups, halls, coach_branches, coaches, coach_categories, directions, parent_consents, child_documents, child_comments, child_status_history, child_parent_relations, child_branches, children, parents, files, external_references, import_batches, audit_logs, refresh_sessions, access_assignments, role_permissions, permissions, roles, users, branches, organizations RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE franchise_report_types, franchise_report_settings, trial_offsets, accounting_coach_assignments, voucher_surcharge_options, bank_operation_events, bank_operations, payment_invoices, debt_snapshots, tariff_mass_recalculations, recalculation_requests, refunds, account_adjustments, payment_allocations, payments, charge_adjustments, charges, payment_methods, finance_periods, organization_finance_settings, schedule_outbox_events, trial_feedback_revisions, trial_feedback, trial_bookings, lesson_transfer_requests, attendance_mark_changes, attendance_marks, lesson_events, lessons, schedule_generation_state, school_holidays, group_tariff_overrides, notifications, task_attachments, task_events, generated_documents, document_template_versions, document_templates, child_work_statuses, tasks, accounting_request_type_configs, organization_task_settings, work_calendar_days, child_responsible_admins, child_contacts, organization_risk_settings, child_medical_suspensions, equipment_movements, equipment_items, equipment_categories, branch_profile_photos, branch_area_changes, branch_profiles, child_expulsions, service_change_request_events, service_change_requests, service_transfers, service_sales, child_service_condition_slots, child_service_conditions, child_services, tariff_price_version_branches, tariff_price_versions, tariff_branches, tariffs, schedule_slots, groups, halls, coach_branches, coaches, coach_categories, directions, parent_consents, child_documents, child_comments, child_status_history, child_parent_relations, child_branches, children, parents, files, external_references, import_batches, audit_logs, refresh_sessions, access_assignments, role_permissions, permissions, roles, users, branches, organizations RESTART IDENTITY CASCADE',
   );
 }
 
@@ -188,4 +189,39 @@ export function cookieHeader(values: Record<string, string>): string {
   return Object.entries(values)
     .map(([name, value]) => `${name}=${encodeURIComponent(value)}`)
     .join('; ');
+}
+
+/**
+ * Назначает организации-франчайзи пакет с указанными функциями (ADR-061: без активного пакета остаются только
+ * функции ядра). По умолчанию — все функции, чтобы тесты изоляции данных проверяли именно изоляцию, а не гейтинг.
+ */
+export async function grantFranchisePackage(
+  prisma: PrismaService,
+  organizationId: string,
+  features: readonly string[] = FEATURE_CODES,
+): Promise<{ versionId: string }> {
+  const pkg = await prisma.franchisePackage.create({
+    data: { code: `test-${Math.random().toString(36).slice(2, 10)}`, name: 'Тестовый пакет' },
+  });
+  const version = await prisma.franchisePackageVersion.create({
+    data: { packageId: pkg.id, version: 1, features: [...features], royaltyModel: 'NONE' },
+  });
+  await prisma.franchisePackageAssignment.create({
+    data: {
+      organizationId,
+      packageVersionId: version.id,
+      validFrom: new Date(Date.now() - 60_000),
+    },
+  });
+  return { versionId: version.id };
+}
+
+/** Организация-франчайзи для фикстур: создаётся сразу с полным пакетом функций (см. grantFranchisePackage). */
+export async function createFranchiseOrganization(
+  prisma: PrismaService,
+  args: Parameters<PrismaService['organization']['create']>[0],
+) {
+  const org = await prisma.organization.create(args);
+  await grantFranchisePackage(prisma, org.id);
+  return org;
 }

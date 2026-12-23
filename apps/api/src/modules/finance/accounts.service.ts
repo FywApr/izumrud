@@ -45,7 +45,7 @@ export class AccountsService {
   ) {}
 
   async summary(ctx: AccessContext, childId: string): Promise<AccountSummary> {
-    await this.core.childInScope(ctx, PERMISSIONS.FINANCE_READ, childId);
+    const child = await this.core.childInScope(ctx, PERMISSIONS.FINANCE_READ, childId);
     const [t, states, version] = await Promise.all([
       this.core.accountTotals(this.prisma, childId),
       this.core.chargeStates(this.prisma, { childId }),
@@ -58,6 +58,7 @@ export class AccountsService {
     const tm = new Map(titles.map((x) => [x.id, x.tariff.name]));
     return {
       childId,
+      organizationId: child.organizationId,
       balance: money(t.balance),
       reserved: money(t.reserved),
       available: money(t.available),
@@ -348,6 +349,8 @@ export class AccountsService {
       where.push(
         Prisma.sql`EXISTS (SELECT 1 FROM child_branches cb WHERE cb.child_id = ch.id AND cb.branch_id = ${q.branchId}::uuid)`,
       );
+    // Условия только по ребёнку сужают и журнал `fin` (до фильтра по показателям счёта).
+    const childFilter = this.core.childLedgerFilter(where);
     if (q.nonZero)
       where.push(
         Prisma.sql`(f.paid - f.allocated - f.refunded + f.acc <> 0 OR f.debt <> 0 OR f.reserved <> 0)`,
@@ -363,7 +366,7 @@ export class AccountsService {
         t_reserved: Prisma.Decimal;
       }[]
     >`
-      WITH ${this.core.ledgerSql(null)}
+      WITH ${this.core.ledgerSql(null, childFilter)}
       SELECT ch.id, f.paid - f.allocated - f.refunded + f.acc AS balance, f.reserved, f.debt,
              COUNT(*) OVER () AS total,
              SUM(f.paid - f.allocated - f.refunded + f.acc) OVER () AS t_balance,
@@ -431,7 +434,7 @@ export class AccountsService {
         expelled_on: Date | null;
       }[]
     >`
-      WITH ${this.core.ledgerSql(null)}
+      WITH ${this.core.ledgerSql(null, this.core.childLedgerFilter(where))}
       SELECT ch.id, f.paid - f.allocated - f.refunded + f.acc AS balance, f.reserved, f.refunded,
              (SELECT MAX(e.expelled_on) FROM child_expulsions e WHERE e.child_id = ch.id) AS expelled_on
       FROM fin f JOIN children ch ON ch.id = f.child_id

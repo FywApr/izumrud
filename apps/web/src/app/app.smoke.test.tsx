@@ -54,7 +54,7 @@ describe('App smoke', () => {
       expect(within(nav).getByRole('link', { name: label })).toBeInTheDocument();
     }
     expect(
-      screen.getByRole('heading', { name: /Здравствуйте, Тестовый Пользователь/ }),
+      await screen.findByRole('heading', { name: /Здравствуйте, Тестовый Пользователь/ }),
     ).toBeInTheDocument();
     // Расписание, посещаемость и пробные видны только при правах (в т. ч. «своих» для тренера).
     for (const label of ['Расписание', 'Посещаемость', 'Пробные занятия'])

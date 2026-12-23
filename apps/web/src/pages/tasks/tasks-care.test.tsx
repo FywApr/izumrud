@@ -118,6 +118,25 @@ describe('Карточка запроса', () => {
     transition.mockReset().mockResolvedValue(task);
   });
 
+  it('задача этапа запуска франчайзи: без филиала, со ссылкой на путь запуска', async () => {
+    getTask.mockResolvedValue({
+      ...task,
+      kind: 'FRANCHISE',
+      requestType: null,
+      child: null,
+      branch: null,
+      operationHint: null,
+      actions: [],
+    });
+    renderWithAuth(`/tasks/${task.id}`, { status: 'authenticated', user });
+    expect(await screen.findByText('Уровень организации')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Открыть путь запуска' })).toHaveAttribute(
+      'href',
+      '/franchise/o1?tab=launch',
+    );
+    expect(screen.getByText(/Задача этапа запуска франчайзи/)).toBeInTheDocument();
+  });
+
   it('история показывает только e.label без стрелки и статуса', async () => {
     renderWithAuth(`/tasks/${task.id}`, { status: 'authenticated', user });
     const events = await screen.findByTestId('task-events');

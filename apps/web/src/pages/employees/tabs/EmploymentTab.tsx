@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import type { EmployeeAssignmentView, EmployeeDetailView } from '@izumrud/shared';
 import { PERMISSIONS } from '@izumrud/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -110,7 +111,7 @@ function AssignmentDialog({
             />
           </FormField>
           <FormField label={t.validFromLabel} required>
-            <Input type="date" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} />
+            <DateField clearable value={validFrom} onChange={setValidFrom} />
           </FormField>
           <div className="space-y-1.5 sm:col-span-2">
             <span className="text-sm leading-none font-medium">{f.manager}</span>
@@ -188,11 +189,11 @@ function EndDialog({
           </DialogDescription>
         </DialogHeader>
         <FormField label={t.endDate} required>
-          <Input
-            type="date"
+          <DateField
+            clearable
             min={assignment.validFrom.slice(0, 10)}
             value={validTo}
-            onChange={(e) => setValidTo(e.target.value)}
+            onChange={setValidTo}
           />
         </FormField>
         {error ? (

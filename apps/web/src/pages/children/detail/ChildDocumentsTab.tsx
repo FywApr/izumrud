@@ -1,3 +1,5 @@
+import { FileInput } from '@/components/common/FileInput';
+import { DateField } from '@/components/common/DateField';
 import {
   CHILD_DOCUMENT_TYPES,
   CHILD_DOCUMENT_TYPE_LABELS,
@@ -124,7 +126,14 @@ function UploadDialog({
   const date = (id: string, label: string, key: keyof typeof fields, max?: string) => (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
-      <Input id={id} type="date" max={max} value={fields[key]} onChange={set(key)} />
+      <DateField
+        invalidValue="raw"
+        id={id}
+        clearable
+        max={max}
+        value={fields[key]}
+        onChange={(v) => setFields((f) => ({ ...f, [key]: v }))}
+      />
     </div>
   );
 
@@ -175,9 +184,9 @@ function UploadDialog({
           </div>
           <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="doc-file">{d.file}</Label>
-            <Input
+            <FileInput
               id="doc-file"
-              type="file"
+              value={file}
               accept="application/pdf,image/jpeg,image/png"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />

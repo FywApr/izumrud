@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import {
   EQUIPMENT_CONDITION_LABELS,
   EQUIPMENT_CONDITIONS,
@@ -256,12 +257,13 @@ function CreateDialog({
             />
           </Field>
           <Field label={m.receivedOn} htmlFor="eq-received">
-            <Input
+            <DateField
+              invalidValue="raw"
+              clearable
               id="eq-received"
-              type="date"
               max={todayAlmaty()}
               value={receivedOn}
-              onChange={(e) => setReceivedOn(e.target.value)}
+              onChange={setReceivedOn}
             />
           </Field>
           <div className="sm:col-span-2">
@@ -395,12 +397,12 @@ function MoveDialog({
             </p>
           </Field>
           <Field label={m.movedOn} htmlFor="move-date" required>
-            <Input
+            <DateField
+              clearable
               id="move-date"
-              type="date"
               max={todayAlmaty()}
               value={movedOn}
-              onChange={(e) => setMovedOn(e.target.value)}
+              onChange={setMovedOn}
             />
           </Field>
           <Field label={m.reason} htmlFor="move-reason" required>

@@ -51,17 +51,38 @@ model Organization {
   createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  branches        Branch[]
-  assignments     AccessAssignment[]
-  children        Child[]
-  parents         Parent[]
-  files           StoredFile[]
-  coaches         Coach[]
-  equipment       EquipmentItem[]
-  holidays        SchoolHoliday[]
-  financeSettings OrganizationFinanceSettings?
-  financePeriods  FinancePeriod[]
-  paymentMethods  PaymentMethod[]
+  branches           Branch[]
+  assignments        AccessAssignment[]
+  children           Child[]
+  parents            Parent[]
+  files              StoredFile[]
+  coaches            Coach[]
+  equipment          EquipmentItem[]
+  holidays           SchoolHoliday[]
+  financeSettings    OrganizationFinanceSettings?
+  financePeriods     FinancePeriod[]
+  paymentMethods     PaymentMethod[]
+  reportTemplates    ReportTemplate[]
+  reportExports      ReportExport[]
+  expenseCategories  ExpenseCategory[]
+  expenses           Expense[]
+  analyticsSnapshots AnalyticsPeriodSnapshot[]
+  expenseAllocation  ExpenseAllocationSetting?
+
+  franchiseProfile              FranchiseProfile?
+  franchiseRegistration         FranchiseRegistration?
+  franchiseStatusHistory        FranchiseStatusHistory[]
+  franchiseAssignments          FranchisePackageAssignment[]
+  royaltyAccruals               RoyaltyAccrual[]
+  royaltyPayments               RoyaltyPayment[]
+  franchiseReports              FranchiseReport[]
+  franchiseRestrictionOverrides FranchiseRestrictionOverride[]
+  franchiseRestrictionEvents    FranchiseRestrictionEvent[]
+  franchiseLaunchStages         FranchiseLaunchStage[]
+  franchiseEntitlementChanges   FranchiseEntitlementChange[]
+  franchiseDeliveries           FranchiseDelivery[]
+  franchiseTransferActs         FranchiseTransferAct[]
+  tasks                         Task[]
 
   employees   Employee[]
   departments Department[]
@@ -77,17 +98,33 @@ model Organization {
   analyticsSettings OrganizationAnalyticsSettings?
   riskSnapshots     ChildRiskSnapshot[]
 
-  integrationConnections IntegrationConnection[]
-  integrationEvents      IntegrationOutboxEvent[]
-  integrationLog         IntegrationLog[]
-  externalReferences     ExternalReference[]
+  integrationConnections   IntegrationConnection[]
+  integrationEvents        IntegrationOutboxEvent[]
+  integrationLog           IntegrationLog[]
+  apiClients               ApiClient[]
+  franchiseRecommendations FranchiseRecommendation[]
+  franchiseAppeals         FranchiseAppeal[]
+  franchiseAttachments     FranchiseAttachment[]
+  externalReferences       ExternalReference[]
 
   leaveReasons      LeaveReason[]
   childLeaveReasons ChildLeaveReason[]
 
-  clientWorkEvents   ClientWorkEvent[]
-  npsResponses       NpsResponse[]
-  clientCareSettings OrganizationClientCareSettings?
+  clientWorkEvents     ClientWorkEvent[]
+  npsResponses         NpsResponse[]
+  clientCareSettings   OrganizationClientCareSettings?
+  checklistTemplates   ChecklistTemplate[]
+  checklistAssignments ChecklistAssignment[]
+  checklistRuns        ChecklistRun[]
+  checklistFindings    ChecklistFinding[]
+
+  libraryCategories   LibraryCategory[]
+  libraryMaterials    LibraryMaterial[]
+  academyCourses      AcademyCourse[]
+  academyAssignments  AcademyAssignment[]
+  academyCertificates AcademyCertificate[]
+  academyAttestations AcademyAttestation[]
+  timeEntries         TimeEntry[]
 
   @@map("organizations")
 }
@@ -121,6 +158,7 @@ model Branch {
   createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  expenses            Expense[]
   organization        Organization               @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   administrator       User?                      @relation("BranchAdministrator", fields: [administratorId], references: [id], onDelete: Restrict)
   createdBy           User?                      @relation("BranchCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
@@ -153,11 +191,16 @@ model Branch {
   scheduleState       ScheduleGenerationState?
 
   // Нужен для составного FK из access_assignments: филиал обязан принадлежать указанной организации.
-  charges           Charge[]
-  chargeAdjustments ChargeAdjustment[]
-  payments          Payment[]
-  recalculations    RecalculationRequest[]
-  clientWorkEvents  ClientWorkEvent[]
+  charges              Charge[]
+  chargeAdjustments    ChargeAdjustment[]
+  payments             Payment[]
+  recalculations       RecalculationRequest[]
+  clientWorkEvents     ClientWorkEvent[]
+  checklistAssignments ChecklistAssignment[]
+  checklistRuns        ChecklistRun[]
+  checklistFindings    ChecklistFinding[]
+  academyAssignments   AcademyAssignment[]
+  timeEntries          TimeEntry[]
 
   @@unique([id, organizationId])
   @@index([organizationId])
@@ -296,6 +339,73 @@ model User {
   accountingAssignmentsCreated AccountingCoachAssignment[]   @relation("AccountingAssignmentCreatedBy")
   accountingAssignmentsClosed  AccountingCoachAssignment[]   @relation("AccountingAssignmentClosedBy")
   trialOffsetsCreated          TrialOffset[]                 @relation("TrialOffsetCreatedBy")
+  reportTemplates              ReportTemplate[]
+  reportExports                ReportExport[]
+  expenseCategoriesCreated     ExpenseCategory[]             @relation("ExpenseCategoryCreatedBy")
+  expensesCreated              Expense[]                     @relation("ExpenseCreatedBy")
+  analyticsSnapshotsFixed      AnalyticsPeriodSnapshot[]     @relation("SnapshotFixedBy")
+  expenseAllocationUpdated     ExpenseAllocationSetting[]    @relation("ExpenseAllocationUpdatedBy")
+
+  franchiseRegistrationsCreated   FranchiseRegistration[]         @relation("FranchiseRegCreatedBy")
+  franchiseRegistrationsSubmitted FranchiseRegistration[]         @relation("FranchiseRegSubmittedBy")
+  franchiseRegistrationsReviewed  FranchiseRegistration[]         @relation("FranchiseRegReviewedBy")
+  franchiseRegistrationsDecided   FranchiseRegistration[]         @relation("FranchiseRegDecidedBy")
+  franchiseRegistrationDocuments  FranchiseRegistrationDocument[] @relation("FranchiseRegDocUploadedBy")
+  franchiseProfilesResponsible    FranchiseProfile[]              @relation("FranchiseResponsibleAdmin")
+  franchiseProfilesUpdated        FranchiseProfile[]              @relation("FranchiseProfileUpdatedBy")
+  franchiseStatusChanges          FranchiseStatusHistory[]        @relation("FranchiseStatusChangedBy")
+  franchiseReportsResponsible     FranchiseReport[]               @relation("FranchiseReportResponsible")
+  franchiseReportsReviewed        FranchiseReport[]               @relation("FranchiseReportReviewer")
+  franchiseReportEvents           FranchiseReportEvent[]          @relation("FranchiseReportEventActor")
+  franchiseReportFilesAdded       FranchiseReportFile[]           @relation("FranchiseReportFileAdder")
+  franchiseRestrictionOverrides   FranchiseRestrictionOverride[]  @relation("FranchiseOverrideCreator")
+  franchiseRestrictionRevocations FranchiseRestrictionOverride[]  @relation("FranchiseOverrideRevoker")
+  franchiseRestrictionEvents      FranchiseRestrictionEvent[]     @relation("FranchiseRestrictionEventActor")
+  franchiseReportSettingsHq       FranchiseReportSettings[]       @relation("FranchiseSettingsHqResponsible")
+  franchiseReportSettingsEsc      FranchiseReportSettings[]       @relation("FranchiseSettingsEscalation")
+  franchisePackagesCreated        FranchisePackage[]              @relation("FranchisePackageCreatedBy")
+  franchisePackageVersionsCreated FranchisePackageVersion[]       @relation("FranchiseVersionCreatedBy")
+  franchiseAssignmentsCreated     FranchisePackageAssignment[]    @relation("FranchiseAssignmentCreatedBy")
+  launchStagesResponsible         FranchiseLaunchStage[]          @relation("LaunchStageResponsible")
+  launchStagesAgreed              FranchiseLaunchStage[]          @relation("LaunchStageAgreedBy")
+  launchStagesCompleted           FranchiseLaunchStage[]          @relation("LaunchStageCompletedBy")
+  launchStageEvents               FranchiseLaunchStageEvent[]     @relation("LaunchStageEventActor")
+  launchStageFilesAdded           FranchiseLaunchStageFile[]      @relation("LaunchStageFileAdder")
+  entitlementChangesCreated       FranchiseEntitlementChange[]    @relation("EntitlementChangeCreator")
+  deliveriesCreated               FranchiseDelivery[]             @relation("DeliveryCreator")
+  deliveryConfirmations           FranchiseDeliveryConfirmation[] @relation("DeliveryConfirmer")
+  deliveryVoids                   FranchiseDeliveryVoid[]         @relation("DeliveryVoider")
+  transferActsGenerated           FranchiseTransferAct[]          @relation("TransferActGenerator")
+  royaltyAccrualsCreated          RoyaltyAccrual[]                @relation("RoyaltyAccrualCreatedBy")
+  royaltyAdjustmentsCreated       RoyaltyAdjustment[]             @relation("RoyaltyAdjustmentCreatedBy")
+  royaltyPaymentsCreated          RoyaltyPayment[]                @relation("RoyaltyPaymentCreatedBy")
+  standardsCreated                Standard[]                      @relation("StandardCreator")
+  standardVersionsPublished       StandardVersion[]               @relation("StandardVersionPublisher")
+  checklistTemplatesCreated       ChecklistTemplate[]             @relation("ChecklistTemplateCreator")
+  checklistVersionsCreated        ChecklistTemplateVersion[]      @relation("ChecklistVersionCreator")
+  checklistVersionsPublished      ChecklistTemplateVersion[]      @relation("ChecklistVersionPublisher")
+  checklistAssignedTo             ChecklistAssignment[]           @relation("ChecklistAssignee")
+  checklistAuditorAssignments     ChecklistAssignment[]           @relation("ChecklistAssignmentAuditor")
+  launchStageDefaultsUpdated      FranchiseLaunchStageDefault[]   @relation("LaunchStageDefaultUpdatedBy")
+  auditMethodologiesCreated       AuditRatingMethodology[]        @relation("AuditMethodologyCreatedBy")
+  auditMethodologiesApproved      AuditRatingMethodology[]        @relation("AuditMethodologyApprovedBy")
+  checklistAssignmentsMade        ChecklistAssignment[]           @relation("ChecklistAssignmentCreator")
+  checklistRunsExecuted           ChecklistRun[]                  @relation("ChecklistRunExecutor")
+  checklistRunsCreated            ChecklistRun[]                  @relation("ChecklistRunCreator")
+  checklistAnswersGiven           ChecklistAnswer[]               @relation("ChecklistAnswerAuthor")
+  checklistAnswersSigned          ChecklistAnswer[]               @relation("ChecklistAnswerSigner")
+  checklistFilesAdded             ChecklistFile[]                 @relation("ChecklistFileAdder")
+  findingsCreated                 ChecklistFinding[]              @relation("FindingCreator")
+  findingsResolved                ChecklistFinding[]              @relation("FindingResolver")
+  checklistRunEvents              ChecklistRunEvent[]             @relation("ChecklistRunEventActor")
+  libraryCategoriesCreated        LibraryCategory[]               @relation("LibraryCategoryCreator")
+  libraryMaterialsCreated         LibraryMaterial[]               @relation("LibraryMaterialCreator")
+  libraryVersionsPublished        LibraryMaterialVersion[]        @relation("LibraryVersionPublisher")
+  academyCoursesCreated           AcademyCourse[]                 @relation("AcademyCourseCreator")
+  academyAssignmentsMade          AcademyAssignment[]             @relation("AcademyAssignmentCreator")
+  academyAttestationsRecorded     AcademyAttestation[]            @relation("AcademyAttestationRecorder")
+  timeEntriesCreated              TimeEntry[]                     @relation("TimeEntryCreator")
+  timeEntryCorrections            TimeEntryCorrection[]           @relation("TimeEntryCorrectionAuthor")
 
   @@map("users")
 }
@@ -310,8 +420,9 @@ model Role {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  permissions RolePermission[]
-  assignments AccessAssignment[]
+  permissions          RolePermission[]
+  assignments          AccessAssignment[]
+  checklistAssignments ChecklistAssignment[]
 
   @@map("roles")
 }
@@ -522,21 +633,31 @@ model StoredFile {
   uploadedById   String?  @map("uploaded_by_id") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  organization            Organization              @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  uploadedBy              User?                     @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  organization            Organization                 @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  uploadedBy              User?                        @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
   childPhotos             Child[]
   childDocument           ChildDocument?
   consentEvidence         ParentConsent[]
   taskAttachment          TaskAttachment?
-  templateStamps          DocumentTemplateVersion[] @relation("TemplateStamp")
-  generatedDocument       GeneratedDocument?        @relation("GeneratedDocumentFile")
+  templateStamps          DocumentTemplateVersion[]    @relation("TemplateStamp")
+  generatedDocument       GeneratedDocument?           @relation("GeneratedDocumentFile")
   branchPhoto             BranchProfilePhoto?
   equipmentPhoto          EquipmentItem?
-  paymentReceipt          Payment?                  @relation("PaymentReceipt")
-  refundApplication       Refund?                   @relation("RefundApplication")
-  employeePhoto           Employee?                 @relation("EmployeePhoto")
+  paymentReceipt          Payment?                     @relation("PaymentReceipt")
+  refundApplication       Refund?                      @relation("RefundApplication")
+  employeePhoto           Employee?                    @relation("EmployeePhoto")
   employeeDocument        EmployeeDocument?
-  employeeAbsenceDocument EmployeeAbsence?          @relation("EmployeeAbsenceDocument")
+  employeeAbsenceDocument EmployeeAbsence?             @relation("EmployeeAbsenceDocument")
+  reportExport            ReportExport?
+  expense                 Expense?
+  franchiseLogos          FranchiseProfile[]           @relation("FranchiseLogo")
+  franchiseAttachment     FranchiseAttachment?
+  franchiseReportFile     FranchiseReportFile?
+  launchStageFile         FranchiseLaunchStageFile?
+  entitlementChangeFiles  FranchiseEntitlementChange[] @relation("EntitlementChangeFile")
+  transferAct             FranchiseTransferAct?
+  checklistFile           ChecklistFile?
+  libraryVersionFile      LibraryMaterialVersion?
 
   @@index([organizationId])
   @@map("files")
@@ -615,6 +736,7 @@ model Child {
   @@index([birthDate])
   @@index([lastName, firstName, birthDate])
   @@index([searchName(ops: raw("gin_trgm_ops"))], type: Gin, map: "children_search_name_trgm_idx")
+  @@index([code(ops: raw("gin_trgm_ops"))], type: Gin, map: "children_code_trgm_idx")
   @@map("children")
 }
 
@@ -1560,6 +1682,8 @@ enum TaskKind {
   PAYMENT_PROMISE
   /// Действие клиентской работы «Моей базы» (ТЗ 2.4.2): плановая забота, «сообщить результат родителю».
   CLIENT_CARE
+  /// Задача этапа пути запуска франчайзи (ТЗ 2.5.17): уровень организации, филиала может не быть.
+  FRANCHISE
 
   @@map("task_kind")
 }
@@ -1604,7 +1728,8 @@ model Task {
   id                    String                 @id @default(uuid(7)) @db.Uuid
   number                String                 @unique @default(dbgenerated("('Z-'::text || lpad((nextval('task_number_seq'::regclass))::text, 6, '0'::text))")) @db.VarChar(20)
   organizationId        String                 @map("organization_id") @db.Uuid
-  branchId              String                 @map("branch_id") @db.Uuid
+  /// NULL допустим только для kind = FRANCHISE (задача этапа запуска уровня организации; CHECK в БД).
+  branchId              String?                @map("branch_id") @db.Uuid
   kind                  TaskKind
   requestType           AccountingRequestType? @map("request_type")
   childId               String?                @map("child_id") @db.Uuid
@@ -1632,10 +1757,14 @@ model Task {
   sourceKey             String?                @unique @map("source_key") @db.VarChar(120)
   /// Занятие, к которому относится системная задача (посещаемость, обратная связь).
   lessonId              String?                @map("lesson_id") @db.Uuid
+  /// Этап пути запуска франчайзи (ТЗ 2.5.17); задан тогда и только тогда, когда kind = FRANCHISE.
+  launchStageId         String?                @map("launch_stage_id") @db.Uuid
   createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  branch             Branch                @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  organization       Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  launchStage        FranchiseLaunchStage? @relation(fields: [launchStageId], references: [id], onDelete: Restrict)
+  branch             Branch?               @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
   child              Child?                @relation(fields: [childId], references: [id], onDelete: Restrict)
   service            ChildService?         @relation(fields: [serviceId], references: [id], onDelete: Restrict)
   author             User?                 @relation("TaskAuthor", fields: [authorId], references: [id], onDelete: SetNull)
@@ -1649,12 +1778,15 @@ model Task {
   adjustments        ChargeAdjustment[]    @relation("AdjustmentTask")
   refunds            Refund[]              @relation("RefundTask")
   clientWorkEvent    ClientWorkEvent?
+  checklistFinding   ChecklistFinding?
 
   @@index([childId, status])
   @@index([lessonId])
   @@index([branchId, status])
   @@index([assigneeId, status])
   @@index([status, dueAt])
+  @@index([launchStageId])
+  @@index([organizationId, status])
   @@map("tasks")
 }
 
@@ -1788,6 +1920,8 @@ enum DocumentTemplateType {
   RANK_PETITION
   /// Личный расчётный лист сотрудника (ТЗ 2.3.17). Шаблон загружает школа; без шаблона PDF — 409.
   PAYSLIP
+  /// Акт передачи по пакету франшизы (ТЗ 2.5.17). Сетевой шаблон; образец — is_official = false.
+  FRANCHISE_TRANSFER_ACT
 
   @@map("document_template_type")
 }
@@ -1825,10 +1959,11 @@ model DocumentTemplateVersion {
   createdById    String?  @map("created_by_id") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  template  DocumentTemplate    @relation(fields: [templateId], references: [id], onDelete: Restrict)
-  stampFile StoredFile?         @relation("TemplateStamp", fields: [stampFileId], references: [id], onDelete: Restrict)
-  createdBy User?               @relation(fields: [createdById], references: [id], onDelete: SetNull)
-  generated GeneratedDocument[]
+  template     DocumentTemplate       @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  stampFile    StoredFile?            @relation("TemplateStamp", fields: [stampFileId], references: [id], onDelete: Restrict)
+  createdBy    User?                  @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  generated    GeneratedDocument[]
+  transferActs FranchiseTransferAct[] @relation("TransferActTemplateVersion")
 
   @@unique([templateId, version])
   @@map("document_template_versions")
@@ -3018,6 +3153,7 @@ model ChargeAdjustment {
   @@index([chargeId])
   @@index([childId, createdAt])
   @@index([organizationId, createdAt])
+  @@index([organizationId, postingPeriod])
   @@map("charge_adjustments")
 }
 
@@ -3155,6 +3291,7 @@ model Refund {
 
   @@index([childId, status])
   @@index([organizationId, status])
+  @@index([organizationId, requestedAt])
   @@map("refunds")
 }
 
@@ -3203,6 +3340,7 @@ model RecalculationRequest {
 
   @@index([childId, kind, status])
   @@index([organizationId, status])
+  @@index([organizationId, createdAt])
   @@map("recalculation_requests")
 }
 
@@ -3469,6 +3607,11 @@ model Employee {
   kpiPlans          PayrollKpiPlan[]
   payrollStatements PayrollStatement[]
   payrollOneOffs    PayrollOneOffItem[]
+
+  academyAssignments  AcademyAssignment[]
+  academyCertificates AcademyCertificate[]
+  academyAttestations AcademyAttestation[]
+  timeEntries         TimeEntry[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, personnelNumber])
@@ -4501,6 +4644,12 @@ enum IntegrationProvider {
   AMOCRM
   /// Следующий этап (ТЗ 2.4.4): адаптер не разрабатывается.
   BITRIX24
+  /// Единый реестр интеграций (ТЗ 2.5.15, пакет L): адаптеров нет — статус «Не подключено».
+  KASPI
+  HALYK
+  GOOGLE_DRIVE
+  /// Вычисляемая запись реестра: API для внешней CRM франчайзи (ТЗ 2.5.10).
+  FRANCHISE_API
 
   @@map("integration_provider")
 }
@@ -4885,4 +5034,1897 @@ model OrganizationClientCareSettings {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
   @@map("organization_client_care_settings")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Движок аналитики (ТЗ 2.5.1, 2.5.8; ADR-064, этап 7, пакет C)
+// ---------------------------------------------------------------------------------------------
+
+/// Видимость шаблона отчёта. До решения Q-AN-02 API принимает только PRIVATE (личные шаблоны).
+enum ReportVisibility {
+  PRIVATE
+  ORGANIZATION
+
+  @@map("report_visibility")
+}
+
+enum ReportExportStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+
+  @@map("report_export_status")
+}
+
+/// Сохранённая конфигурация отчёта (набор данных, показатели, строки/столбцы, фильтры). Данные не
+/// «запекаются»: права и область проверяются при каждом запуске, конфиг перепроверяется по каталогу.
+model ReportTemplate {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  ownerUserId    String           @map("owner_user_id") @db.Uuid
+  name           String           @db.VarChar(200)
+  dataset        String           @db.VarChar(60)
+  /// Краткое описание отчёта (необязательное; ТЗ 2.5.8 — шаблоны настроек отчёта).
+  description    String?          @db.VarChar(500)
+  config         Json
+  visibility     ReportVisibility @default(PRIVATE)
+  version        Int              @default(1)
+  archivedAt     DateTime?        @map("archived_at") @db.Timestamptz(3)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  owner        User         @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, ownerUserId, archivedAt])
+  @@map("report_templates")
+}
+
+/// Фоновая выгрузка отчёта в Excel (ТЗ 3: длинные выгрузки — фоново). Запрос хранится в разрешённом виде;
+/// при выполнении права владельца проверяются заново. Файл доступен только владельцу.
+model ReportExport {
+  id             String             @id @default(uuid(7)) @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  requestedById  String             @map("requested_by_id") @db.Uuid
+  /// Ключ идемпотентности клиента: повтор того же запроса возвращает ту же выгрузку.
+  requestKey     String             @map("request_key") @db.VarChar(80)
+  /// Запрос в нормализованном виде (dataset/measures/rows/columns/filters/period) либо пресет.
+  query          Json
+  title          String             @db.VarChar(200)
+  status         ReportExportStatus @default(QUEUED)
+  rowCount       Int?               @map("row_count")
+  fileId         String?            @unique @map("file_id") @db.Uuid
+  error          String?
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  startedAt      DateTime?          @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime?          @map("finished_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  requestedBy  User         @relation(fields: [requestedById], references: [id], onDelete: Restrict)
+  file         StoredFile?  @relation(fields: [fileId], references: [id], onDelete: Restrict)
+
+  @@unique([requestedById, requestKey])
+  @@index([organizationId, createdAt])
+  @@map("report_exports")
+}
+
+// ---------------------------------------------------------------------------------------------
+// ОПиУ, расходы, снимки периодов (ТЗ 2.5.16, 2.5.8; ADR-062, ADR-067; этап 7, пакет E)
+// ---------------------------------------------------------------------------------------------
+
+enum AnalyticsSnapshotKind {
+  PNL
+  PNL_REVENUE
+  KPI
+
+  @@map("analytics_snapshot_kind")
+}
+
+/// Метод распределения общесетевых расходов. ТЗ метод не задаёт (Q-FIN-OPIU-03): значения — кандидаты,
+/// по умолчанию метод не выбран (NULL) и распределения нет.
+enum ExpenseAllocationMethod {
+  EQUAL
+  BY_INCOME
+
+  @@map("expense_allocation_method")
+}
+
+/// Статья расходов (ТЗ 2.5.16): 6 базовых (`is_base`) + расширяемый справочник; архив не удаляет историю.
+model ExpenseCategory {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  /// Код базовой статьи (RENT, UTILITIES, MARKETING, MAINTENANCE, MATERIALS, OTHER); у пользовательских NULL.
+  code           String?      @db.VarChar(40)
+  name           String       @db.VarChar(120)
+  isBase         Boolean      @default(false) @map("is_base")
+  /// Зарплатная статья: ручной ввод только по праву expenses.payroll_manual (ТЗ 2.5.16).
+  isPayroll      Boolean      @default(false) @map("is_payroll")
+  status         RecordStatus @default(ACTIVE)
+  sortOrder      Int          @default(100) @map("sort_order")
+  createdById    String?      @map("created_by_id") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy    User?        @relation("ExpenseCategoryCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  expenses     Expense[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, code])
+  @@index([organizationId, status])
+  @@map("expense_categories")
+}
+
+/// Запись реестра расходов (ТЗ 2.5.16, ADR-067). Неизменяема (триггер): исправление — сторно (отрицательная
+/// запись со ссылкой `reverses_id` и причиной в `basis`) и новая запись. `branch_id` NULL — общесетевой расход.
+model Expense {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  branchId       String?  @map("branch_id") @db.Uuid
+  categoryId     String   @map("category_id") @db.Uuid
+  /// Первое число месяца отнесения расхода (период возникновения).
+  period         DateTime @db.Date
+  expenseDate    DateTime @map("expense_date") @db.Date
+  /// > 0 для обычной записи, < 0 для сторно (CHECK).
+  amount         Decimal  @db.Decimal(14, 2)
+  /// Основание; у сторно — причина.
+  basis          String
+  fileId         String?  @unique @map("file_id") @db.Uuid
+  reversesId     String?  @unique @map("reverses_id") @db.Uuid
+  /// Запись создана по зарплатной статье (ручной ввод зарплаты).
+  isPayroll      Boolean  @default(false) @map("is_payroll")
+  requestKey     String?  @unique @map("request_key") @db.VarChar(80)
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch       Branch?         @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  category     ExpenseCategory @relation(fields: [categoryId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  file         StoredFile?     @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  reverses     Expense?        @relation("ExpenseReversal", fields: [reversesId], references: [id], onDelete: Restrict)
+  reversal     Expense?        @relation("ExpenseReversal")
+  createdBy    User?           @relation("ExpenseCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, period])
+  @@index([branchId, period])
+  @@index([categoryId])
+  @@map("expenses")
+}
+
+/// Неизменяемый снимок управленческих показателей (ТЗ 2.5.16, 2.5.8; ADR-062). Не блокирует операции и не
+/// зависит от `finance_periods`/`payroll_periods`. Повторная фиксация — новая версия; UPDATE/DELETE запрещены.
+model AnalyticsPeriodSnapshot {
+  id                 String                @id @default(uuid(7)) @db.Uuid
+  kind               AnalyticsSnapshotKind
+  /// NULL — снимок уровня сети (KPI).
+  organizationId     String?               @map("organization_id") @db.Uuid
+  month              DateTime              @db.Date
+  version            Int                   @default(1)
+  methodologyVersion String                @map("methodology_version") @db.VarChar(40)
+  /// Параметры расчёта: основание признания, классификация корректировок, метод распределения.
+  params             Json                  @default("{}")
+  /// Исходные факты (суммы — строками): отчёт восстанавливается из них при любой области просмотра.
+  payload            Json
+  /// Ссылки на источники: период зарплаты/запуск, счётчики и границы журналов.
+  sourceRefs         Json                  @default("{}") @map("source_refs")
+  fixedAt            DateTime              @map("fixed_at") @db.Timestamptz(3)
+  fixedById          String                @map("fixed_by_id") @db.Uuid
+  requestKey         String                @unique @map("request_key") @db.VarChar(80)
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  fixedBy      User          @relation("SnapshotFixedBy", fields: [fixedById], references: [id], onDelete: Restrict)
+
+  @@index([kind, organizationId, month, fixedAt])
+  @@map("analytics_period_snapshots")
+}
+
+/// Настройка распределения общесетевых расходов (Q-FIN-OPIU-03). Метод не задан по умолчанию; без метода и
+/// `enabled` распределение не выполняется.
+model ExpenseAllocationSetting {
+  organizationId String                   @id @map("organization_id") @db.Uuid
+  method         ExpenseAllocationMethod?
+  enabled        Boolean                  @default(false)
+  updatedById    String?                  @map("updated_by_id") @db.Uuid
+  updatedAt      DateTime                 @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  updatedBy    User?        @relation("ExpenseAllocationUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("expense_allocation_settings")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Франчайзинг: ядро (ТЗ 2.5.9, 2.5.13; этап 7, пакет F; ADR-061, ADR-065)
+// ---------------------------------------------------------------------------------------------
+
+enum FranchiseLegalForm {
+  TOO
+  IP
+
+  @@map("franchise_legal_form")
+}
+
+enum FranchiseStatus {
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+
+  @@map("franchise_status")
+}
+
+enum FranchiseRegistrationStatus {
+  DRAFT
+  SUBMITTED
+  IN_REVIEW
+  APPROVED
+  REJECTED
+
+  @@map("franchise_registration_status")
+}
+
+enum RoyaltyModel {
+  NONE
+  FIXED
+  PERCENT_OF_PAID_MAIN_REVENUE
+  FIXED_PLUS_PERCENT
+
+  @@map("royalty_model")
+}
+
+/// Заявка на подключение франчайзи (пошаговая регистрация, ТЗ 2.5.9). Организация создаётся только при
+/// подтверждении головным офисом (`organization_id` заполняется в той же транзакции). Контактные данные
+/// руководителя и контактных лиц (ПДн) хранятся в jsonb и не попадают в аудит и логи.
+model FranchiseRegistration {
+  id                String                      @id @default(uuid(7)) @db.Uuid
+  status            FranchiseRegistrationStatus @default(DRAFT)
+  organizationId    String?                     @unique @map("organization_id") @db.Uuid
+  legalForm         FranchiseLegalForm?         @map("legal_form")
+  legalName         String?                     @map("legal_name") @db.VarChar(255)
+  bin               String?                     @db.Char(12)
+  city              String?                     @db.VarChar(120)
+  address           String?                     @db.VarChar(500)
+  phone             String?                     @db.VarChar(20)
+  /// { fullName, position?, phone?, email? }
+  head              Json?
+  contacts          Json                        @default("[]")
+  /// Филиалы будущей организации: [{ name, city, address, phone?, timeZone? }].
+  branches          Json                        @default("[]")
+  bank              Json?
+  licenses          Json                        @default("[]")
+  packageVersionId  String?                     @map("package_version_id") @db.Uuid
+  contractNumber    String?                     @map("contract_number") @db.VarChar(100)
+  contractDate      DateTime?                   @map("contract_date") @db.Date
+  createdById       String                      @map("created_by_id") @db.Uuid
+  submittedAt       DateTime?                   @map("submitted_at") @db.Timestamptz(3)
+  submittedById     String?                     @map("submitted_by_id") @db.Uuid
+  reviewStartedAt   DateTime?                   @map("review_started_at") @db.Timestamptz(3)
+  reviewStartedById String?                     @map("review_started_by_id") @db.Uuid
+  decidedAt         DateTime?                   @map("decided_at") @db.Timestamptz(3)
+  decidedById       String?                     @map("decided_by_id") @db.Uuid
+  decisionComment   String?                     @map("decision_comment")
+  createdAt         DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization    Organization?                   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  packageVersion  FranchisePackageVersion?        @relation(fields: [packageVersionId], references: [id], onDelete: Restrict)
+  createdBy       User                            @relation("FranchiseRegCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  submittedBy     User?                           @relation("FranchiseRegSubmittedBy", fields: [submittedById], references: [id], onDelete: Restrict)
+  reviewStartedBy User?                           @relation("FranchiseRegReviewedBy", fields: [reviewStartedById], references: [id], onDelete: Restrict)
+  decidedBy       User?                           @relation("FranchiseRegDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict)
+  documents       FranchiseRegistrationDocument[]
+  profile         FranchiseProfile?
+
+  @@index([status, createdAt])
+  @@index([bin])
+  @@map("franchise_registrations")
+}
+
+/// Документ заявки для проверки. Хранится в защищённом хранилище, отдаётся только через API с проверкой права
+/// (не через общий реестр `files`: организации ещё нет, ADR-063). Публичных ссылок нет.
+model FranchiseRegistrationDocument {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  registrationId String   @map("registration_id") @db.Uuid
+  kind           String   @db.VarChar(40)
+  storageKey     String   @unique @map("storage_key") @db.VarChar(512)
+  originalName   String   @map("original_name") @db.VarChar(255)
+  contentType    String   @map("content_type") @db.VarChar(100)
+  sizeBytes      Int      @map("size_bytes")
+  checksumSha256 String   @map("checksum_sha256") @db.Char(64)
+  uploadedById   String   @map("uploaded_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  registration FranchiseRegistration @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  uploadedBy   User                  @relation("FranchiseRegDocUploadedBy", fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([registrationId])
+  @@map("franchise_registration_documents")
+}
+
+/// Карточка франчайзи 1:1 с организацией типа FRANCHISE (ТЗ 2.5.13). Статус «Приостановлен» живёт здесь, а не в
+/// `RecordStatus` (его расширение затронуло бы все модули); влияние на доступ не определено ТЗ (Q-FR-06).
+/// Кол-во залов и часы работы — вычисляются из филиалов, не дублируются.
+model FranchiseProfile {
+  organizationId         String             @id @map("organization_id") @db.Uuid
+  registrationId         String?            @unique @map("registration_id") @db.Uuid
+  legalForm              FranchiseLegalForm @map("legal_form")
+  legalName              String             @map("legal_name") @db.VarChar(255)
+  bin                    String             @db.Char(12)
+  city                   String?            @db.VarChar(120)
+  address                String?            @db.VarChar(500)
+  phone                  String?            @db.VarChar(20)
+  contractNumber         String?            @map("contract_number") @db.VarChar(100)
+  contractDate           DateTime?          @map("contract_date") @db.Date
+  territory              String?
+  exclusiveZone          Boolean            @default(false) @map("exclusive_zone")
+  responsibleAdminUserId String?            @map("responsible_admin_user_id") @db.Uuid
+  /// Часы работы (ТЗ 2.5.13, шапка) — произвольный текст, формат ТЗ не задан.
+  workingHours           String?            @map("working_hours") @db.VarChar(255)
+  logoFileId             String?            @map("logo_file_id") @db.Uuid
+  /// Реквизиты и лицензии с момента подтверждения заявки (ПДн руководителя — не в аудит).
+  bankDetails            Json?              @map("bank_details")
+  licenseInfo            Json?              @map("license_info")
+  /// Руководитель { fullName, position?, phone?, email? } и контакты — копируются из заявки при подтверждении (заявка неизменяема).
+  head                   Json?
+  contacts               Json               @default("[]")
+  status                 FranchiseStatus    @default(ACTIVE)
+  updatedById            String?            @map("updated_by_id") @db.Uuid
+  createdAt              DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization     Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  registration     FranchiseRegistration? @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  responsibleAdmin User?                  @relation("FranchiseResponsibleAdmin", fields: [responsibleAdminUserId], references: [id], onDelete: SetNull)
+  updatedBy        User?                  @relation("FranchiseProfileUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  logoFile         StoredFile?            @relation("FranchiseLogo", fields: [logoFileId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@map("franchise_profiles")
+}
+
+/// История смены статуса франчайзи (append-only, триггер).
+model FranchiseStatusHistory {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  fromStatus     FranchiseStatus? @map("from_status")
+  toStatus       FranchiseStatus  @map("to_status")
+  reason         String?
+  changedById    String?          @map("changed_by_id") @db.Uuid
+  changedAt      DateTime         @default(now()) @map("changed_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  changedBy    User?        @relation("FranchiseStatusChangedBy", fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, changedAt])
+  @@map("franchise_status_history")
+}
+
+/// Пакет франшизы (ТЗ 2.5.9): набор функций + модель роялти задаются версиями.
+model FranchisePackage {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  code        String       @unique @db.VarChar(60)
+  name        String       @db.VarChar(255)
+  description String?
+  status      RecordStatus @default(ACTIVE)
+  createdById String?      @map("created_by_id") @db.Uuid
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  createdBy User?                     @relation("FranchisePackageCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  versions  FranchisePackageVersion[]
+
+  @@map("franchise_packages")
+}
+
+/// Версия пакета: неизменяема (триггер). Функции (`features`) — коды FEATURE_CATALOG; ставки роялти, дата начала и
+/// срок оплаты — только здесь (ТЗ 2.5.9). Ставок «по умолчанию» нет; NONE — начисление не выполняется (ADR-065).
+/// Версия общая для всех назначений; индивидуальные условия — отдельная версия (Q-FR-07).
+model FranchisePackageVersion {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  packageId        String       @map("package_id") @db.Uuid
+  version          Int
+  features         String[]
+  royaltyModel     RoyaltyModel @default(NONE) @map("royalty_model")
+  fixedAmount      Decimal?     @map("fixed_amount") @db.Decimal(14, 2)
+  percent          Decimal?     @db.Decimal(7, 4)
+  royaltyStartDate DateTime?    @map("royalty_start_date") @db.Date
+  paymentTermDays  Int?         @map("payment_term_days")
+  comment          String?
+  createdById      String?      @map("created_by_id") @db.Uuid
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  package         FranchisePackage             @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  createdBy       User?                        @relation("FranchiseVersionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  assignments     FranchisePackageAssignment[]
+  registrations   FranchiseRegistration[]
+  royaltyAccruals RoyaltyAccrual[]
+  items           FranchisePackageItem[]
+
+  @@unique([packageId, version])
+  @@map("franchise_package_versions")
+}
+
+/// Назначение версии пакета организации-франчайзи; история сохраняется (`valid_to`). Не более одного
+/// действующего назначения на организацию (частичный уникальный индекс).
+model FranchisePackageAssignment {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  organizationId   String    @map("organization_id") @db.Uuid
+  packageVersionId String    @map("package_version_id") @db.Uuid
+  validFrom        DateTime  @map("valid_from") @db.Timestamptz(3)
+  validTo          DateTime? @map("valid_to") @db.Timestamptz(3)
+  reason           String?
+  createdById      String?   @map("created_by_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization   Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  packageVersion FranchisePackageVersion @relation(fields: [packageVersionId], references: [id], onDelete: Restrict)
+  createdBy      User?                   @relation("FranchiseAssignmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, validFrom])
+  @@index([packageVersionId])
+  @@map("franchise_package_assignments")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Роялти франчайзи (ТЗ 2.5.9, 2.5.12; этап 7, пакет G; ADR-065). Отдельный реестр: не связан с charges,
+// payments и лицевыми счетами детей. Записи неизменяемы (триггеры); исправления — корректировки и сторно.
+// ---------------------------------------------------------------------------------------------
+
+/// Снимок расчёта роялти за закрытый месяц (организация × месяц). Не изменяется.
+model RoyaltyAccrual {
+  id                 String       @id @default(uuid(7)) @db.Uuid
+  organizationId     String       @map("organization_id") @db.Uuid
+  /// Первый день месяца.
+  month              DateTime     @db.Date
+  packageVersionId   String       @map("package_version_id") @db.Uuid
+  model              RoyaltyModel
+  fixedPart          Decimal      @default(0) @map("fixed_part") @db.Decimal(14, 2)
+  /// Ставка версии (%, снимок); NULL — модель без процента.
+  percent            Decimal?     @db.Decimal(7, 4)
+  /// База процента (оплаченная выручка основных услуг за вычетом возвратов); NULL — модель без процента.
+  baseAmount         Decimal?     @map("base_amount") @db.Decimal(14, 2)
+  percentPart        Decimal      @default(0) @map("percent_part") @db.Decimal(14, 2)
+  amount             Decimal      @db.Decimal(14, 2)
+  /// Только если срок оплаты задан в версии пакета.
+  dueDate            DateTime?    @map("due_date") @db.Date
+  methodologyVersion String       @map("methodology_version") @db.VarChar(40)
+  /// Параметры версии и расчёта базы (разложение по филиалам/событиям), строками.
+  calculation        Json
+  sourceKey          String       @unique @map("source_key") @db.VarChar(120)
+  createdById        String?      @map("created_by_id") @db.Uuid
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization   Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  packageVersion FranchisePackageVersion @relation(fields: [packageVersionId], references: [id], onDelete: Restrict)
+  createdBy      User?                   @relation("RoyaltyAccrualCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  adjustments    RoyaltyAdjustment[]
+  payments       RoyaltyPayment[]
+
+  @@index([organizationId, month])
+  @@index([month])
+  @@map("royalty_accruals")
+}
+
+/// Корректировка начисления (±), только добавление; причина обязательна.
+model RoyaltyAdjustment {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  accrualId   String   @map("accrual_id") @db.Uuid
+  amount      Decimal  @db.Decimal(14, 2)
+  reason      String
+  requestKey  String   @unique @map("request_key") @db.VarChar(80)
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  accrual   RoyaltyAccrual @relation(fields: [accrualId], references: [id], onDelete: Restrict)
+  createdBy User?          @relation("RoyaltyAdjustmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([accrualId, createdAt])
+  @@map("royalty_adjustments")
+}
+
+/// Зарегистрированная оплата роялти (amount > 0) либо сторно (amount < 0, ссылка на сторнируемую оплату).
+model RoyaltyPayment {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  accrualId      String   @map("accrual_id") @db.Uuid
+  amount         Decimal  @db.Decimal(14, 2)
+  paidOn         DateTime @map("paid_on") @db.Date
+  method         String?  @db.VarChar(60)
+  comment        String?
+  reason         String?
+  reversesId     String?  @unique @map("reverses_id") @db.Uuid
+  requestKey     String   @unique @map("request_key") @db.VarChar(80)
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  accrual      RoyaltyAccrual  @relation(fields: [accrualId], references: [id], onDelete: Restrict)
+  reverses     RoyaltyPayment? @relation("RoyaltyPaymentReversal", fields: [reversesId], references: [id], onDelete: Restrict)
+  reversal     RoyaltyPayment? @relation("RoyaltyPaymentReversal")
+  createdBy    User?           @relation("RoyaltyPaymentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([accrualId, paidOn])
+  @@index([organizationId, paidOn])
+  @@map("royalty_payments")
+}
+
+// ===========================================================================
+// Отчётность франчайзи, сроки, ограниченный режим, SLA головного офиса (ТЗ 2.5.12, 2.5.18; ADR-066, ADR-068)
+// ===========================================================================
+
+enum FranchiseReportPeriodicity {
+  MONTHLY
+  QUARTERLY
+  ONE_TIME
+
+  @@map("franchise_report_periodicity")
+}
+
+enum FranchiseReportStatus {
+  DRAFT
+  SUBMITTED
+  IN_REVIEW
+  NEEDS_REVISION
+  ACCEPTED
+
+  @@map("franchise_report_status")
+}
+
+/// Тип отчёта (карточка типа: периодичность, правило срока, обязательность, комплектность). Не удаляется — только `active=false`.
+model FranchiseReportType {
+  id          String                     @id @default(uuid(7)) @db.Uuid
+  name        String                     @unique @db.VarChar(255)
+  description String?
+  periodicity FranchiseReportPeriodicity
+  /// День месяца, следующего за периодом (1..28); для ONE_TIME — NULL (срок задаётся при создании отчёта).
+  dueDay      Int?                       @map("due_day") @db.SmallInt
+  mandatory   Boolean                    @default(true)
+  /// Комплектность (Q-FR-12): минимальное число вложений для отправки.
+  minFiles    Int                        @default(1) @map("min_files") @db.SmallInt
+  active      Boolean                    @default(true)
+  createdById String?                    @map("created_by_id") @db.Uuid
+  createdAt   DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  reports FranchiseReport[]
+
+  @@map("franchise_report_types")
+}
+
+/// Экземпляр отчёта организации за период. «Просрочен» — вычисляемый признак (DRAFT/NEEDS_REVISION и now >= due_at).
+model FranchiseReport {
+  id                String                @id @default(uuid(7)) @db.Uuid
+  organizationId    String                @map("organization_id") @db.Uuid
+  typeId            String                @map("type_id") @db.Uuid
+  periodStart       DateTime              @map("period_start") @db.Date
+  periodEnd         DateTime              @map("period_end") @db.Date
+  responsibleUserId String?               @map("responsible_user_id") @db.Uuid
+  status            FranchiseReportStatus @default(DRAFT)
+  /// Снимок типа на момент создания: смена настроек типа не меняет действующие отчёты.
+  mandatory         Boolean
+  minFiles          Int                   @map("min_files") @db.SmallInt
+  /// Срок сдачи (момент; конец рабочего дня срока по зоне Asia/Almaty, не включительно).
+  dueAt             DateTime              @map("due_at") @db.Timestamptz(3)
+  /// Когда срок был установлен (создание или возврат на доработку) — для напоминаний.
+  deadlineSetAt     DateTime              @map("deadline_set_at") @db.Timestamptz(3)
+  submittedAt       DateTime?             @map("submitted_at") @db.Timestamptz(3)
+  /// Срок ответа ГО (SLA) и срок эскалации — фиксируются при отправке.
+  reviewDueAt       DateTime?             @map("review_due_at") @db.Timestamptz(3)
+  hqEscalationDueAt DateTime?             @map("hq_escalation_due_at") @db.Timestamptz(3)
+  reviewStartedAt   DateTime?             @map("review_started_at") @db.Timestamptz(3)
+  reviewerUserId    String?               @map("reviewer_user_id") @db.Uuid
+  returnedAt        DateTime?             @map("returned_at") @db.Timestamptz(3)
+  acceptedAt        DateTime?             @map("accepted_at") @db.Timestamptz(3)
+  version           Int                   @default(0)
+  createdById       String?               @map("created_by_id") @db.Uuid
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization    Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  type            FranchiseReportType    @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  responsibleUser User?                  @relation("FranchiseReportResponsible", fields: [responsibleUserId], references: [id], onDelete: SetNull)
+  reviewer        User?                  @relation("FranchiseReportReviewer", fields: [reviewerUserId], references: [id], onDelete: SetNull)
+  files           FranchiseReportFile[]
+  events          FranchiseReportEvent[]
+
+  @@unique([organizationId, typeId, periodStart])
+  @@index([status, dueAt])
+  @@index([organizationId, status])
+  @@map("franchise_reports")
+}
+
+model FranchiseReportFile {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  reportId  String   @map("report_id") @db.Uuid
+  fileId    String   @unique @map("file_id") @db.Uuid
+  addedById String?  @map("added_by_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  report  FranchiseReport @relation(fields: [reportId], references: [id], onDelete: Restrict)
+  file    StoredFile      @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  addedBy User?           @relation("FranchiseReportFileAdder", fields: [addedById], references: [id], onDelete: SetNull)
+
+  @@index([reportId])
+  @@map("franchise_report_files")
+}
+
+/// История отчёта (append-only, триггер): переходы, комментарии, сроки, напоминания, SLA ГО.
+model FranchiseReportEvent {
+  id          String                 @id @default(uuid(7)) @db.Uuid
+  reportId    String                 @map("report_id") @db.Uuid
+  kind        String                 @db.VarChar(40)
+  fromStatus  FranchiseReportStatus? @map("from_status")
+  toStatus    FranchiseReportStatus? @map("to_status")
+  comment     String?
+  /// Новый срок сдачи, если событие его меняет.
+  dueAt       DateTime?              @map("due_at") @db.Timestamptz(3)
+  data        Json?
+  actorUserId String?                @map("actor_user_id") @db.Uuid
+  createdAt   DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  report FranchiseReport @relation(fields: [reportId], references: [id], onDelete: Restrict)
+  actor  User?           @relation("FranchiseReportEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([reportId, createdAt])
+  @@map("franchise_report_events")
+}
+
+/// Настройки сроков и SLA (один ряд, `id = 1`; ТЗ 2.5.18: «настраивает администратор системы»).
+model FranchiseReportSettings {
+  id                         Int      @id @default(1) @db.SmallInt
+  defaultMonthlyDueDay       Int      @default(5) @map("default_monthly_due_day") @db.SmallInt
+  revisionWorkingDays        Int      @default(2) @map("revision_working_days") @db.SmallInt
+  hqAnswerWorkingDays        Int      @default(2) @map("hq_answer_working_days") @db.SmallInt
+  hqEscalationWorkingDays    Int      @default(1) @map("hq_escalation_working_days") @db.SmallInt
+  reminderDaysBefore         Int[]    @default([3, 1]) @map("reminder_days_before")
+  /// Ответственный ГО по умолчанию (получатель уведомления о просрочке ответа), если проверяющий не назначен (Q-FR-03).
+  hqDefaultResponsibleUserId String?  @map("hq_default_responsible_user_id") @db.Uuid
+  /// Кому эскалировать, если у ответственного нет руководителя (Q-FR-03).
+  hqEscalationUserId         String?  @map("hq_escalation_user_id") @db.Uuid
+  updatedById                String?  @map("updated_by_id") @db.Uuid
+  updatedAt                  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  hqResponsible User? @relation("FranchiseSettingsHqResponsible", fields: [hqDefaultResponsibleUserId], references: [id], onDelete: SetNull)
+  escalation    User? @relation("FranchiseSettingsEscalation", fields: [hqEscalationUserId], references: [id], onDelete: SetNull)
+
+  @@map("franchise_report_settings")
+}
+
+/// Ручное снятие ограничения головным офисом: причина и срок обязательны (ТЗ 2.5.18).
+model FranchiseRestrictionOverride {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  reason         String
+  validUntil     DateTime  @map("valid_until") @db.Timestamptz(3)
+  createdById    String?   @map("created_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revokedById    String?   @map("revoked_by_id") @db.Uuid
+  revokeReason   String?   @map("revoke_reason")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy    User?        @relation("FranchiseOverrideCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  revokedBy    User?        @relation("FranchiseOverrideRevoker", fields: [revokedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, validUntil])
+  @@map("franchise_restriction_overrides")
+}
+
+/// Журнал включений/снятий ограничения (append-only, триггер). Состояние вычисляется, журнал — для истории и UI.
+model FranchiseRestrictionEvent {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  /// ENABLED | DISABLED | OVERRIDE_GRANTED | OVERRIDE_REVOKED
+  kind           String   @db.VarChar(30)
+  reportId       String?  @map("report_id") @db.Uuid
+  overrideId     String?  @map("override_id") @db.Uuid
+  reason         String?
+  actorUserId    String?  @map("actor_user_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actor        User?        @relation("FranchiseRestrictionEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@map("franchise_restriction_events")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Путь запуска франчайзи и исполнение пакета «положено / передано / получено» (ТЗ 2.5.17; этап 7, пакет I).
+// История, передачи, подтверждения и акты неизменяемы (триггеры); исправления — отдельными записями.
+// ---------------------------------------------------------------------------------------------
+
+enum FranchiseLaunchStageCode {
+  CONTRACT_PACKAGE
+  DOCUMENTS
+  PREMISES
+  TRAINING
+  PACKAGE_SUPPLY
+  READINESS_CHECK
+  LAUNCH
+
+  @@map("franchise_launch_stage_code")
+}
+
+enum FranchiseLaunchStageStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  IN_REVIEW
+  AGREED
+  COMPLETED
+
+  @@map("franchise_launch_stage_status")
+}
+
+enum FranchiseItemKind {
+  MATERIAL
+  EQUIPMENT
+  SERVICE
+  DIGITAL_ACCESS
+
+  @@map("franchise_item_kind")
+}
+
+/// Этап пути запуска организации-франчайзи. Семь этапов создаются при старте пути (по умолчанию все обязательные).
+model FranchiseLaunchStage {
+  id                String                     @id @default(uuid(7)) @db.Uuid
+  organizationId    String                     @map("organization_id") @db.Uuid
+  code              FranchiseLaunchStageCode
+  position          Int                        @db.SmallInt
+  mandatory         Boolean                    @default(true)
+  responsibleUserId String?                    @map("responsible_user_id") @db.Uuid
+  plannedDate       DateTime?                  @map("planned_date") @db.Date
+  status            FranchiseLaunchStageStatus @default(NOT_STARTED)
+  startedAt         DateTime?                  @map("started_at") @db.Timestamptz(3)
+  reviewRequestedAt DateTime?                  @map("review_requested_at") @db.Timestamptz(3)
+  agreedAt          DateTime?                  @map("agreed_at") @db.Timestamptz(3)
+  agreedById        String?                    @map("agreed_by_id") @db.Uuid
+  completedAt       DateTime?                  @map("completed_at") @db.Timestamptz(3)
+  completedById     String?                    @map("completed_by_id") @db.Uuid
+  createdAt         DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization    Organization                @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  responsibleUser User?                       @relation("LaunchStageResponsible", fields: [responsibleUserId], references: [id], onDelete: SetNull)
+  agreedBy        User?                       @relation("LaunchStageAgreedBy", fields: [agreedById], references: [id], onDelete: Restrict)
+  completedBy     User?                       @relation("LaunchStageCompletedBy", fields: [completedById], references: [id], onDelete: Restrict)
+  events          FranchiseLaunchStageEvent[]
+  files           FranchiseLaunchStageFile[]
+  tasks           Task[]
+
+  @@unique([organizationId, code])
+  @@index([responsibleUserId])
+  @@map("franchise_launch_stages")
+}
+
+/// История решений и действий по этапу (append-only, триггер).
+model FranchiseLaunchStageEvent {
+  id          String                      @id @default(uuid(7)) @db.Uuid
+  stageId     String                      @map("stage_id") @db.Uuid
+  kind        String                      @db.VarChar(40)
+  fromStatus  FranchiseLaunchStageStatus? @map("from_status")
+  toStatus    FranchiseLaunchStageStatus? @map("to_status")
+  comment     String?
+  data        Json?
+  actorUserId String?                     @map("actor_user_id") @db.Uuid
+  createdAt   DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  stage FranchiseLaunchStage @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  actor User?                @relation("LaunchStageEventActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([stageId, createdAt])
+  @@map("franchise_launch_stage_events")
+}
+
+/// Подтверждающие файлы этапа (приватное хранилище, владелец файла — организация франчайзи; не удаляются).
+model FranchiseLaunchStageFile {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  stageId   String   @map("stage_id") @db.Uuid
+  fileId    String   @unique @map("file_id") @db.Uuid
+  addedById String?  @map("added_by_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  stage   FranchiseLaunchStage @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  file    StoredFile           @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  addedBy User?                @relation("LaunchStageFileAdder", fields: [addedById], references: [id], onDelete: Restrict)
+
+  @@index([stageId])
+  @@map("franchise_launch_stage_files")
+}
+
+/// Положенная позиция пакета; часть версии (создаётся только вместе с версией, не изменяется).
+model FranchisePackageItem {
+  id               String            @id @default(uuid(7)) @db.Uuid
+  packageVersionId String            @map("package_version_id") @db.Uuid
+  position         Int               @db.SmallInt
+  kind             FranchiseItemKind
+  name             String            @db.VarChar(255)
+  unit             String            @db.VarChar(40)
+  quantity         Decimal           @db.Decimal(12, 3)
+  /// Срок: дней от начала действия назначения пакета.
+  dueOffsetDays    Int?              @map("due_offset_days")
+  /// Ответственный (роль/должность, текст): у пакета нет пользователя до назначения организации.
+  responsible      String?           @db.VarChar(255)
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  packageVersion FranchisePackageVersion      @relation(fields: [packageVersionId], references: [id], onDelete: Restrict)
+  changes        FranchiseEntitlementChange[]
+  deliveries     FranchiseDelivery[]
+
+  @@unique([packageVersionId, position])
+  @@map("franchise_package_items")
+}
+
+/// Зарегистрированное изменение пакета по организации: ± к положенному (append-only).
+model FranchiseEntitlementChange {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  itemId         String   @map("item_id") @db.Uuid
+  delta          Decimal  @db.Decimal(12, 3)
+  reason         String
+  fileId         String?  @map("file_id") @db.Uuid
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  item         FranchisePackageItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  file         StoredFile?          @relation("EntitlementChangeFile", fields: [fileId], references: [id], onDelete: Restrict)
+  createdBy    User?                @relation("EntitlementChangeCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, itemId])
+  @@map("franchise_entitlement_changes")
+}
+
+/// Передача (частичная) по позиции пакета; неизменяема. Подтверждение получателя и аннулирование — отдельные записи.
+model FranchiseDelivery {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  itemId         String   @map("item_id") @db.Uuid
+  quantity       Decimal  @db.Decimal(12, 3)
+  deliveredOn    DateTime @map("delivered_on") @db.Date
+  senderName     String   @map("sender_name") @db.VarChar(255)
+  recipientName  String   @map("recipient_name") @db.VarChar(255)
+  basis          String
+  requestKey     String?  @map("request_key") @db.VarChar(100)
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization                   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  item         FranchisePackageItem           @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  createdBy    User?                          @relation("DeliveryCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  confirmation FranchiseDeliveryConfirmation?
+  void         FranchiseDeliveryVoid?
+  acts         FranchiseTransferActDelivery[]
+
+  @@unique([organizationId, requestKey])
+  @@index([organizationId, itemId])
+  @@map("franchise_deliveries")
+}
+
+/// Подтверждение получателя (для DIGITAL_ACCESS — подтверждённая активация). Не более одного на передачу.
+model FranchiseDeliveryConfirmation {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  deliveryId    String   @unique @map("delivery_id") @db.Uuid
+  confirmedById String?  @map("confirmed_by_id") @db.Uuid
+  comment       String?
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  delivery    FranchiseDelivery @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  confirmedBy User?             @relation("DeliveryConfirmer", fields: [confirmedById], references: [id], onDelete: Restrict)
+
+  @@map("franchise_delivery_confirmations")
+}
+
+/// Аннулирование неподтверждённой передачи (с причиной). Подтверждённую аннулировать нельзя.
+model FranchiseDeliveryVoid {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  deliveryId String   @unique @map("delivery_id") @db.Uuid
+  reason     String
+  voidedById String?  @map("voided_by_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  delivery FranchiseDelivery @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  voidedBy User?             @relation("DeliveryVoider", fields: [voidedById], references: [id], onDelete: Restrict)
+
+  @@map("franchise_delivery_voids")
+}
+
+/// Акт передачи (PDF в приватном хранилище) по набору передач организации. Неизменяем. Форма — Q-FR-09.
+model FranchiseTransferAct {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  organizationId    String   @map("organization_id") @db.Uuid
+  number            String   @unique @default(dbgenerated("('PA-'::text || lpad((nextval('franchise_act_number_seq'::regclass))::text, 6, '0'::text))")) @db.VarChar(20)
+  fileId            String   @unique @map("file_id") @db.Uuid
+  generatedById     String?  @map("generated_by_id") @db.Uuid
+  /// Версия шаблона, по которой сформирован акт (NULL — акты, созданные до появления шаблона).
+  templateVersionId String?  @map("template_version_id") @db.Uuid
+  /// Необязательный ключ идемпотентности создания (UNIQUE в рамках организации, если задан).
+  requestKey        String?  @map("request_key") @db.VarChar(100)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization    Organization                   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  templateVersion DocumentTemplateVersion?       @relation("TransferActTemplateVersion", fields: [templateVersionId], references: [id], onDelete: Restrict)
+  file            StoredFile                     @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  generatedBy     User?                          @relation("TransferActGenerator", fields: [generatedById], references: [id], onDelete: Restrict)
+  deliveries      FranchiseTransferActDelivery[]
+
+  @@index([organizationId, createdAt])
+  @@map("franchise_transfer_acts")
+}
+
+model FranchiseTransferActDelivery {
+  actId      String @map("act_id") @db.Uuid
+  deliveryId String @map("delivery_id") @db.Uuid
+
+  act      FranchiseTransferAct @relation(fields: [actId], references: [id], onDelete: Restrict)
+  delivery FranchiseDelivery    @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+
+  @@id([actId, deliveryId])
+  @@index([deliveryId])
+  @@map("franchise_transfer_act_deliveries")
+}
+
+// =============================================================================================
+// Конструктор чек-листов, стандарты и аудиты (ТЗ 2.5.8, 2.5.11, 2.5.12; этап 7, пакет J; ADR-070)
+// =============================================================================================
+
+enum ChecklistPurpose {
+  GENERAL
+  AUDIT
+}
+
+enum ChecklistVersionStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum ChecklistAnswerType {
+  CHECKBOX
+  PHOTO
+  COMMENT
+  SIGNATURE
+  DATE
+  TEXT
+  SELECT
+}
+
+enum ChecklistAssignmentTarget {
+  ORGANIZATION
+  BRANCH
+  ROLE
+  EMPLOYEE
+}
+
+enum ChecklistRunStatus {
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum ChecklistVerdict {
+  PASS
+  FAIL
+  NOT_APPLICABLE
+}
+
+enum FindingSeverity {
+  MINOR
+  MAJOR
+  CRITICAL
+}
+
+enum FindingStatus {
+  OPEN
+  FIXED
+  ACCEPTED
+}
+
+enum ChecklistFileKind {
+  PHOTO
+  SIGNATURE
+  ATTACHMENT
+}
+
+enum SignatureKind {
+  DRAWN_IMAGE
+  ACKNOWLEDGEMENT
+}
+
+/// Стандарт бренда: сетевой ресурс головного офиса (ADR-063, без organization_id), виден франчайзи.
+model Standard {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  code        String    @unique @db.VarChar(64)
+  title       String    @db.VarChar(255)
+  description String?
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdById String    @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  createdBy User                @relation("StandardCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  versions  StandardVersion[]
+  templates ChecklistTemplate[]
+
+  @@map("standards")
+}
+
+/// Версия стандарта — неизменяема (триггер); новая редакция = новая версия.
+model StandardVersion {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  standardId    String    @map("standard_id") @db.Uuid
+  version       Int
+  body          String
+  changeNote    String?   @map("change_note")
+  effectiveFrom DateTime? @map("effective_from") @db.Date
+  publishedAt   DateTime  @default(now()) @map("published_at") @db.Timestamptz(3)
+  publishedById String    @map("published_by_id") @db.Uuid
+
+  standard    Standard       @relation(fields: [standardId], references: [id], onDelete: Restrict)
+  publishedBy User           @relation("StandardVersionPublisher", fields: [publishedById], references: [id], onDelete: Restrict)
+  runs        ChecklistRun[]
+
+  @@unique([standardId, version])
+  @@map("standard_versions")
+}
+
+/// Шаблон чек-листа. organization_id NULL — сетевой (ГО), иначе шаблон организации.
+model ChecklistTemplate {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String?          @map("organization_id") @db.Uuid
+  purpose        ChecklistPurpose
+  /// Стандарт, проверяемый аудитом; только для purpose = AUDIT.
+  standardId     String?          @map("standard_id") @db.Uuid
+  archivedAt     DateTime?        @map("archived_at") @db.Timestamptz(3)
+  createdById    String           @map("created_by_id") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization?              @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  standard     Standard?                  @relation(fields: [standardId], references: [id], onDelete: Restrict)
+  createdBy    User                       @relation("ChecklistTemplateCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  versions     ChecklistTemplateVersion[]
+  assignments  ChecklistAssignment[]
+  runs         ChecklistRun[]
+
+  @@index([organizationId, purpose])
+  @@map("checklist_templates")
+}
+
+/// Версия шаблона. DRAFT редактируется; PUBLISHED неизменяема (триггер) — правка создаёт новую версию.
+model ChecklistTemplateVersion {
+  id            String                 @id @default(uuid(7)) @db.Uuid
+  templateId    String                 @map("template_id") @db.Uuid
+  version       Int
+  status        ChecklistVersionStatus @default(DRAFT)
+  title         String                 @db.VarChar(255)
+  description   String?
+  createdById   String                 @map("created_by_id") @db.Uuid
+  createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  publishedAt   DateTime?              @map("published_at") @db.Timestamptz(3)
+  publishedById String?                @map("published_by_id") @db.Uuid
+
+  template    ChecklistTemplate  @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  createdBy   User               @relation("ChecklistVersionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  publishedBy User?              @relation("ChecklistVersionPublisher", fields: [publishedById], references: [id], onDelete: Restrict)
+  sections    ChecklistSection[]
+  items       ChecklistItem[]
+  runs        ChecklistRun[]
+
+  @@unique([templateId, version])
+  @@map("checklist_template_versions")
+}
+
+model ChecklistSection {
+  id        String @id @default(uuid(7)) @db.Uuid
+  versionId String @map("version_id") @db.Uuid
+  position  Int
+  title     String @db.VarChar(255)
+
+  version ChecklistTemplateVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  items   ChecklistItem[]
+
+  @@unique([versionId, position])
+  @@map("checklist_sections")
+}
+
+model ChecklistItem {
+  id          String              @id @default(uuid(7)) @db.Uuid
+  versionId   String              @map("version_id") @db.Uuid
+  sectionId   String              @map("section_id") @db.Uuid
+  position    Int
+  title       String              @db.VarChar(500)
+  description String?
+  answerType  ChecklistAnswerType @map("answer_type")
+  required    Boolean             @default(false)
+  /// Варианты для SELECT (массив строк).
+  options     Json?
+  /// Вес пункта: хранится, но рейтинг не вычисляется до утверждения методики (Q-FR-11).
+  weight      Decimal?            @db.Decimal(6, 2)
+
+  version  ChecklistTemplateVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  section  ChecklistSection         @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  answers  ChecklistAnswer[]
+  findings ChecklistFinding[]
+
+  @@unique([sectionId, position])
+  @@index([versionId])
+  @@map("checklist_items")
+}
+
+/// Назначение шаблона: организации, филиалу, роли (в организации/филиале) или сотруднику. Закрывается, не удаляется.
+model ChecklistAssignment {
+  id             String                    @id @default(uuid(7)) @db.Uuid
+  templateId     String                    @map("template_id") @db.Uuid
+  targetType     ChecklistAssignmentTarget @map("target_type")
+  organizationId String                    @map("organization_id") @db.Uuid
+  branchId       String?                   @map("branch_id") @db.Uuid
+  roleId         String?                   @map("role_id") @db.Uuid
+  userId         String?                   @map("user_id") @db.Uuid
+  createdById    String                    @map("created_by_id") @db.Uuid
+  createdAt      DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt      DateTime?                 @map("revoked_at") @db.Timestamptz(3)
+  /// Срок проведения проверки (для шаблонов аудита) и назначенный аудитор.
+  dueOn          DateTime?                 @map("due_on") @db.Date
+  auditorUserId  String?                   @map("auditor_user_id") @db.Uuid
+
+  auditor      User?             @relation("ChecklistAssignmentAuditor", fields: [auditorUserId], references: [id], onDelete: Restrict)
+  template     ChecklistTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch       Branch?           @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  role         Role?             @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  user         User?             @relation("ChecklistAssignee", fields: [userId], references: [id], onDelete: Restrict)
+  createdBy    User              @relation("ChecklistAssignmentCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([templateId, revokedAt])
+  @@index([organizationId])
+  @@index([dueOn])
+  @@map("checklist_assignments")
+}
+
+/// Прохождение чек-листа (purpose GENERAL) либо аудит филиала (purpose AUDIT; исполнитель = аудитор).
+model ChecklistRun {
+  id                String             @id @default(uuid(7)) @db.Uuid
+  templateId        String             @map("template_id") @db.Uuid
+  versionId         String             @map("version_id") @db.Uuid
+  purpose           ChecklistPurpose
+  standardVersionId String?            @map("standard_version_id") @db.Uuid
+  organizationId    String             @map("organization_id") @db.Uuid
+  branchId          String             @map("branch_id") @db.Uuid
+  executorId        String             @map("executor_id") @db.Uuid
+  status            ChecklistRunStatus @default(IN_PROGRESS)
+  /// Дата проведения (для аудита — дата аудита).
+  performedOn       DateTime           @map("performed_on") @db.Date
+  startedAt         DateTime           @default(now()) @map("started_at") @db.Timestamptz(3)
+  completedAt       DateTime?          @map("completed_at") @db.Timestamptz(3)
+  cancelledAt       DateTime?          @map("cancelled_at") @db.Timestamptz(3)
+  cancelReason      String?            @map("cancel_reason")
+  /// Методика рейтинга, действовавшая на момент завершения аудита (NULL — методики не было → METHODOLOGY_PENDING).
+  methodologyId     String?            @map("methodology_id") @db.Uuid
+  createdById       String             @map("created_by_id") @db.Uuid
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  methodology     AuditRatingMethodology?  @relation(fields: [methodologyId], references: [id], onDelete: Restrict)
+  template        ChecklistTemplate        @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  version         ChecklistTemplateVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  standardVersion StandardVersion?         @relation(fields: [standardVersionId], references: [id], onDelete: Restrict)
+  organization    Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch          Branch                   @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  executor        User                     @relation("ChecklistRunExecutor", fields: [executorId], references: [id], onDelete: Restrict)
+  createdBy       User                     @relation("ChecklistRunCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  answers         ChecklistAnswer[]
+  files           ChecklistFile[]
+  findings        ChecklistFinding[]
+  events          ChecklistRunEvent[]
+
+  @@index([organizationId, branchId, purpose, status])
+  @@index([executorId, status])
+  @@index([templateId])
+  @@map("checklist_runs")
+}
+
+/// Ответ на пункт (UNIQUE прохождение × пункт). Правится только пока прохождение IN_PROGRESS (триггер).
+model ChecklistAnswer {
+  id                    String            @id @default(uuid(7)) @db.Uuid
+  runId                 String            @map("run_id") @db.Uuid
+  itemId                String            @map("item_id") @db.Uuid
+  valueBool             Boolean?          @map("value_bool")
+  valueText             String?           @map("value_text")
+  valueDate             DateTime?         @map("value_date") @db.Date
+  valueOption           String?           @map("value_option") @db.VarChar(255)
+  comment               String?
+  verdict               ChecklistVerdict?
+  answeredById          String            @map("answered_by_id") @db.Uuid
+  answeredAt            DateTime          @default(now()) @map("answered_at") @db.Timestamptz(3)
+  /// Подпись-подтверждение (тип ответа SIGNATURE): автор и время; НЕ электронная цифровая подпись.
+  signatureKind         SignatureKind?    @map("signature_kind")
+  signedById            String?           @map("signed_by_id") @db.Uuid
+  signedAt              DateTime?         @map("signed_at") @db.Timestamptz(3)
+  /// Всегда false (CHECK в БД): подпись чек-листа не является квалифицированной ЭЦП.
+  isQualifiedESignature Boolean           @default(false) @map("is_qualified_esignature")
+
+  run        ChecklistRun    @relation(fields: [runId], references: [id], onDelete: Restrict)
+  item       ChecklistItem   @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  answeredBy User            @relation("ChecklistAnswerAuthor", fields: [answeredById], references: [id], onDelete: Restrict)
+  signedBy   User?           @relation("ChecklistAnswerSigner", fields: [signedById], references: [id], onDelete: Restrict)
+  files      ChecklistFile[]
+
+  @@unique([runId, itemId])
+  @@map("checklist_answers")
+}
+
+/// Файлы прохождения: фото, изображение подписи, подтверждающие файлы замечаний. Приватное хранилище;
+/// владелец файла — организация прохождения (триггер); добавление/удаление только пока IN_PROGRESS.
+model ChecklistFile {
+  id        String            @id @default(uuid(7)) @db.Uuid
+  runId     String            @map("run_id") @db.Uuid
+  answerId  String?           @map("answer_id") @db.Uuid
+  findingId String?           @map("finding_id") @db.Uuid
+  fileId    String            @unique @map("file_id") @db.Uuid
+  kind      ChecklistFileKind
+  addedById String            @map("added_by_id") @db.Uuid
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  run     ChecklistRun      @relation(fields: [runId], references: [id], onDelete: Restrict)
+  answer  ChecklistAnswer?  @relation(fields: [answerId], references: [id], onDelete: Restrict)
+  finding ChecklistFinding? @relation(fields: [findingId], references: [id], onDelete: Restrict)
+  file    StoredFile        @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  addedBy User              @relation("ChecklistFileAdder", fields: [addedById], references: [id], onDelete: Restrict)
+
+  @@index([runId])
+  @@index([answerId])
+  @@index([findingId])
+  @@map("checklist_files")
+}
+
+/// Замечание/нарушение аудита. Содержание фиксируется при завершении аудита; меняется только статус исправления.
+model ChecklistFinding {
+  id                String          @id @default(uuid(7)) @db.Uuid
+  runId             String          @map("run_id") @db.Uuid
+  itemId            String?         @map("item_id") @db.Uuid
+  organizationId    String          @map("organization_id") @db.Uuid
+  branchId          String          @map("branch_id") @db.Uuid
+  severity          FindingSeverity
+  description       String
+  status            FindingStatus   @default(OPEN)
+  /// Задача на исправление — общий механизм «Задачи» (source_key = checklist-finding:<id>).
+  taskId            String?         @unique @map("task_id") @db.Uuid
+  createdById       String          @map("created_by_id") @db.Uuid
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  resolvedAt        DateTime?       @map("resolved_at") @db.Timestamptz(3)
+  resolvedById      String?         @map("resolved_by_id") @db.Uuid
+  resolutionComment String?         @map("resolution_comment")
+
+  run          ChecklistRun    @relation(fields: [runId], references: [id], onDelete: Restrict)
+  item         ChecklistItem?  @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch       Branch          @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  task         Task?           @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  createdBy    User            @relation("FindingCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  resolvedBy   User?           @relation("FindingResolver", fields: [resolvedById], references: [id], onDelete: Restrict)
+  files        ChecklistFile[]
+
+  @@index([runId])
+  @@index([organizationId, branchId, severity, status])
+  @@map("checklist_findings")
+}
+
+/// История прохождения/аудита (append-only, триггер).
+model ChecklistRunEvent {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  runId       String   @map("run_id") @db.Uuid
+  kind        String   @db.VarChar(40)
+  actorUserId String   @map("actor_user_id") @db.Uuid
+  data        Json?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  run   ChecklistRun @relation(fields: [runId], references: [id], onDelete: Restrict)
+  actor User         @relation("ChecklistRunEventActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([runId, createdAt])
+  @@map("checklist_run_events")
+}
+
+// =============================================================================
+// Библиотека, академия и тайм-трекер (ТЗ 2.5.6, 2.5.12; этап 7, пакет K; ADR-071…ADR-073)
+// =============================================================================
+
+enum LibraryMaterialKind {
+  BRANDBOOK
+  SERVICE_STANDARD
+  REGULATION
+  INSTRUCTION
+  TEMPLATE
+  MARKETING
+  METHODICAL
+  SCENARIO
+  VIDEO
+  PRESENTATION
+  PDF
+
+  @@map("library_material_kind")
+}
+
+enum LibraryAudience {
+  COACHES
+  ADMINS
+  SALES
+  MANAGERS
+  FRANCHISEES
+
+  @@map("library_audience")
+}
+
+enum AcademyCourseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+
+  @@map("academy_course_status")
+}
+
+enum AcademyQuestionKind {
+  SINGLE
+  MULTI
+
+  @@map("academy_question_kind")
+}
+
+enum AcademyAssignmentStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+
+  @@map("academy_assignment_status")
+}
+
+enum AcademyAssignmentSource {
+  EMPLOYEE
+  ROLE
+  BRANCH
+  ORGANIZATION
+
+  @@map("academy_assignment_source")
+}
+
+enum AttestationResult {
+  PASSED
+  FAILED
+
+  @@map("attestation_result")
+}
+
+enum TimeEntryStatus {
+  OPEN
+  CLOSED
+  CORRECTED
+
+  @@map("time_entry_status")
+}
+
+enum TimeEntrySource {
+  SELF
+  MANAGER
+
+  @@map("time_entry_source")
+}
+
+/// Раздел библиотеки. `organization_id IS NULL` — сетевой ресурс (ADR-063).
+model LibraryCategory {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String?   @map("organization_id") @db.Uuid
+  title          String    @db.VarChar(255)
+  sortOrder      Int       @default(0) @map("sort_order")
+  archivedAt     DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdById    String    @map("created_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization?     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy    User              @relation("LibraryCategoryCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  materials    LibraryMaterial[]
+
+  @@index([organizationId])
+  @@map("library_categories")
+}
+
+/// Материал единой библиотеки. Содержимое — в неизменяемых версиях; текущая версия = максимальная.
+model LibraryMaterial {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  organizationId String?             @map("organization_id") @db.Uuid
+  categoryId     String?             @map("category_id") @db.Uuid
+  kind           LibraryMaterialKind
+  title          String              @db.VarChar(255)
+  description    String?             @db.VarChar(2000)
+  /// Пусто — виден всем, у кого есть library.read в области; иначе — только указанным аудиториям.
+  audiences      LibraryAudience[]   @default([])
+  archivedAt     DateTime?           @map("archived_at") @db.Timestamptz(3)
+  createdById    String              @map("created_by_id") @db.Uuid
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Обновляется при публикации новой версии (дата обновления материала).
+  updatedAt      DateTime            @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization?            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  category     LibraryCategory?         @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  createdBy    User                     @relation("LibraryMaterialCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  versions     LibraryMaterialVersion[]
+  courseItems  AcademyCourseItem[]
+
+  @@index([organizationId, archivedAt])
+  @@index([categoryId])
+  @@map("library_materials")
+}
+
+/// Версия материала — append-only (триггер). Ровно одно из: файл (приватное хранилище) или внешняя https-ссылка.
+model LibraryMaterialVersion {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  materialId    String   @map("material_id") @db.Uuid
+  version       Int
+  fileId        String?  @unique @map("file_id") @db.Uuid
+  externalUrl   String?  @map("external_url") @db.VarChar(1000)
+  changeNote    String?  @map("change_note") @db.VarChar(1000)
+  publishedById String   @map("published_by_id") @db.Uuid
+  publishedAt   DateTime @default(now()) @map("published_at") @db.Timestamptz(3)
+
+  material    LibraryMaterial         @relation(fields: [materialId], references: [id], onDelete: Restrict)
+  file        StoredFile?             @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  publishedBy User                    @relation("LibraryVersionPublisher", fields: [publishedById], references: [id], onDelete: Restrict)
+  completions AcademyItemCompletion[]
+
+  @@unique([materialId, version])
+  @@map("library_material_versions")
+}
+
+/// Курс академии = упорядоченные материалы + необязательный тест. Состав меняется только в DRAFT (триггеры).
+model AcademyCourse {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  organizationId String?             @map("organization_id") @db.Uuid
+  title          String              @db.VarChar(255)
+  description    String?             @db.VarChar(2000)
+  status         AcademyCourseStatus @default(DRAFT)
+  publishedAt    DateTime?           @map("published_at") @db.Timestamptz(3)
+  archivedAt     DateTime?           @map("archived_at") @db.Timestamptz(3)
+  copiedFromId   String?             @map("copied_from_id") @db.Uuid
+  createdById    String              @map("created_by_id") @db.Uuid
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization?        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy    User                 @relation("AcademyCourseCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  copiedFrom   AcademyCourse?       @relation("AcademyCourseCopy", fields: [copiedFromId], references: [id], onDelete: Restrict)
+  copies       AcademyCourse[]      @relation("AcademyCourseCopy")
+  items        AcademyCourseItem[]
+  test         AcademyTest?
+  assignments  AcademyAssignment[]
+  certificates AcademyCertificate[]
+  attestations AcademyAttestation[]
+
+  @@index([organizationId, status])
+  @@map("academy_courses")
+}
+
+model AcademyCourseItem {
+  id         String @id @default(uuid(7)) @db.Uuid
+  courseId   String @map("course_id") @db.Uuid
+  materialId String @map("material_id") @db.Uuid
+  position   Int
+
+  course      AcademyCourse           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  material    LibraryMaterial         @relation(fields: [materialId], references: [id], onDelete: Restrict)
+  completions AcademyItemCompletion[]
+
+  @@unique([courseId, materialId])
+  @@index([courseId, position])
+  @@map("academy_course_items")
+}
+
+/// Тест курса. `passing_percent` задаёт администратор; NULL — тест информационный (без «сдал/не сдал», Q-AC-03).
+model AcademyTest {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  courseId       String   @unique @map("course_id") @db.Uuid
+  title          String   @db.VarChar(255)
+  passingPercent Int?     @map("passing_percent") @db.SmallInt
+  maxAttempts    Int?     @map("max_attempts") @db.SmallInt
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  course    AcademyCourse         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  questions AcademyTestQuestion[]
+  attempts  AcademyTestAttempt[]
+
+  @@map("academy_tests")
+}
+
+model AcademyTestQuestion {
+  id       String              @id @default(uuid(7)) @db.Uuid
+  testId   String              @map("test_id") @db.Uuid
+  position Int
+  text     String              @db.VarChar(1000)
+  kind     AcademyQuestionKind
+
+  test    AcademyTest            @relation(fields: [testId], references: [id], onDelete: Cascade)
+  options AcademyTestOption[]
+  answers AcademyAttemptAnswer[]
+
+  @@index([testId, position])
+  @@map("academy_test_questions")
+}
+
+model AcademyTestOption {
+  id         String  @id @default(uuid(7)) @db.Uuid
+  questionId String  @map("question_id") @db.Uuid
+  position   Int
+  text       String  @db.VarChar(500)
+  isCorrect  Boolean @map("is_correct")
+
+  question AcademyTestQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([questionId, position])
+  @@map("academy_test_options")
+}
+
+/// Назначение курса сотруднику (снимок цели на момент назначения). Отменяется, не удаляется.
+/// Частичный UNIQUE (course_id, employee_id) WHERE cancelled_at IS NULL — в SQL миграции.
+model AcademyAssignment {
+  id             String                  @id @default(uuid(7)) @db.Uuid
+  courseId       String                  @map("course_id") @db.Uuid
+  organizationId String                  @map("organization_id") @db.Uuid
+  branchId       String?                 @map("branch_id") @db.Uuid
+  employeeId     String                  @map("employee_id") @db.Uuid
+  source         AcademyAssignmentSource
+  status         AcademyAssignmentStatus @default(NOT_STARTED)
+  dueAt          DateTime?               @map("due_at") @db.Timestamptz(3)
+  assignedById   String                  @map("assigned_by_id") @db.Uuid
+  assignedAt     DateTime                @default(now()) @map("assigned_at") @db.Timestamptz(3)
+  startedAt      DateTime?               @map("started_at") @db.Timestamptz(3)
+  completedAt    DateTime?               @map("completed_at") @db.Timestamptz(3)
+  cancelledAt    DateTime?               @map("cancelled_at") @db.Timestamptz(3)
+  updatedAt      DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  course       AcademyCourse           @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  organization Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch       Branch?                 @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  employee     Employee                @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  assignedBy   User                    @relation("AcademyAssignmentCreator", fields: [assignedById], references: [id], onDelete: Restrict)
+  completions  AcademyItemCompletion[]
+  attempts     AcademyTestAttempt[]
+  certificate  AcademyCertificate?
+
+  @@index([organizationId, status])
+  @@index([employeeId, status])
+  @@index([branchId])
+  @@index([courseId])
+  @@map("academy_assignments")
+}
+
+/// Отметка «материал изучен» с версией материала на тот момент. Append-only.
+model AcademyItemCompletion {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  assignmentId      String   @map("assignment_id") @db.Uuid
+  itemId            String   @map("item_id") @db.Uuid
+  materialVersionId String   @map("material_version_id") @db.Uuid
+  completedAt       DateTime @default(now()) @map("completed_at") @db.Timestamptz(3)
+
+  assignment      AcademyAssignment      @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  item            AcademyCourseItem      @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  materialVersion LibraryMaterialVersion @relation(fields: [materialVersionId], references: [id], onDelete: Restrict)
+
+  @@unique([assignmentId, itemId])
+  @@map("academy_item_completions")
+}
+
+/// Попытка теста — append-only. `passed` NULL, если порог не задан.
+model AcademyTestAttempt {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  assignmentId String   @map("assignment_id") @db.Uuid
+  testId       String   @map("test_id") @db.Uuid
+  attemptNo    Int      @map("attempt_no")
+  submittedAt  DateTime @default(now()) @map("submitted_at") @db.Timestamptz(3)
+  correctCount Int      @map("correct_count")
+  totalCount   Int      @map("total_count")
+  scorePercent Decimal  @map("score_percent") @db.Decimal(5, 2)
+  passed       Boolean?
+
+  assignment AcademyAssignment      @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  test       AcademyTest            @relation(fields: [testId], references: [id], onDelete: Restrict)
+  answers    AcademyAttemptAnswer[]
+
+  @@unique([assignmentId, attemptNo])
+  @@map("academy_test_attempts")
+}
+
+model AcademyAttemptAnswer {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  attemptId  String   @map("attempt_id") @db.Uuid
+  questionId String   @map("question_id") @db.Uuid
+  optionIds  String[] @map("option_ids") @db.Uuid
+  isCorrect  Boolean  @map("is_correct")
+
+  attempt  AcademyTestAttempt  @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  question AcademyTestQuestion @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@unique([attemptId, questionId])
+  @@map("academy_attempt_answers")
+}
+
+/// Внутренний сертификат — только при фактическом завершении курса (триггер проверяет статус COMPLETED). Append-only.
+model AcademyCertificate {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  number         String   @default(dbgenerated("('C-'::text || lpad((nextval('academy_certificate_seq'::regclass))::text, 6, '0'::text))")) @db.VarChar(32)
+  assignmentId   String   @unique @map("assignment_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  employeeId     String   @map("employee_id") @db.Uuid
+  courseId       String   @map("course_id") @db.Uuid
+  courseTitle    String   @map("course_title") @db.VarChar(255)
+  employeeName   String   @map("employee_name") @db.VarChar(300)
+  completedAt    DateTime @map("completed_at") @db.Timestamptz(3)
+  scorePercent   Decimal? @map("score_percent") @db.Decimal(5, 2)
+  passed         Boolean?
+  issuedAt       DateTime @default(now()) @map("issued_at") @db.Timestamptz(3)
+
+  assignment   AcademyAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  employee     Employee          @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  course       AcademyCourse     @relation(fields: [courseId], references: [id], onDelete: Restrict)
+
+  @@unique([number])
+  @@index([employeeId])
+  @@map("academy_certificates")
+}
+
+/// Аттестация — ручная запись уполномоченного сотрудника ГО (результат + комментарий). Append-only.
+model AcademyAttestation {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  employeeId     String            @map("employee_id") @db.Uuid
+  courseId       String?           @map("course_id") @db.Uuid
+  result         AttestationResult
+  comment        String?           @db.VarChar(2000)
+  attestedOn     DateTime          @map("attested_on") @db.Date
+  recordedById   String            @map("recorded_by_id") @db.Uuid
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  employee     Employee       @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  course       AcademyCourse? @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  recordedBy   User           @relation("AcademyAttestationRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, attestedOn])
+  @@index([organizationId])
+  @@map("academy_attestations")
+}
+
+/// Рабочее время (ТЗ 2.5.6). Текущее состояние записи; изменения — только через `time_entry_corrections` (append-only).
+/// Одна открытая запись на сотрудника (частичный UNIQUE) и непересечение интервалов (EXCLUDE) — в SQL миграции.
+model TimeEntry {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  branchId       String          @map("branch_id") @db.Uuid
+  employeeId     String          @map("employee_id") @db.Uuid
+  /// Дата начала в часовом поясе филиала.
+  workDate       DateTime        @map("work_date") @db.Date
+  startedAt      DateTime        @map("started_at") @db.Timestamptz(3)
+  endedAt        DateTime?       @map("ended_at") @db.Timestamptz(3)
+  status         TimeEntryStatus @default(OPEN)
+  source         TimeEntrySource
+  /// Причина ручной записи (обязательна для MANAGER).
+  createdReason  String?         @map("created_reason") @db.VarChar(500)
+  createdById    String          @map("created_by_id") @db.Uuid
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch       Branch                @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  employee     Employee              @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy    User                  @relation("TimeEntryCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  corrections  TimeEntryCorrection[]
+
+  @@index([employeeId, startedAt])
+  @@index([branchId, workDate])
+  @@index([organizationId, workDate])
+  @@map("time_entries")
+}
+
+model TimeEntryCorrection {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  entryId       String    @map("entry_id") @db.Uuid
+  seq           Int
+  prevStartedAt DateTime  @map("prev_started_at") @db.Timestamptz(3)
+  prevEndedAt   DateTime? @map("prev_ended_at") @db.Timestamptz(3)
+  newStartedAt  DateTime  @map("new_started_at") @db.Timestamptz(3)
+  newEndedAt    DateTime? @map("new_ended_at") @db.Timestamptz(3)
+  reason        String    @db.VarChar(500)
+  authorId      String    @map("author_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  entry  TimeEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  author User      @relation("TimeEntryCorrectionAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@unique([entryId, seq])
+  @@map("time_entry_corrections")
+}
+
+// ===========================================================================
+// Пакет L (этап 7; ТЗ 2.5.10, 2.5.13; ADR-075…ADR-078; миграция `20261217240100_integrations_network`).
+// ===========================================================================
+
+/// Клиент внешнего API франчайзи (ТЗ 2.5.10): только чтение, только своя организация. Токен показывается один раз;
+/// хранится SHA-256. Права — `scopes`. Ротация меняет префикс и хэш (старый токен недействителен сразу).
+model ApiClient {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String    @db.VarChar(120)
+  keyPrefix      String    @unique @map("key_prefix") @db.Char(8)
+  secretHash     String    @map("secret_hash") @db.Char(64)
+  scopes         String[]
+  expiresAt      DateTime? @map("expires_at") @db.Timestamptz(3)
+  lastUsedAt     DateTime? @map("last_used_at") @db.Timestamptz(3)
+  rotatedAt      DateTime? @map("rotated_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revokedById    String?   @map("revoked_by_id") @db.Uuid
+  createdById    String?   @map("created_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId])
+  @@map("api_clients")
+}
+
+enum FranchiseRecommendationStatus {
+  NOT_ANSWERED
+  ACCEPTED
+  REJECTED
+  ACCEPTED_WITH_CHANGES
+
+  @@map("franchise_recommendation_status")
+}
+
+enum FranchiseAppealStatus {
+  NEW
+  IN_PROGRESS
+  ANSWERED
+  CLOSED
+
+  @@map("franchise_appeal_status")
+}
+
+enum FranchiseAttachmentOwner {
+  RECOMMENDATION
+  APPEAL
+  TERRITORY
+  /// Документы организации-франчайзи после подтверждения заявки (ТЗ 2.5.13).
+  PROFILE_DOCUMENT
+
+  @@map("franchise_attachment_owner")
+}
+
+/// Рекомендация ГО франчайзи (ТЗ 2.5.12). Статус ответа — формулировки ТЗ; история — `franchise_recommendation_events`.
+model FranchiseRecommendation {
+  id             String                        @id @default(uuid(7)) @db.Uuid
+  number         String                        @unique @default(dbgenerated("('RC-'::text || lpad((nextval('franchise_recommendation_seq'::regclass))::text, 6, '0'::text))")) @db.VarChar(20)
+  organizationId String                        @map("organization_id") @db.Uuid
+  title          String                        @db.VarChar(255)
+  body           String
+  status         FranchiseRecommendationStatus @default(NOT_ANSWERED)
+  dueAt          DateTime?                     @map("due_at") @db.Timestamptz(3)
+  respondedAt    DateTime?                     @map("responded_at") @db.Timestamptz(3)
+  withdrawnAt    DateTime?                     @map("withdrawn_at") @db.Timestamptz(3)
+  requestKey     String?                       @unique @map("request_key") @db.VarChar(80)
+  createdById    String?                       @map("created_by_id") @db.Uuid
+  createdAt      DateTime                      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization                   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  events       FranchiseRecommendationEvent[]
+
+  @@index([organizationId, status])
+  @@map("franchise_recommendations")
+}
+
+/// История рекомендации (append-only, триггер).
+model FranchiseRecommendationEvent {
+  id               String                         @id @default(uuid(7)) @db.Uuid
+  recommendationId String                         @map("recommendation_id") @db.Uuid
+  kind             String                         @db.VarChar(20)
+  status           FranchiseRecommendationStatus?
+  comment          String?
+  actorUserId      String?                        @map("actor_user_id") @db.Uuid
+  createdAt        DateTime                       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  recommendation FranchiseRecommendation @relation(fields: [recommendationId], references: [id], onDelete: Restrict)
+
+  @@index([recommendationId, createdAt])
+  @@map("franchise_recommendation_events")
+}
+
+/// Обращение франчайзи в ГО (ТЗ 2.5.12–2.5.13). Набор статусов — предложение разработки (Q-FR-32).
+model FranchiseAppeal {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  number         String                @unique @default(dbgenerated("('AP-'::text || lpad((nextval('franchise_appeal_seq'::regclass))::text, 6, '0'::text))")) @db.VarChar(20)
+  organizationId String                @map("organization_id") @db.Uuid
+  subject        String                @db.VarChar(255)
+  body           String
+  status         FranchiseAppealStatus @default(NEW)
+  answeredAt     DateTime?             @map("answered_at") @db.Timestamptz(3)
+  closedAt       DateTime?             @map("closed_at") @db.Timestamptz(3)
+  requestKey     String?               @unique @map("request_key") @db.VarChar(80)
+  createdById    String?               @map("created_by_id") @db.Uuid
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  messages     FranchiseAppealMessage[]
+
+  @@index([organizationId, status])
+  @@map("franchise_appeals")
+}
+
+/// Переписка и смена статуса обращения (append-only, триггер).
+model FranchiseAppealMessage {
+  id          String                 @id @default(uuid(7)) @db.Uuid
+  appealId    String                 @map("appeal_id") @db.Uuid
+  side        String                 @db.VarChar(12)
+  kind        String                 @db.VarChar(10)
+  body        String?
+  statusTo    FranchiseAppealStatus? @map("status_to")
+  actorUserId String?                @map("actor_user_id") @db.Uuid
+  createdAt   DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  appeal FranchiseAppeal @relation(fields: [appealId], references: [id], onDelete: Restrict)
+
+  @@index([appealId, createdAt])
+  @@map("franchise_appeal_messages")
+}
+
+/// Вложения рекомендаций, обращений и вкладки «Территория» (файл — в реестре `files`, организации франчайзи).
+model FranchiseAttachment {
+  id             String                   @id @default(uuid(7)) @db.Uuid
+  organizationId String                   @map("organization_id") @db.Uuid
+  ownerType      FranchiseAttachmentOwner @map("owner_type")
+  /// Рекомендация/обращение; для TERRITORY = organization_id.
+  ownerId        String                   @map("owner_id") @db.Uuid
+  fileId         String                   @unique @map("file_id") @db.Uuid
+  addedById      String?                  @map("added_by_id") @db.Uuid
+  createdAt      DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  file         StoredFile   @relation(fields: [fileId], references: [id], onDelete: Restrict)
+
+  @@index([ownerType, ownerId])
+  @@map("franchise_attachments")
+}
+
+/// Сетевые настройки обязательности этапов пути запуска по умолчанию (ТЗ 2.5.17). Нет строки — этап обязательный.
+/// Этап LAUNCH всегда обязательный (CHECK). Применяется при старте пути; ручные изменения по организации сохраняются.
+model FranchiseLaunchStageDefault {
+  code        FranchiseLaunchStageCode @id
+  mandatory   Boolean                  @default(true)
+  updatedById String?                  @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime                 @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  updatedBy User? @relation("LaunchStageDefaultUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("franchise_launch_stage_defaults")
+}
+
+/// Методика аудит-рейтинга (ТЗ 2.5.11; Q-FR-11): версии неизменяемы, утверждение — отдельная отметка. Формулы по умолчанию нет.
+model AuditRatingMethodology {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  version      Int       @unique
+  name         String    @db.VarChar(255)
+  /// Тип формулы (WEIGHTED_PASS_SHARE) и параметры; пороги — в thresholds.
+  formula      String    @db.VarChar(40)
+  params       Json      @default("{}")
+  thresholds   Json      @default("[]")
+  comment      String?
+  isApproved   Boolean   @default(false) @map("is_approved")
+  createdById  String    @map("created_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  approvedById String?   @map("approved_by_id") @db.Uuid
+  approvedAt   DateTime? @map("approved_at") @db.Timestamptz(3)
+
+  createdBy  User  @relation("AuditMethodologyCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy User? @relation("AuditMethodologyApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  runs       ChecklistRun[]
+
+  @@map("audit_rating_methodologies")
 }

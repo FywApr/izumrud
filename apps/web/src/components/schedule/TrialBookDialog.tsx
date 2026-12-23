@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import { PERMISSIONS, type LessonView, type TrialBookingInput } from '@izumrud/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -274,12 +275,12 @@ export function TrialBookDialog({
                   <div className="grid grid-cols-3 gap-2">
                     <div className="space-y-1.5">
                       <Label htmlFor="trial-date">{m.lesson.newDate}</Label>
-                      <Input
+                      <DateField
+                        clearable
                         id="trial-date"
-                        type="date"
                         min={today}
                         value={date}
-                        onChange={(e) => setDate(e.target.value)}
+                        onChange={setDate}
                       />
                     </div>
                     <div className="space-y-1.5">

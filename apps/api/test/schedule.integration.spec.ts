@@ -32,6 +32,7 @@ import {
   resetDatabase,
   seedCatalog,
   type TestApp,
+  createFranchiseOrganization,
 } from './support/test-app.js';
 
 /** Модуль «Группы и залы»: расписание, конфликты, посещаемость, пробные (ТЗ 2.1.18–2.1.27). */
@@ -201,7 +202,7 @@ describe('Группы, расписание, посещаемость, проб
       network_manager: [P.TRIALS_ANALYTICS_READ, P.SCHEDULE_READ, P.GROUPS_READ],
     });
     const orgA = await t.prisma.organization.create({ data: { name: 'Сеть A', type: 'OWN' } });
-    const orgB = await t.prisma.organization.create({
+    const orgB = await createFranchiseOrganization(t.prisma, {
       data: { name: 'Франчайзи B', type: 'FRANCHISE' },
     });
     const mk = (organizationId: string, name: string) =>

@@ -1,3 +1,5 @@
+import { MonthField } from '@/components/common/MonthField';
+import { DateField } from '@/components/common/DateField';
 import {
   COACH_CATEGORY_PRICED_CATEGORIES,
   PERMISSIONS,
@@ -354,11 +356,11 @@ export function TariffFormDialog({
                 />
               </Field>
               <Field label={f.effectiveFrom} htmlFor="tariff-from">
-                <Input
+                <DateField
+                  clearable
                   id="tariff-from"
-                  type="date"
                   value={effectiveFrom}
-                  onChange={(e) => setEffectiveFrom(e.target.value)}
+                  onChange={setEffectiveFrom}
                 />
               </Field>
               {category === 'VOUCHER_WITH_SURCHARGE' ? (
@@ -509,13 +511,13 @@ export function PriceVersionDialog({
             />
           </Field>
           <Field label={m.cf.priceMonth} htmlFor="version-from">
-            <Input
+            <MonthField
               id="version-from"
-              type="month"
+              label={m.cf.priceMonth}
               min={nextMonthStart(todayAlmaty()).slice(0, 7)}
               value={effectiveFrom.slice(0, 7)}
-              aria-describedby="version-from-hint"
-              onChange={(e) => setEffectiveFrom(e.target.value ? `${e.target.value}-01` : '')}
+              invalid={!isValidFutureMonthStart(effectiveFrom, todayAlmaty())}
+              onChange={(v) => setEffectiveFrom(v ? `${v}-01` : '')}
             />
             <p
               id="version-from-hint"

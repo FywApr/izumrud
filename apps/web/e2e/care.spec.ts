@@ -12,7 +12,11 @@ const LETTERS = 'абвгдеклмнопрстуфхцш';
 const randomName = (prefix: string) =>
   prefix +
   Array.from({ length: 6 }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join('');
-const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+// Поля дат вводятся в формате ДД.ММ.ГГГГ.
+const inDays = (n: number) => {
+  const [y, m, d] = new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10).split('-');
+  return `${d}.${m}.${y}`;
+};
 
 test('Меддопуск → проверка → запрос в отдел учёта → документ по шаблону', async ({
   page,
@@ -34,7 +38,7 @@ test('Меддопуск → проверка → запрос в отдел у�
   await page.goto('/children/new');
   await page.getByLabel('Фамилия').first().fill(lastName);
   await page.getByLabel(/^Имя/).first().fill('Алина');
-  await page.getByLabel('Дата рождения').fill('2018-03-03');
+  await page.getByLabel('Дата рождения').fill('03.03.2018');
   await page
     .getByRole('combobox', { name: /Филиал/ })
     .first()

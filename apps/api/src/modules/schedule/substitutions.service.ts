@@ -50,14 +50,40 @@ const SUB_INCLUDE = {
       endsAt: true,
       groupId: true,
       group: { select: { name: true } },
-      _count: { select: { marks: true } },
     },
   },
   replacedCoach: { select: { id: true, fullName: true, userId: true } },
   substituteCoach: { select: { id: true, fullName: true, userId: true } },
 } satisfies Prisma.CoachSubstitutionInclude;
 
-type SubRow = Prisma.CoachSubstitutionGetPayload<{ include: typeof SUB_INCLUDE }>;
+type SubBase = Prisma.CoachSubstitutionGetPayload<{ include: typeof SUB_INCLUDE }>;
+/** Строка замены с числом отметок занятия (`lesson._count.marks`), см. `withMarks`. */
+type SubRow = Omit<SubBase, 'lesson'> & {
+  lesson: SubBase['lesson'] & { _count: { marks: number } };
+};
+
+/**
+ * Число отметок занятий выбранных замен одним запросом по индексу `(lesson_id, child_id)`: относительный
+ * `_count.marks` Prisma считает агрегатом по всей таблице `attendance_marks`.
+ */
+async function withMarks(
+  db: Pick<Tx, 'attendanceMark'>,
+  rows: readonly SubBase[],
+): Promise<SubRow[]> {
+  const counts = new Map<string, number>();
+  if (rows.length) {
+    const grouped = await db.attendanceMark.groupBy({
+      by: ['lessonId'],
+      where: { lessonId: { in: rows.map((r) => r.lessonId) } },
+      _count: { _all: true },
+    });
+    for (const g of grouped) counts.set(g.lessonId, g._count._all);
+  }
+  return rows.map((r) => ({
+    ...r,
+    lesson: { ...r.lesson, _count: { marks: counts.get(r.lessonId) ?? 0 } },
+  }));
+}
 
 /**
  * Замены тренеров с двойным подтверждением (ТЗ 2.3.5).
@@ -169,9 +195,10 @@ export class SubstitutionsService {
   }
 
   private async load(id: string, db: Tx | PrismaService = this.prisma): Promise<SubRow> {
-    const row = await db.coachSubstitution.findUnique({ where: { id }, include: SUB_INCLUDE });
-    if (!row) throw AppException.notFound('Замена не найдена');
-    return row;
+    const found = await db.coachSubstitution.findUnique({ where: { id }, include: SUB_INCLUDE });
+    if (!found) throw AppException.notFound('Замена не найдена');
+    const [row] = await withMarks(db, [found]);
+    return row as SubRow;
   }
 
   private async loadVisible(ctx: AccessContext, id: string): Promise<SubRow> {
@@ -252,7 +279,7 @@ export class SubstitutionsService {
     };
     const page = q.page ?? 1;
     const pageSize = q.pageSize ?? 20;
-    const [total, rows] = await Promise.all([
+    const [total, found] = await Promise.all([
       this.prisma.coachSubstitution.count({ where }),
       this.prisma.coachSubstitution.findMany({
         where,
@@ -262,6 +289,7 @@ export class SubstitutionsService {
         skip: (page - 1) * pageSize,
       }),
     ]);
+    const rows = await withMarks(this.prisma, found);
     return {
       items: rows.map((r) => this.toView(ctx, r)),
       meta: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },

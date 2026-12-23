@@ -8,6 +8,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Plus, Stamp } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/common/EmptyState';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
@@ -39,6 +40,7 @@ const NEW = '__new__';
 export function TemplatesSettingsPage() {
   const m = useMessages().care.templates;
   const c = useMessages().care.common;
+  const fg = useMessages().fg;
   const { can } = useAuth();
   const queryClient = useQueryClient();
   const canManage = can(PERMISSIONS.TEMPLATES_MANAGE);
@@ -109,6 +111,16 @@ export function TemplatesSettingsPage() {
       <div>
         <h2 className="text-lg font-semibold">{m.title}</h2>
         <p className="text-sm text-muted-foreground">{m.subtitle}</p>
+        {can(PERMISSIONS.FRANCHISE_FULFILLMENT_READ) ? (
+          <p className="pt-1 text-sm">
+            <Link
+              to="/settings/act-template"
+              className="font-medium text-primary underline underline-offset-2"
+            >
+              {fg.act.linkLabel}
+            </Link>
+          </p>
+        ) : null}
       </div>
       <p className="flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
         <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />

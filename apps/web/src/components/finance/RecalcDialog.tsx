@@ -1,3 +1,5 @@
+import { FileInput } from '@/components/common/FileInput';
+import { DateField } from '@/components/common/DateField';
 import { RECALC_KIND_LABELS, TARIFF_CATEGORY_LABELS } from '@izumrud/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -12,7 +14,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { childrenApi } from '@/shared/api/children-api';
 import { enrollmentsApi } from '@/shared/api/enrollments-api';
@@ -179,22 +180,22 @@ function RecalcForm({
         />
         <div className="grid gap-3 sm:grid-cols-2">
           <Field id="rc-from" label={t.common.from}>
-            <Input
+            <DateField
+              clearable
               id="rc-from"
-              type="date"
               value={from}
               max={kind === 'SICK' ? today : undefined}
-              onChange={(e) => setFrom(e.target.value)}
+              onChange={setFrom}
             />
           </Field>
           <Field id="rc-to" label={t.common.to}>
-            <Input
+            <DateField
+              clearable
               id="rc-to"
-              type="date"
               value={to}
               min={from || undefined}
               max={kind === 'SICK' ? today : undefined}
-              onChange={(e) => setTo(e.target.value)}
+              onChange={setTo}
             />
           </Field>
         </div>
@@ -233,9 +234,9 @@ function RecalcForm({
               }))}
             />
             <Field id="rc-file" label={kind === 'SICK' ? t.recalcs.documentUpload : t.recalcs.scan}>
-              <Input
+              <FileInput
                 id="rc-file"
-                type="file"
+                value={file}
                 accept="application/pdf,image/jpeg,image/png,image/webp"
                 onChange={(e) => {
                   setFile(e.target.files?.[0] ?? null);

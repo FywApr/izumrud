@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import type { ChildDetail } from '@izumrud/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { HeartPulse, Info, ShieldOff } from 'lucide-react';
@@ -13,7 +14,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { medicalApi, type MedicalStatusView } from '@/shared/api/care-api';
@@ -74,20 +74,22 @@ function SuspendDialog({
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="susp-from">{m.medical.startsOn}</Label>
-            <Input
+            <DateField
+              invalidValue="raw"
+              clearable
               id="susp-from"
-              type="date"
               value={startsOn}
-              onChange={(e) => setStartsOn(e.target.value)}
+              onChange={setStartsOn}
             />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="susp-to">{m.medical.endsOn}</Label>
-            <Input
+            <DateField
+              invalidValue="raw"
+              clearable
               id="susp-to"
-              type="date"
               value={endsOn}
-              onChange={(e) => setEndsOn(e.target.value)}
+              onChange={setEndsOn}
             />
           </div>
           <div className="space-y-1.5 sm:col-span-2">

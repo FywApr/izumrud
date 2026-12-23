@@ -1,3 +1,5 @@
+import { FileInput } from '@/components/common/FileInput';
+import { DateField } from '@/components/common/DateField';
 import {
   ACCOUNTING_REQUEST_TYPES,
   ACCOUNTING_REQUEST_TYPE_LABELS,
@@ -17,7 +19,6 @@ import {
   type TaskDetail,
 } from '@izumrud/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { X } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
@@ -246,26 +247,14 @@ export function CreateTaskDialog({
           ) : null}
         </Label>
         <div className="flex min-w-0 items-center gap-2">
-          <Input
+          <FileInput
             id={id}
-            type="file"
-            className="min-w-0"
+            className="flex-1"
             accept="application/pdf,image/jpeg,image/png"
             aria-required={isRequired}
-            key={file ? 'set' : 'empty'}
+            value={file}
             onChange={(e) => setFile(kind, e.target.files?.[0] ?? null)}
           />
-          {file ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`${m.tasks.removeFile}: ${file.name}`}
-              onClick={() => setFile(kind, null)}
-            >
-              <X aria-hidden />
-            </Button>
-          ) : null}
         </div>
       </div>
     );
@@ -387,20 +376,22 @@ export function CreateTaskDialog({
             <>
               <div className="space-y-1.5">
                 <Label htmlFor="task-from">{m.tasks.periodFrom}</Label>
-                <Input
+                <DateField
+                  invalidValue="raw"
+                  clearable
                   id="task-from"
-                  type="date"
                   value={periodFrom}
-                  onChange={(e) => setPeriodFrom(e.target.value)}
+                  onChange={setPeriodFrom}
                 />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="task-to">{m.tasks.periodTo}</Label>
-                <Input
+                <DateField
+                  invalidValue="raw"
+                  clearable
                   id="task-to"
-                  type="date"
                   value={periodTo}
-                  onChange={(e) => setPeriodTo(e.target.value)}
+                  onChange={setPeriodTo}
                 />
               </div>
             </>
@@ -548,30 +539,33 @@ export function CreateTaskDialog({
                           </div>
                           <div className="space-y-1.5">
                             <Label htmlFor="task-issued">{m.tasks.issuedAt}</Label>
-                            <Input
+                            <DateField
+                              invalidValue="raw"
+                              clearable
                               id="task-issued"
-                              type="date"
                               value={issuedAt}
-                              onChange={(e) => setIssuedAt(e.target.value)}
+                              onChange={setIssuedAt}
                             />
                           </div>
                           <div className="hidden sm:block" />
                           <div className="space-y-1.5">
                             <Label htmlFor="task-ex-from">{m.tasks.exemptionFrom}</Label>
-                            <Input
+                            <DateField
+                              invalidValue="raw"
+                              clearable
                               id="task-ex-from"
-                              type="date"
                               value={exemptionFrom}
-                              onChange={(e) => setExemptionFrom(e.target.value)}
+                              onChange={setExemptionFrom}
                             />
                           </div>
                           <div className="space-y-1.5">
                             <Label htmlFor="task-ex-to">{m.tasks.exemptionTo}</Label>
-                            <Input
+                            <DateField
+                              invalidValue="raw"
+                              clearable
                               id="task-ex-to"
-                              type="date"
                               value={exemptionTo}
-                              onChange={(e) => setExemptionTo(e.target.value)}
+                              onChange={setExemptionTo}
                             />
                           </div>
                         </>

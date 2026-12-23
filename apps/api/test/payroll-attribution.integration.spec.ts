@@ -16,6 +16,7 @@ import {
   resetDatabase,
   seedCatalog,
   type TestApp,
+  createFranchiseOrganization,
 } from './support/test-app.js';
 
 /**
@@ -214,7 +215,7 @@ describe('Атрибуция оплат тренеру (integration)', () => {
       coach: [P.PAYROLL_ATTRIBUTION_READ_OWN],
     });
     const orgA = await t.prisma.organization.create({ data: { name: 'Сеть A', type: 'OWN' } });
-    const orgB = await t.prisma.organization.create({
+    const orgB = await createFranchiseOrganization(t.prisma, {
       data: { name: 'Франчайзи B', type: 'FRANCHISE' },
     });
     const mk = (organizationId: string, name: string) =>

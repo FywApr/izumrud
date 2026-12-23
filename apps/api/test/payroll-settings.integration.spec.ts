@@ -17,6 +17,7 @@ import {
   resetDatabase,
   seedCatalog,
   type TestApp,
+  createFranchiseOrganization,
 } from './support/test-app.js';
 
 /** Настройки зарплаты (ТЗ 2.3.10–2.3.15, B5): реальная PostgreSQL *_test. Значения — тестовые. */
@@ -96,7 +97,9 @@ describe('Настройки зарплаты (integration)', () => {
     });
     orgA = (await t.prisma.organization.create({ data: { name: 'Школа A', type: 'OWN' } })).id;
     orgB = (
-      await t.prisma.organization.create({ data: { name: 'Франчайзи B', type: 'FRANCHISE' } })
+      await createFranchiseOrganization(t.prisma, {
+        data: { name: 'Франчайзи B', type: 'FRANCHISE' },
+      })
     ).id;
     branchA1 = (
       await t.prisma.branch.create({

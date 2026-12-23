@@ -1,3 +1,4 @@
+import { DateField } from '@/components/common/DateField';
 import {
   LESSON_KIND_LABELS,
   LESSON_KINDS,
@@ -232,12 +233,12 @@ export function SchedulePage() {
               >
                 <ChevronRight aria-hidden />
               </Button>
-              <Input
-                type="date"
+              <DateField
+                clearable
                 aria-label="Дата"
                 className="w-auto"
                 value={anchor}
-                onChange={(e) => set({ date: e.target.value || undefined })}
+                onChange={(v) => set({ date: v || undefined })}
               />
               <span className="text-sm font-medium" data-testid="schedule-range">
                 {ruDate(range.from)}
@@ -498,12 +499,7 @@ function HolidaysPanel() {
           ) : null}
           <div className="space-y-1.5">
             <Label htmlFor="holiday-date">{h.date}</Label>
-            <Input
-              id="holiday-date"
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-            />
+            <DateField clearable id="holiday-date" value={date} onChange={setDate} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="holiday-name">{h.name}</Label>
@@ -696,13 +692,7 @@ function OneOffDialog({
           <div className="grid grid-cols-3 gap-2">
             <div className="space-y-1.5">
               <Label htmlFor="oneoff-date">{m.lesson.newDate}</Label>
-              <Input
-                id="oneoff-date"
-                type="date"
-                min={today}
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-              />
+              <DateField clearable id="oneoff-date" min={today} value={date} onChange={setDate} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="oneoff-start">{m.lesson.start}</Label>

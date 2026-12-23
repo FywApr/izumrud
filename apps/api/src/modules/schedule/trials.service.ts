@@ -30,7 +30,7 @@ import {
 } from '../enrollments-services/tariffs/tariffs.service.js';
 import { TrialBillingRegistry } from './trial-billing.registry.js';
 import { SystemTasksService } from '../tasks/system-tasks.service.js';
-import { LESSON_INCLUDE, toLessonView } from './lesson-view.js';
+import { LESSON_LIST_INCLUDE, toLessonView } from './lesson-view.js';
 import { LessonsService, person } from './lessons.service.js';
 import { OccupancyService, lessonOverlapError } from './occupancy.service.js';
 import { RosterService } from './roster.service.js';
@@ -69,7 +69,8 @@ const BOOKING_INCLUDE = {
     },
   },
   branch: { select: { id: true, name: true } },
-  lesson: { include: LESSON_INCLUDE },
+  // без `_count.marks`: число отметок в представлении пробного не используется
+  lesson: { include: LESSON_LIST_INCLUDE },
   group: {
     select: { id: true, name: true, directionId: true, direction: { select: { name: true } } },
   },
