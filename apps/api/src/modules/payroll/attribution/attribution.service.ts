@@ -11,12 +11,14 @@ import { PrismaService } from '../../../database/prisma.service.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import { resolveOrganizationForRequest } from '../../access-control/resolve-organization.js';
 import type { AccessContext } from '../../access-control/access-context.js';
+import { monthEnd, segmentMonthlyPrice } from '../../finance/domain/billing.js';
 import { D, ZERO, money } from '../../finance/domain/money.js';
 import {
   attribute,
   type AttributionCharge,
   type AttributionResult,
   type CoachInterval,
+  type TransferChainPart,
 } from '../domain/attribution.js';
 
 const P = PERMISSIONS;
@@ -46,9 +48,20 @@ const CHARGE_SELECT = {
   tariff: { select: { name: true } },
   adjustments: { select: { amount: true, createdAt: true } },
   condition: { select: { groupId: true, coachId: true } },
+  conditionId: true,
   service: { select: { coachId: true } },
   child: { select: { lastName: true, firstName: true, middleName: true } },
 } satisfies Prisma.ChargeSelect;
+
+const TRANSFER_CONDITION_SELECT = {
+  id: true,
+  groupId: true,
+  coachId: true,
+  paymentType: true,
+  parentAmount: true,
+  surchargeAmount: true,
+  slots: { select: { dayOfWeek: true } },
+} satisfies Prisma.ChildServiceConditionSelect;
 
 type ChargeRow = Prisma.ChargeGetPayload<{ select: typeof CHARGE_SELECT }>;
 
@@ -144,9 +157,33 @@ export class AttributionService {
     const groupIds = [
       ...new Set(rows.map((r) => r.condition?.groupId).filter(Boolean)),
     ] as string[];
-    const history = groupIds.length
+    // З3: переводы услуг внутри месяцев начислений (версии условий старой/новой группы).
+    const serviceIds = [...new Set(rows.map((r) => r.serviceId).filter(Boolean))] as string[];
+    const periods = rows.map((r) => dateOnly(r.period)).sort();
+    const transferRows =
+      serviceIds.length && periods.length
+        ? await db.serviceTransfer.findMany({
+            where: {
+              serviceId: { in: serviceIds },
+              transferDate: { gte: asDate(periods[0]!), lte: asDate(monthEnd(periods.at(-1)!)) },
+            },
+            select: {
+              serviceId: true,
+              transferDate: true,
+              fromCondition: { select: TRANSFER_CONDITION_SELECT },
+              toCondition: { select: TRANSFER_CONDITION_SELECT },
+            },
+            orderBy: [{ transferDate: 'asc' }, { createdAt: 'asc' }],
+          })
+        : [];
+    const transferGroupIds = new Set<string>();
+    for (const t of transferRows)
+      for (const c of [t.fromCondition, t.toCondition])
+        if (c.groupId) transferGroupIds.add(c.groupId);
+    const allGroupIds = [...new Set([...groupIds, ...transferGroupIds])];
+    const history = allGroupIds.length
       ? await db.groupCoachAssignment.findMany({
-          where: { groupId: { in: groupIds } },
+          where: { groupId: { in: allGroupIds } },
           select: { groupId: true, coachId: true, validFrom: true, validTo: true, uncertain: true },
           orderBy: { validFrom: 'asc' },
         })
@@ -163,7 +200,11 @@ export class AttributionService {
       byGroup.set(h.groupId, list);
       if (h.uncertain) uncertainGroups.add(h.groupId);
     }
-    const charges: AttributionCharge[] = rows.map((r) => this.toCharge(r, byGroup));
+    const charges: AttributionCharge[] = rows.map((r) => {
+      const c = this.toCharge(r, byGroup);
+      const chain = this.transferChain(r, transferRows, byGroup);
+      return chain ? { ...c, transferChain: chain } : c;
+    });
     const allocRows = rows.length
       ? await db.paymentAllocation.findMany({
           where: { chargeId: { in: rows.map((r) => r.id) }, createdAt: { lte: cutoff } },
@@ -183,6 +224,53 @@ export class AttributionService {
       cutoff,
     });
     return { rows, result, uncertainGroups };
+  }
+
+  /** Цепочка версий условий месяца начисления по переводам услуги (З3); null — переводов в месяце нет. */
+  private transferChain(
+    r: ChargeRow,
+    transfers: readonly {
+      serviceId: string;
+      transferDate: Date;
+      fromCondition: Prisma.ChildServiceConditionGetPayload<{
+        select: typeof TRANSFER_CONDITION_SELECT;
+      }>;
+      toCondition: Prisma.ChildServiceConditionGetPayload<{
+        select: typeof TRANSFER_CONDITION_SELECT;
+      }>;
+    }[],
+    byGroup: Map<string, CoachInterval[]>,
+  ): TransferChainPart[] | null {
+    if (!r.serviceId) return null;
+    const start = dateOnly(r.period);
+    const end = monthEnd(start);
+    const inMonth = transfers.filter(
+      (t) =>
+        t.serviceId === r.serviceId &&
+        dateOnly(t.transferDate) >= start &&
+        dateOnly(t.transferDate) <= end,
+    );
+    if (inMonth.length === 0) return null;
+    const part = (
+      c: (typeof inMonth)[number]['fromCondition'],
+      validFrom: string | null,
+    ): TransferChainPart => ({
+      validFrom,
+      groupId: c.groupId,
+      coachId: c.coachId,
+      weekdays: [...new Set(c.slots.map((x) => x.dayOfWeek))].sort((a, b) => a - b),
+      monthlyPrice: segmentMonthlyPrice({
+        category: r.category,
+        paymentType: c.paymentType,
+        parentAmount: c.parentAmount,
+        surchargeAmount: c.surchargeAmount,
+      }),
+      history: c.groupId ? (byGroup.get(c.groupId) ?? []) : [],
+    });
+    return [
+      part(inMonth[0]!.fromCondition, null),
+      ...inMonth.map((t) => part(t.toCondition, dateOnly(t.transferDate))),
+    ];
   }
 
   private toCharge(r: ChargeRow, byGroup: Map<string, CoachInterval[]>): AttributionCharge {

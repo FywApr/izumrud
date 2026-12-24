@@ -10,6 +10,10 @@
  *   1. Пробное (trial_booking): исключено до ответа Q-PAY-05 (`includeTrials = false`); иначе — тренер пробного.
  *   2. Месяц с переводом (`calculation.segments[]`): доли по `segments[].amount`, тренер сегмента —
  *      `segments[].coachId`. Сегмент — снимок момента оформления перевода, он точнее поля условий.
+ *   2а. Перевод внутри месяца при уже сформированном начислении (З3, 17.12.2026): части месяца по версиям
+ *      условий (`transferChain`, даты `service_transfers`): «до даты перевода» — условия старой группы,
+ *      «с даты» — новой. Вес части — занятия по расписанию части × цена части ÷ занятия месяца (тот же
+ *      принцип, что `computeSegmentedMonth`); тренер части — по истории тренеров её группы, иначе тренер условий.
  *   3. Индивидуальные / дополнительные / постановки, а также услуги без группы: тренер условий
  *      (`child_service_conditions.coach_id`), затем тренер услуги (`child_services.coach_id`).
  *   4. Групповая услуга: тренер(ы) группы по истории `group_coach_assignments` на окно начисления
@@ -31,13 +35,28 @@ import { countLessons, monthEnd, monthStart } from '../../finance/domain/billing
 import { D, Decimal, ZERO, round2 } from '../../finance/domain/money.js';
 
 export type AttributionBasis =
-  'SEGMENT' | 'CONDITION_COACH' | 'SERVICE_COACH' | 'GROUP_HISTORY' | 'TRIAL_COACH';
+  'SEGMENT' | 'TRANSFER' | 'CONDITION_COACH' | 'SERVICE_COACH' | 'GROUP_HISTORY' | 'TRIAL_COACH';
 
 /** Интервал тренера группы, даты включительно (`YYYY-MM-DD`); `to = null` — действующий. */
 export interface CoachInterval {
   coachId: string;
   from: string;
   to: string | null;
+}
+
+/**
+ * Версия условий в цепочке переводов месяца. `validFrom = null` — первая часть (с начала окна начисления),
+ * иначе — дата перевода (первый день новых условий).
+ */
+export interface TransferChainPart {
+  validFrom: string | null;
+  groupId: string | null;
+  /** Тренер версии условий (резерв, если у группы нет истории). */
+  coachId: string | null;
+  weekdays: number[];
+  monthlyPrice: Decimal;
+  /** История тренеров группы версии. */
+  history: CoachInterval[];
 }
 
 export interface ChargeSegmentInput {
@@ -63,6 +82,8 @@ export interface AttributionCharge {
   serviceCoachId: string | null;
   /** История тренеров группы условий (пусто — нет истории). */
   groupHistory: CoachInterval[];
+  /** Цепочка версий условий месяца при переводе (пусто — переводов в окне начисления нет). */
+  transferChain?: TransferChainPart[];
   /** `calculation` начисления (только нужные поля). */
   calculation: {
     mode?: string | null;
@@ -270,6 +291,66 @@ function historyShares(
   return mergeShares(shares);
 }
 
+const addDay = (d: string, n: number): string =>
+  new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/** Доли по частям месяца при переводе (З3). `null` — перевода внутри окна начисления нет. */
+function transferShares(
+  charge: AttributionCharge,
+  fallbackCoachId: string | null,
+  fallbackBasis: AttributionBasis | null,
+): CoachShare[] | null {
+  const chain = charge.transferChain ?? [];
+  if (chain.length < 2) return null;
+  const { from, to } = chargeWindow(charge);
+  const mStart = monthStart(charge.period);
+  const mEnd = monthEnd(charge.period);
+  const unit = (a: string, b: string, weekdays: readonly number[]) => {
+    if (b < a) return 0;
+    if (weekdays.length > 0) return countLessons(a, b, weekdays);
+    return (
+      Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000) + 1
+    );
+  };
+  const priced = chain.every((p) => p.monthlyPrice.gt(0));
+  const shares: CoachShare[] = [];
+  let cut = false;
+  chain.forEach((part, i) => {
+    const next = chain[i + 1];
+    const a = part.validFrom && part.validFrom > from ? part.validFrom : from;
+    const b = next?.validFrom
+      ? addDay(next.validFrom, -1) < to
+        ? addDay(next.validFrom, -1)
+        : to
+      : to;
+    if (b < a) return;
+    if (i > 0 && part.validFrom && part.validFrom > from && part.validFrom <= to) cut = true;
+    const inMonth = unit(mStart, mEnd, part.weekdays);
+    if (inMonth <= 0) return;
+    const price = priced ? part.monthlyPrice : D(1);
+    const w = (x: number) => price.mul(x).div(inMonth);
+    let covered = 0;
+    for (const h of part.history) {
+      const ha = h.from > a ? h.from : a;
+      const hb = h.to === null || h.to > b ? b : h.to;
+      const n = unit(ha, hb, part.weekdays);
+      if (n <= 0) continue;
+      covered += n;
+      shares.push({ coachId: h.coachId, weight: w(n), basis: 'TRANSFER' });
+    }
+    const total = unit(a, b, part.weekdays);
+    if (total > covered) {
+      if (part.coachId)
+        shares.push({ coachId: part.coachId, weight: w(total - covered), basis: 'TRANSFER' });
+      else
+        shares.push({ coachId: fallbackCoachId, weight: w(total - covered), basis: fallbackBasis });
+    }
+  });
+  if (!cut) return null;
+  const merged = mergeShares(shares);
+  return merged.length > 0 ? merged : null;
+}
+
 /** Доли тренеров в начислении (веса сравнимы только внутри одного начисления). */
 export function resolveChargeShares(
   charge: AttributionCharge,
@@ -309,6 +390,10 @@ export function resolveChargeShares(
       };
     }
   }
+
+  // 2а. Перевод внутри месяца при уже сформированном начислении (З3).
+  const transferred = transferShares(charge, fallback.coachId, fallback.basis);
+  if (transferred) return { kind: 'SHARES', shares: transferred };
 
   // 3. Индивидуальные/дополнительные/постановки и услуги без группы.
   const direct = DIRECT_COACH_CATEGORIES.includes(charge.category) || !charge.conditionGroupId;

@@ -7,6 +7,7 @@ import {
   type PermissionCode,
   type ServiceConditionView,
   type ServiceListItem,
+  type ServiceSegmentInfo,
 } from '@izumrud/shared';
 import { AppException } from '../../../common/errors/app.exception.js';
 import type { ClientInfo, RequestUser } from '../../../common/http/request-context.js';
@@ -136,7 +137,84 @@ export function toServiceListItem(row: ServiceListRow): ServiceListItem {
       validFrom: view.validFrom,
     },
     openChangeRequestId: row.changeRequests[0]?.id ?? null,
+    segment: null,
   };
+}
+
+/**
+ * Сегменты услуги по версиям условий (ADR-086): новый сегмент начинается с версии `TRANSFER`.
+ * Возвращает null для услуги без переводов. Закрытые сегменты становятся строками «завершённых»
+ * (та же услуга, прежние группа/тренер/тариф, границы — даты версий); последняя строка остаётся
+ * действующей/завершённой услугой с сегментом `isCurrent`. Деньги и записи услуги не меняются.
+ */
+export function buildServiceSegments(
+  row: ServiceListRow,
+  conditions: readonly ConditionRow[],
+  transfers: readonly { id: string; toConditionId: string }[],
+): { closed: ServiceListItem[]; current: ServiceSegmentInfo } | null {
+  if (transfers.length === 0 || conditions.length < 2) return null;
+  const transferByCondition = new Map(transfers.map((t) => [t.toConditionId, t.id]));
+  const groups: ConditionRow[][] = [];
+  for (const c of [...conditions].sort((a, b) => a.version - b.version)) {
+    if (groups.length === 0 || transferByCondition.has(c.id)) groups.push([c]);
+    else groups[groups.length - 1]!.push(c);
+  }
+  if (groups.length < 2) return null;
+  const serviceStartDate = dateOnly(row.startDate);
+  const infoOf = (index: number): ServiceSegmentInfo => {
+    const slice = groups[index]!;
+    const first = slice[0]!;
+    const last = slice[slice.length - 1]!;
+    const next = groups[index + 1];
+    return {
+      conditionId: last.id,
+      version: last.version,
+      validFrom: dateOnly(first.validFrom),
+      validTo: last.validTo ? dateOnly(last.validTo) : null,
+      isCurrent: !next,
+      endedBy: next ? 'TRANSFER' : null,
+      endedByTransferId: next ? (transferByCondition.get(next[0]!.id) ?? null) : null,
+      startedByTransferId: transferByCondition.get(first.id) ?? null,
+      serviceStartDate,
+    };
+  };
+  const closed: ServiceListItem[] = [];
+  for (let i = 0; i < groups.length - 1; i++) {
+    const slice = groups[i]!;
+    const last = slice[slice.length - 1]!;
+    const view = toConditionView(last);
+    const info = infoOf(i);
+    // Пустой интервал (перевод в день начала условий) в завершённые не выводится.
+    if (info.validTo && info.validTo < info.validFrom) continue;
+    closed.push({
+      id: row.id,
+      childId: row.childId,
+      status: 'ENDED',
+      category: row.category,
+      tariff: { id: last.tariff.id, name: last.tariff.name },
+      branch: last.branch,
+      group: last.group,
+      coach: last.coach,
+      startDate: info.validFrom,
+      plannedEndDate: info.validTo,
+      endedOn: info.validTo,
+      endReason: null,
+      saleType: row.saleType,
+      paymentType: last.paymentType,
+      saleResponsibleAdmin: row.sale?.responsibleAdmin ?? null,
+      current: {
+        slots: view.slots,
+        finalPrice: view.finalPrice,
+        parentAmount: view.parentAmount,
+        voucherFundingAmount: view.voucherFundingAmount,
+        discountType: view.discountType,
+        validFrom: view.validFrom,
+      },
+      openChangeRequestId: null,
+      segment: info,
+    });
+  }
+  return { closed, current: infoOf(groups.length - 1) };
 }
 
 /**

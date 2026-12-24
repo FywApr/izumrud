@@ -49,6 +49,7 @@ describe('Жизненный цикл и причины ухода (integration)
       network_manager: [
         P.CHILDREN_READ,
         P.CHILDREN_LIFECYCLE_READ,
+        P.CHILDREN_HISTORY_READ,
         P.TRIALS_READ,
         P.SERVICES_READ,
         P.ATTENDANCE_READ,
@@ -687,6 +688,8 @@ describe('Жизненный цикл и причины ухода (integration)
         'EXPULSION',
         'ATTENDANCE_MONTH',
         'VACATION_RECALC',
+        'RECALCULATION',
+        'CARD_CHANGED',
         'CRM_ACTION',
       ] as const) {
         expect(types.has(hidden)).toBe(false);

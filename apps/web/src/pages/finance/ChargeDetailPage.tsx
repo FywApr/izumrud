@@ -35,6 +35,7 @@ import {
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
+import { useMessages } from '@/shared/i18n';
 import { useAuth } from '@/shared/auth/auth-context';
 import { toApiError } from '@/shared/api/errors';
 import { financeApi, newRequestKey } from '@/shared/api/finance-api';
@@ -44,6 +45,7 @@ import { formatDateTime } from '@/shared/lib/format';
 export function ChargeDetailPage() {
   const { id = '' } = useParams();
   const t = useFinanceMessages();
+  const sp = useMessages().sp;
   const q = useQuery({ queryKey: ['finance', 'charge', id], queryFn: () => financeApi.charge(id) });
   if (q.isLoading) return <Skeleton className="h-96 w-full" />;
   if (q.error || !q.data) {
@@ -111,9 +113,21 @@ export function ChargeDetailPage() {
           </CardHeader>
           <CardContent>
             <dl className="space-y-2 text-sm" data-testid="charge-totals">
-              <Row label={t.charges.amount}>
-                <Money value={c.amount} />
-              </Row>
+              {Number(c.voucherFundingAmount ?? 0) > 0 ? (
+                <>
+                  <Row label={sp.charge.parent}>
+                    <Money value={c.amount} />
+                  </Row>
+                  <Row label={sp.charge.voucher}>
+                    <Money value={c.voucherFundingAmount} />
+                  </Row>
+                  <p className="text-xs text-muted-foreground">{sp.charge.voucherHint}</p>
+                </>
+              ) : (
+                <Row label={t.charges.amount}>
+                  <Money value={c.amount} />
+                </Row>
+              )}
               <Row label={t.charges.adjustments}>
                 <Money value={c.adjustments} />
               </Row>
@@ -223,6 +237,7 @@ export function ChargeDetailPage() {
 
 function Calculation({ c }: { c: ChargeDetail }) {
   const t = useFinanceMessages();
+  const sp = useMessages().sp;
   const k = c.calculation;
   const mode = {
     FULL: t.charges.calcFull,
@@ -235,6 +250,33 @@ function Calculation({ c }: { c: ChargeDetail }) {
   return (
     <div className="space-y-3 text-sm" data-testid="charge-calculation">
       <p className="font-medium">{mode}</p>
+      {k.partialFirst ? (
+        <section
+          className="space-y-1.5 rounded-md border border-sky-200 bg-sky-50 p-3 text-sky-950"
+          aria-label={sp.charge.partialFirst.title}
+          data-testid="charge-partial-first"
+        >
+          <h4 className="font-medium">{sp.charge.partialFirst.title}</h4>
+          <p className="text-xs">{sp.charge.partialFirst.text}</p>
+          <dl className="space-y-1">
+            <Row label={sp.charge.partialFirst.trigger}>
+              {sp.charge.triggers[k.partialFirst.trigger]}
+            </Row>
+            <Row label={sp.charge.partialFirst.from}>{ruDay(k.partialFirst.from)}</Row>
+            {k.partialFirst.k !== null && k.partialFirst.n !== null ? (
+              <Row label={sp.charge.partialFirst.kn}>
+                {k.partialFirst.k} / {k.partialFirst.n}
+              </Row>
+            ) : null}
+            <Row label={sp.charge.partialFirst.prorated}>
+              <Money value={k.partialFirst.proratedAmount} />
+            </Row>
+            <Row label={sp.charge.partialFirst.expected}>
+              <Money value={k.partialFirst.expectedRecalc} />
+            </Row>
+          </dl>
+        </section>
+      ) : null}
       <dl className="space-y-1.5">
         <Row label={t.charges.base}>
           <Money value={k.basePrice} />

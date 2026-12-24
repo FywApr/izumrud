@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ChildrenParentsModule } from '../children-parents/children-parents.module.js';
+import { ScheduleModule } from '../schedule/schedule.module.js';
 import { AnalyticsController } from './analytics.controller.js';
 import { AnalyticsSettingsService } from './analytics-settings.service.js';
 import { ClientWorkFactsRepository } from './client-work-facts.repository.js';
@@ -14,7 +15,7 @@ import { RiskSnapshotsService } from './risk-snapshots.service.js';
  * (B10: `RiskEvaluatorService`) и расчёта зарплаты (B8: `ClientWorkMetricsService`).
  */
 @Module({
-  imports: [ChildrenParentsModule],
+  imports: [ChildrenParentsModule, ScheduleModule],
   controllers: [AnalyticsController],
   providers: [
     AnalyticsSettingsService,

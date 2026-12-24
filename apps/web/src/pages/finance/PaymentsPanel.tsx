@@ -25,6 +25,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
+import { useMessages } from '@/shared/i18n';
 import { useAuth } from '@/shared/auth/auth-context';
 import { toApiError } from '@/shared/api/errors';
 import { financeApi } from '@/shared/api/finance-api';
@@ -44,6 +45,7 @@ export function PaymentsPanel({
   branchId?: string;
 }) {
   const t = useFinanceMessages();
+  const sp = useMessages().sp;
   const [search, setSearch] = useState('');
   const [methodId, setMethodId] = useState(ALL);
   const [page, setPage] = useState(1);
@@ -100,6 +102,13 @@ export function PaymentsPanel({
       { id: 'branch', header: t.common.branch, cell: ({ row }) => row.original.branch.name },
       { id: 'method', header: t.common.method, cell: ({ row }) => row.original.method.name },
       {
+        id: 'reference',
+        header: sp.payment.reference,
+        cell: ({ row }) => (
+          <span className="break-all">{row.original.externalReference ?? '—'}</span>
+        ),
+      },
+      {
         id: 'amount',
         header: t.common.amount,
         cell: ({ row }) => <Money value={row.original.amount} strong />,
@@ -125,7 +134,7 @@ export function PaymentsPanel({
         cell: ({ row }) => row.original.author?.fullName ?? '—',
       },
     ],
-    [t],
+    [t, sp],
   );
   return (
     <div className="space-y-3 pt-3">
@@ -210,6 +219,7 @@ function PaymentDialog({ id, onClose }: { id: string | null; onClose: () => void
 
 function PaymentBody({ p }: { p: PaymentDetail }) {
   const t = useFinanceMessages();
+  const sp = useMessages().sp;
   const { can } = useAuth();
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
@@ -258,6 +268,11 @@ function PaymentBody({ p }: { p: PaymentDetail }) {
         <Item label={t.common.author}>{p.author?.fullName ?? '—'}</Item>
         <Item label={t.common.seller}>{p.seller?.fullName ?? '—'}</Item>
         <Item label={t.common.purpose}>{p.purpose ?? '—'}</Item>
+        <Item label={sp.payment.reference}>
+          <span className="break-all" data-testid="payment-reference">
+            {p.externalReference ?? sp.payment.none}
+          </span>
+        </Item>
       </dl>
       {p.receipt ? (
         <Button

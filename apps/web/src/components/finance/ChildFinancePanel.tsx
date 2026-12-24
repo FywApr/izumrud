@@ -26,7 +26,7 @@ import { saveBlob } from '@/shared/lib/files';
 import { formatDateTime, formatMoney } from '@/shared/lib/format';
 import { AddPaymentDialog } from './AddPaymentDialog';
 import { Field, Money, MoneyInput } from './finance-ui';
-import { isMoney, monthLabel, useFinanceMessages } from './finance-utils';
+import { humanizeDescription, isMoney, monthLabel, useFinanceMessages } from './finance-utils';
 import { RecalcDialog } from './RecalcDialog';
 import { TaskAdjustDialog, TaskOperationBanner } from './TaskOperation';
 import {
@@ -116,11 +116,11 @@ export function ChildFinancePanel({ child }: { child: { id: string; fullName: st
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
           [t.accounts.debt, a?.debt],
+          [t.accounts.tileCharged, a?.charged],
+          [t.accounts.tilePaid, a?.paid],
           [t.accounts.balance, a?.balance],
-          [t.accounts.reserved, a?.reserved],
-          [t.accounts.available, a?.available],
         ].map(([label, value]) => (
-          <div key={label} className="surface p-3">
+          <div key={label} className="surface p-3" data-testid="child-finance-tile">
             <p className="text-xs text-muted-foreground">{label}</p>
             <p className="text-lg font-semibold">
               <Money value={value} />
@@ -128,6 +128,12 @@ export function ChildFinancePanel({ child }: { child: { id: string; fullName: st
           </div>
         ))}
       </div>
+      {a ? (
+        <p className="text-xs text-muted-foreground" data-testid="child-finance-extra">
+          {t.accounts.reserved}: <Money value={a.reserved} /> · {t.accounts.available}:{' '}
+          <Money value={a.available} />
+        </p>
+      ) : null}
       <div className="flex flex-wrap gap-2">
         {can(PERMISSIONS.FINANCE_PAYMENTS_CREATE) ? (
           <Button onClick={() => setPayOpen(true)}>
@@ -191,42 +197,87 @@ export function ChildFinancePanel({ child }: { child: { id: string; fullName: st
           <Card className="surface">
             <CardContent className="overflow-x-auto pt-4">
               {history.data?.length ? (
-                <table className="w-full min-w-[640px] text-sm" data-testid="finance-history">
-                  <thead className="text-left text-xs text-muted-foreground">
-                    <tr>
-                      <th className="py-1 pr-2">{t.common.date}</th>
-                      <th className="py-1 pr-2">Операция</th>
-                      <th className="py-1 pr-2 text-right">{t.accounts.debtAfter}</th>
-                      <th className="py-1 pr-2 text-right">{t.accounts.balanceAfter}</th>
-                      <th className="py-1">{t.common.author}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
+                <>
+                  <ul className="space-y-2 md:hidden" data-testid="finance-history-cards">
                     {[...history.data].reverse().map((e, i) => (
-                      <tr key={`${e.ref.id}-${e.kind}-${i}`}>
-                        <td className="py-1.5 pr-2 whitespace-nowrap tabular-nums">
+                      <li
+                        key={`${e.ref.id}-${e.kind}-${i}`}
+                        className="min-w-0 rounded-lg border p-3 text-sm"
+                      >
+                        <p className="text-xs text-muted-foreground tabular-nums">
                           {formatDateTime(e.at)}
-                        </td>
-                        <td className="py-1.5 pr-2">
+                        </p>
+                        <p className="font-medium break-words">
                           {e.ref.type === 'charge' ? (
                             <Link className="hover:underline" to={`/finance/charges/${e.ref.id}`}>
-                              {e.description}
+                              {humanizeDescription(e.description)}
                             </Link>
                           ) : (
-                            e.description
+                            humanizeDescription(e.description)
                           )}
-                        </td>
-                        <td className="py-1.5 pr-2 text-right">
-                          <Money value={e.debtAfter} />
-                        </td>
-                        <td className="py-1.5 pr-2 text-right">
-                          <Money value={e.balanceAfter} />
-                        </td>
-                        <td className="py-1.5 text-xs">{e.author?.fullName ?? 'Система'}</td>
-                      </tr>
+                        </p>
+                        <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+                          <dt className="text-muted-foreground">{t.accounts.debtDelta}</dt>
+                          <dd className="text-right">
+                            <Money value={e.debtDelta} />
+                          </dd>
+                          <dt className="text-muted-foreground">{t.accounts.balanceDelta}</dt>
+                          <dd className="text-right">
+                            <Money value={e.balanceDelta} />
+                          </dd>
+                          <dt className="text-muted-foreground">{t.accounts.debtAfter}</dt>
+                          <dd className="text-right">
+                            <Money value={e.debtAfter} />
+                          </dd>
+                          <dt className="text-muted-foreground">{t.accounts.balanceAfter}</dt>
+                          <dd className="text-right">
+                            <Money value={e.balanceAfter} />
+                          </dd>
+                          <dt className="text-muted-foreground">{t.common.author}</dt>
+                          <dd className="text-right break-words">
+                            {e.author?.fullName ?? 'Система'}
+                          </dd>
+                        </dl>
+                      </li>
                     ))}
-                  </tbody>
-                </table>
+                  </ul>
+                  <table className="hidden w-full text-sm md:table" data-testid="finance-history">
+                    <thead className="text-left text-xs text-muted-foreground">
+                      <tr>
+                        <th className="py-1 pr-2">{t.common.date}</th>
+                        <th className="py-1 pr-2">Операция</th>
+                        <th className="py-1 pr-2 text-right">{t.accounts.debtAfter}</th>
+                        <th className="py-1 pr-2 text-right">{t.accounts.balanceAfter}</th>
+                        <th className="py-1">{t.common.author}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {[...history.data].reverse().map((e, i) => (
+                        <tr key={`${e.ref.id}-${e.kind}-${i}`}>
+                          <td className="py-1.5 pr-2 whitespace-nowrap tabular-nums">
+                            {formatDateTime(e.at)}
+                          </td>
+                          <td className="py-1.5 pr-2">
+                            {e.ref.type === 'charge' ? (
+                              <Link className="hover:underline" to={`/finance/charges/${e.ref.id}`}>
+                                {humanizeDescription(e.description)}
+                              </Link>
+                            ) : (
+                              humanizeDescription(e.description)
+                            )}
+                          </td>
+                          <td className="py-1.5 pr-2 text-right">
+                            <Money value={e.debtAfter} />
+                          </td>
+                          <td className="py-1.5 pr-2 text-right">
+                            <Money value={e.balanceAfter} />
+                          </td>
+                          <td className="py-1.5 text-xs">{e.author?.fullName ?? 'Система'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
               ) : (
                 <p className="text-sm text-muted-foreground">{t.common.none}</p>
               )}
@@ -255,7 +306,7 @@ export function ChildFinancePanel({ child }: { child: { id: string; fullName: st
                   <tbody className="divide-y">
                     {statement.data.months.map((m) => (
                       <tr key={m.month}>
-                        <td className="py-1.5 capitalize">{monthLabel(m.month)}</td>
+                        <td className="py-1.5 first-letter:uppercase">{monthLabel(m.month)}</td>
                         {[
                           m.charged,
                           m.recalculated,
@@ -417,7 +468,7 @@ function OffsetForm({
               }
             />
             <span className="min-w-0 flex-1 truncate">
-              {c.number} · {c.title} · {c.period}
+              {c.number} · {humanizeDescription(c.title)} · {humanizeDescription(c.period)}
             </span>
             <Money value={c.remaining} />
           </label>

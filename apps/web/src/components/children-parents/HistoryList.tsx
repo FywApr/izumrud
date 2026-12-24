@@ -1,9 +1,4 @@
-import {
-  CHILD_STATUS_LABELS,
-  isChildStatus,
-  type HistoryEntry,
-  type Paginated,
-} from '@izumrud/shared';
+import type { HistoryEntry, Paginated } from '@izumrud/shared';
 import { useQuery } from '@tanstack/react-query';
 import { History } from 'lucide-react';
 import { useState } from 'react';
@@ -15,40 +10,23 @@ import type { ApiError } from '@/shared/api/errors';
 import { useMessages } from '@/shared/i18n';
 import { formatDateTime } from '@/shared/lib/format';
 
-function formatValue(value: unknown): string {
-  if (value === null || value === undefined || value === '') return '—';
-  if (typeof value === 'boolean') return value ? 'да' : 'нет';
-  if (typeof value === 'string' && isChildStatus(value)) return CHILD_STATUS_LABELS[value];
-  if (typeof value === 'object') return JSON.stringify(value);
-  return String(value);
-}
-
-function ChangeLines({ changes }: { changes: unknown }) {
-  const m = useMessages().cp;
-  if (!changes || typeof changes !== 'object') return null;
-  const entries = Object.entries(changes as Record<string, unknown>).filter(
-    ([key]) => !/Id$/.test(key) && key !== 'relationId' && key !== 'sizeBytes' && key !== 'length',
-  );
-  if (entries.length === 0) return null;
+/** Читаемые изменения полей: подписи и значения подготовлены сервером (без технических токенов). */
+function FieldLines({ fields }: { fields: HistoryEntry['fields'] }) {
+  if (!fields || fields.length === 0) return null;
   return (
     <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
-      {entries.map(([key, value]) => {
-        const label = m.fieldLabels[key] ?? key;
-        if (value && typeof value === 'object' && 'from' in value && 'to' in value) {
-          const change = value as { from: unknown; to: unknown };
-          return (
-            <li key={key}>
-              {label}: <span className="line-through">{formatValue(change.from)}</span> →{' '}
-              {formatValue(change.to)}
-            </li>
-          );
-        }
-        return (
-          <li key={key}>
-            {label}: {formatValue(value)}
-          </li>
-        );
-      })}
+      {fields.map((f) => (
+        <li key={f.field}>
+          {f.label}:{' '}
+          {f.from !== null ? (
+            <>
+              <span className="line-through">{f.from}</span> → {f.to ?? '—'}
+            </>
+          ) : (
+            (f.to ?? '—')
+          )}
+        </li>
+      ))}
     </ul>
   );
 }
@@ -94,9 +72,9 @@ export function HistoryList({
           >
             <div className="min-w-0">
               <p className="text-sm font-medium">
-                {m.cp.historyActions[entry.action] ?? entry.action}
+                {entry.title || (m.cp.historyActions[entry.action] ?? entry.action)}
               </p>
-              <ChangeLines changes={entry.changes} />
+              <FieldLines fields={entry.fields} />
             </div>
             <div className="shrink-0 text-xs text-muted-foreground sm:text-right">
               <p className="tabular-nums">{formatDateTime(entry.createdAt)}</p>

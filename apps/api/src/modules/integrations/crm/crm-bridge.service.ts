@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../database/prisma.service.js';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { CrmOutboxService } from './crm-outbox.service.js';
-import { isConnectionUsable } from './crm-adapter.registry.js';
+import { isConnectionUsable, primaryProvidersOf } from './crm-adapter.registry.js';
 import { firstSaleKey, scheduleEventKey } from './dedupe.js';
 
 /** Окно просмотра источников: события старше не переносятся (без «лавины» при первом запуске). */
@@ -46,20 +46,33 @@ export class CrmBridgeService {
     if (candidates.length === 0) return { created: 0 };
 
     const orgIds = [...new Set(candidates.map((c) => c.organizationId))];
+    const primaries = await primaryProvidersOf(this.prisma, orgIds);
     const connections = await this.prisma.integrationConnection.findMany({
-      where: { organizationId: { in: orgIds }, provider: 'AMOCRM' },
-      select: { organizationId: true, status: true, credentialsEncrypted: true, baseUrl: true },
+      where: { organizationId: { in: orgIds }, provider: { in: ['AMOCRM', 'BITRIX24'] } },
+      select: {
+        organizationId: true,
+        provider: true,
+        status: true,
+        credentialsEncrypted: true,
+        baseUrl: true,
+      },
     });
     const usable = new Set(
-      connections.filter((c) => isConnectionUsable(c)).map((c) => c.organizationId),
+      connections
+        .filter((c) => c.provider === primaries.get(c.organizationId) && isConnectionUsable(c))
+        .map((c) => c.organizationId),
     );
+    const providerOf = (orgId: string): 'AMOCRM' | 'BITRIX24' => {
+      const p = primaries.get(orgId);
+      return p === 'BITRIX24' ? 'BITRIX24' : 'AMOCRM';
+    };
 
     const created = await this.prisma.$transaction(async (tx) => {
       const rows = await tx.integrationOutboxEvent.createManyAndReturn({
         data: candidates.map((c) => ({
           organizationId: c.organizationId,
           branchId: c.branchId,
-          provider: 'AMOCRM' as const,
+          provider: providerOf(c.organizationId),
           kind: c.kind,
           entityType: c.entityType,
           entityId: c.entityId,

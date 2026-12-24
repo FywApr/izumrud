@@ -20,6 +20,7 @@ import {
   computeBasisItem,
   computeExpectedSummary,
   computeStudentDebt,
+  limitReversals,
   type AdjustmentCalcInput,
   type BasisOut,
   type CalcLine,
@@ -199,10 +200,24 @@ export class CalculatorService {
 
     // ---------------------------------------------------------- сопоставление тренер → сотрудник
     const coachIds = [...new Set([...keyed.values()].map((k) => k.coachId))];
-    const subs = await this.substitutions.confirmedForPayroll(
+    const confirmedSubs = await this.substitutions.confirmedForPayroll(
       { from: firstApproved ?? month, to: mEnd, organizationId, cutoff },
       db,
     );
+    // ПО1 (ADR-088): оплата замены — только за занятие «Проведено» (отмечены все дети состава, состав не
+    // пуст). Занятия, не достигшие этого статуса, попадут в расчёт, когда будут отмечены; утверждённые
+    // периоды не переписываются (уже учтённые замены ниже пропускаются по `subDone`).
+    const heldLessons = await this.substitutions.heldLessonIds(
+      [...new Set(confirmedSubs.map((s) => s.lessonId))],
+      db,
+    );
+    const subs = confirmedSubs.filter((s) => heldLessons.has(s.lessonId));
+    if (subs.length < confirmedSubs.length)
+      warnings.push({
+        code: 'SUBSTITUTION_AWAITING_MARKS',
+        severity: 'INFO',
+        message: `Замен не учтено, пока по занятию не отмечены все дети: ${confirmedSubs.length - subs.length}`,
+      });
     const allCoachIds = [
       ...new Set([...coachIds, ...subs.flatMap((s) => [s.replacedCoachId, s.substituteCoachId])]),
     ];
@@ -465,7 +480,20 @@ export class CalculatorService {
       if (payType === 'FIXED') {
         payLines = buildFixedLines(term!.baseSalary);
       } else if (payType === 'PERCENT_OF_PAYMENTS') {
-        payLines = buildCoachLines(month, outsByEmployee.get(employeeId) ?? []);
+        // З1: удержания за отозванные оплаты не уводят итог тренера ниже 0; остаток переносится (Q-FB17-18).
+        const limited = limitReversals(outsByEmployee.get(employeeId) ?? []);
+        payLines = buildCoachLines(month, limited.outs);
+        if (limited.carried.gt(0)) {
+          empWarnings.push({
+            code: 'REVERSAL_CARRIED',
+            severity: 'INFO',
+            employeeId,
+            message:
+              'Удержание за возвраты и перерасчёты превышает базу месяца: неудержанный остаток перенесён на следующий период',
+            params: { carried: limited.carried.toFixed(2) },
+          });
+          snapshot.reversalCarried = limited.carried.toFixed(2);
+        }
         summary = computeExpectedSummary(month, expectedRows.get(employeeId) ?? []);
         // Замораживается в снимке ведомости (на сумму к выплате не влияет).
         snapshot.studentDebt = computeStudentDebt(

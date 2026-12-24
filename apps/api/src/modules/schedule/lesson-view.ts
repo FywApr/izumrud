@@ -87,11 +87,15 @@ export function toLessonView(
   now = new Date(),
 ): LessonView {
   const started = row.startsAt <= now;
+  const attendance =
+    row.status === 'SCHEDULED' && started && expected !== null
+      ? { marked: row._count.marks ?? 0, expected }
+      : null;
   return {
     id: row.id,
     kind: row.kind as LessonKind,
     status: row.status as LessonStatus,
-    displayStatus: displayStatus(row.status as LessonStatus, row.endsAt, now),
+    displayStatus: displayStatus(row.status as LessonStatus, row.endsAt, now, attendance),
     date: dateOnly(row.date),
     startTime: clock(row.startMinute),
     endTime: clock(row.endMinute),
@@ -109,10 +113,7 @@ export function toLessonView(
     cancelKind: row.cancelKind,
     cancelReason: row.cancelReason,
     fromTemplate: row.slotId !== null,
-    attendance:
-      row.status === 'SCHEDULED' && started && expected !== null
-        ? { marked: row._count.marks ?? 0, expected }
-        : null,
+    attendance,
     trials: row._count.trialBookings,
     pendingTransfer: row.transferRequests.length > 0,
   };

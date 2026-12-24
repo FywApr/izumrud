@@ -1,7 +1,13 @@
 import { FileInput } from '@/components/common/FileInput';
 import { ControlledDateField } from '@/components/common/ControlledDateMonth';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { PARENT_RELATION_TYPES, PERMISSIONS, type ConflictCandidate } from '@izumrud/shared';
+import {
+  CHILD_CREATE_STATUSES,
+  CHILD_STATUS_LABELS,
+  PARENT_RELATION_TYPES,
+  PERMISSIONS,
+  type ConflictCandidate,
+} from '@izumrud/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Baby, Loader2, MapPin, NotebookText, Users, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -13,6 +19,7 @@ import { DuplicateDialog } from '@/components/children-parents/DuplicateDialog';
 import { ParentPicker } from '@/components/children-parents/EntityPicker';
 import { UnsavedChangesGuard } from '@/components/children-parents/UnsavedChangesGuard';
 import { FormField } from '@/components/common/FormField';
+import { MaskedPhoneInput } from '@/components/common/MaskedPhoneInput';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Button } from '@/components/ui/button';
 import { SectionTitle } from '@/components/common/SectionTitle';
@@ -34,6 +41,7 @@ import { toApiError, type ApiError } from '@/shared/api/errors';
 import { useAuth } from '@/shared/auth/auth-context';
 import { useMessages } from '@/shared/i18n';
 import { todayInAlmaty } from '@/shared/lib/files';
+import { toApiRuPhone } from '@/shared/lib/phone-mask';
 import { createChildSchema, type CreateChildForm } from './child-form-schema';
 
 function Section({
@@ -63,7 +71,7 @@ const DEFAULTS: CreateChildForm = {
   iin: '',
   status: 'TRIAL',
   branchId: '',
-  parentMode: 'none',
+  parentMode: 'existing',
   existingParent: null,
   parent: { lastName: '', firstName: '', middleName: '', phone: '', whatsappPhone: '', email: '' },
   relationshipType: 'MOTHER',
@@ -87,6 +95,11 @@ export function ChildCreatePage() {
     message: string;
     kind: 'child' | 'parent';
   } | null>(null);
+  // К1: ИИН уже занят — создать вторую карточку нельзя, показываем ссылку на существующую.
+  const [iinConflict, setIinConflict] = useState<{
+    candidates: ConflictCandidate[];
+    message: string;
+  } | null>(null);
   const [confirmed, setConfirmed] = useState({ child: false, parent: false });
   const [saved, setSaved] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -100,7 +113,8 @@ export function ChildCreatePage() {
 
   const form = useForm<CreateChildForm>({
     resolver: zodResolver(schema),
-    defaultValues: DEFAULTS,
+    // Без права создавать родителей доступен только выбор существующего.
+    defaultValues: { ...DEFAULTS, parentMode: canCreateParent ? 'new' : 'existing' },
     mode: 'onChange',
   });
   const { register, handleSubmit, control, setValue, formState } = form;
@@ -115,6 +129,7 @@ export function ChildCreatePage() {
 
   async function submit(values: CreateChildForm, overrides = confirmed) {
     setServerError(null);
+    setIinConflict(null);
     const relation = {
       relationshipType: values.relationshipType,
       isPrimaryContact: values.isPrimaryContact,
@@ -143,7 +158,7 @@ export function ChildCreatePage() {
                 lastName: values.parent.lastName,
                 firstName: values.parent.firstName,
                 middleName: values.parent.middleName || undefined,
-                phone: values.parent.phone,
+                phone: toApiRuPhone(values.parent.phone),
                 whatsappPhone: values.parent.whatsappPhone || undefined,
                 email: values.parent.email || undefined,
               },
@@ -164,7 +179,8 @@ export function ChildCreatePage() {
       flushSync(() => setSaved(true));
       await queryClient.invalidateQueries({ queryKey: ['children'] });
       toast.success(c.success);
-      navigate(`/children/${child.id}`, { replace: true });
+      // К4: следующий шаг (пробное / абонемент) предлагается в карточке, без повторного выбора ребёнка.
+      navigate(`/children/${child.id}?next=1`, { replace: true });
     } catch (error) {
       const apiError: ApiError = toApiError(error);
       if (apiError.code === 'POSSIBLE_DUPLICATE' && apiError.conflicts?.length) {
@@ -174,18 +190,29 @@ export function ChildCreatePage() {
         setDuplicate({ candidates: apiError.conflicts, message: apiError.message, kind });
         return;
       }
-      if (apiError.code === 'CONFLICT' && apiError.conflicts?.length) {
-        setDuplicate({ candidates: apiError.conflicts, message: apiError.message, kind: 'child' });
+      if (apiError.status === 409 && apiError.conflicts?.length) {
+        setIinConflict({ candidates: apiError.conflicts, message: apiError.message });
+        form.setError('iin', { message: apiError.message });
         return;
       }
       if (apiError.details?.length) {
         for (const issue of apiError.details) {
-          form.setError(issue.field as keyof CreateChildForm, {
-            message: issue.messages.join('. '),
-          });
+          mapServerIssue(issue.field, issue.messages.join('. '));
         }
       }
       setServerError(apiError.message);
+    }
+  }
+
+  /** Поля ответа 400 сервера → поля формы (parent, phone и прямые совпадения). */
+  function mapServerIssue(field: string, message: string) {
+    if (field === 'phone' || field === 'newParent.parent.phone') {
+      form.setError('parent.phone', { message });
+    } else if (field === 'parent' || field === 'existingParent' || field === 'newParent') {
+      if (form.getValues('parentMode') === 'existing') form.setError('existingParent', { message });
+      else form.setError('parent.lastName', { message });
+    } else if (field in DEFAULTS) {
+      form.setError(field as keyof CreateChildForm, { message });
     }
   }
 
@@ -195,12 +222,33 @@ export function ChildCreatePage() {
     <form
       onSubmit={handleSubmit((values) => submit(values))}
       noValidate
-      className="mx-auto max-w-5xl space-y-5"
+      className="mx-auto max-w-5xl space-y-5 pb-24 [&_button]:scroll-mb-28 [&_input]:scroll-mb-28 [&_select]:scroll-mb-28 [&_textarea]:scroll-mb-28"
     >
       <UnsavedChangesGuard when={isDirty && !saved} />
       <PageHeader title={c.title} />
 
-      {serverError ? (
+      {iinConflict ? (
+        <div
+          role="alert"
+          className="space-y-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+          data-testid="iin-conflict"
+        >
+          <p className="font-medium">{c.iinConflictTitle}</p>
+          <p>{c.iinConflictText}</p>
+          <ul className="space-y-1">
+            {iinConflict.candidates.map((candidate) => (
+              <li key={candidate.id} className="flex flex-wrap items-center gap-2">
+                <Link to={`/children/${candidate.id}`} className="font-medium underline">
+                  {candidate.label}
+                </Link>
+                {candidate.description ? (
+                  <span className="text-xs">{candidate.description}</span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : serverError ? (
         <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
           {serverError}
         </p>
@@ -279,8 +327,11 @@ export function ChildCreatePage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="TRIAL">Пробное занятие</SelectItem>
-                  <SelectItem value="COLD">Холодная база</SelectItem>
+                  {CHILD_CREATE_STATUSES.map((status) => (
+                    <SelectItem key={status} value={status}>
+                      {CHILD_STATUS_LABELS[status]}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             )}
@@ -305,7 +356,6 @@ export function ChildCreatePage() {
               >
                 {(
                   [
-                    ['none', c.parentNone],
                     ['existing', c.parentExisting],
                     ...(canCreateParent ? [['new', c.parentNew]] : []),
                   ] as [string, string][]
@@ -318,6 +368,7 @@ export function ChildCreatePage() {
               </RadioGroup>
             )}
           />
+          <p className="text-xs text-muted-foreground">{c.parentMust}</p>
 
           {parentMode === 'existing' ? (
             <div className="space-y-1">
@@ -353,13 +404,13 @@ export function ChildCreatePage() {
               <FormField label={m.cp.parents.fields.middleName} error={errors.parent?.middleName}>
                 <Input autoComplete="off" {...register('parent.middleName')} />
               </FormField>
-              <FormField label={m.cp.parents.fields.phone} error={errors.parent?.phone} required>
-                <Input
-                  type="tel"
-                  inputMode="tel"
-                  placeholder="+7 7XX XXX XX XX"
-                  {...register('parent.phone')}
-                />
+              <FormField
+                label={m.cp.parents.fields.phone}
+                error={errors.parent?.phone}
+                required
+                description={c.phoneHint}
+              >
+                <MaskedPhoneInput control={control} name="parent.phone" />
               </FormField>
               <FormField label={m.cp.parents.fields.whatsapp} error={errors.parent?.whatsappPhone}>
                 <Input type="tel" inputMode="tel" {...register('parent.whatsappPhone')} />
@@ -370,56 +421,54 @@ export function ChildCreatePage() {
             </div>
           ) : null}
 
-          {parentMode !== 'none' ? (
-            <div className="grid gap-4 sm:grid-cols-3">
-              <FormField label={c.relationType} required>
-                <Controller
-                  control={control}
-                  name="relationshipType"
-                  render={({ field }) => (
-                    <Select value={field.value} onValueChange={field.onChange}>
-                      <SelectTrigger className="w-full" aria-label={c.relationType}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {PARENT_RELATION_TYPES.map((type) => (
-                          <SelectItem key={type} value={type}>
-                            {m.cp.relation[type]}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )}
-                />
-              </FormField>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <FormField label={c.relationType} required>
               <Controller
                 control={control}
-                name="isPrimaryContact"
+                name="relationshipType"
                 render={({ field }) => (
-                  <label className="flex items-center gap-2 self-end pb-2 text-sm">
-                    <Checkbox
-                      checked={field.value}
-                      onCheckedChange={(v) => field.onChange(v === true)}
-                    />
-                    {c.primaryContact}
-                  </label>
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger className="w-full" aria-label={c.relationType}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PARENT_RELATION_TYPES.map((type) => (
+                        <SelectItem key={type} value={type}>
+                          {m.cp.relation[type]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 )}
               />
-              <Controller
-                control={control}
-                name="isLegalRepresentative"
-                render={({ field }) => (
-                  <label className="flex items-center gap-2 self-end pb-2 text-sm">
-                    <Checkbox
-                      checked={field.value}
-                      onCheckedChange={(v) => field.onChange(v === true)}
-                    />
-                    {c.legalRepresentative}
-                  </label>
-                )}
-              />
-            </div>
-          ) : null}
+            </FormField>
+            <Controller
+              control={control}
+              name="isPrimaryContact"
+              render={({ field }) => (
+                <label className="flex items-center gap-2 self-end pb-2 text-sm">
+                  <Checkbox
+                    checked={field.value}
+                    onCheckedChange={(v) => field.onChange(v === true)}
+                  />
+                  {c.primaryContact}
+                </label>
+              )}
+            />
+            <Controller
+              control={control}
+              name="isLegalRepresentative"
+              render={({ field }) => (
+                <label className="flex items-center gap-2 self-end pb-2 text-sm">
+                  <Checkbox
+                    checked={field.value}
+                    onCheckedChange={(v) => field.onChange(v === true)}
+                  />
+                  {c.legalRepresentative}
+                </label>
+              )}
+            />
+          </div>
         </CardContent>
       </Card>
 

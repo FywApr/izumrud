@@ -29,7 +29,12 @@ import {
   MaxLength,
   Min,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
+import {
+  REQUEST_KEY_PATTERN,
+  SalePaymentDto,
+} from '../enrollments-services/services/sale-payment.dto.js';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -216,6 +221,13 @@ export class TimesheetQueryDto {
   pageSize: number = 50;
 }
 
+export class VoucherReportQueryDto {
+  @ApiProperty({ example: '2026-12', description: 'Месяц отчёта YYYY-MM' })
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'Месяц в формате ГГГГ-ММ' })
+  month: string;
+  @ApiPropertyOptional() @IsOptional() @IsUUID() branchId?: string;
+}
+
 export class AttendanceHistoryQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsUUID() lessonId?: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() childId?: string;
@@ -226,6 +238,21 @@ export class AttendanceHistoryQueryDto {
 
 export class TrialBookingDto {
   @ApiProperty() @IsUUID() childId: string;
+  @ApiPropertyOptional({
+    description: 'П2: ключ повтора формы (8–64 символа); повтор возвращает ту же запись',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(REQUEST_KEY_PATTERN, { message: 'Ключ повтора: 8–64 символа (буквы, цифры, _ -)' })
+  requestKey?: string;
+  @ApiPropertyOptional({
+    type: SalePaymentDto,
+    description: 'П2: оплата платного пробного в конце формы (необязательна — Q-FB17-08)',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => SalePaymentDto)
+  payment?: SalePaymentDto;
   @ApiPropertyOptional({
     nullable: true,
     description: 'Тариф «Пробное»; если единственный подходящий — подставляется автоматически',
@@ -337,4 +364,24 @@ export class TrialAnalyticsQueryDto {
 
 export class TrialCancelDto extends ReasonDto {
   @ApiPropertyOptional() @IsOptional() @IsBoolean() keepLesson?: boolean;
+}
+
+export class TrialSlotsQueryDto {
+  @ApiProperty() @IsUUID() branchId: string;
+  @ApiProperty({ example: '2027-01-01' }) @Matches(DATE) from: string;
+  @ApiProperty({ example: '2027-01-14' }) @Matches(DATE) to: string;
+  @ApiPropertyOptional({ description: 'Только занятия этой группы' })
+  @IsOptional()
+  @IsUUID()
+  groupId?: string;
+}
+
+export class NextLessonQueryDto {
+  @ApiPropertyOptional({
+    example: '2027-01-11',
+    description: 'С какой даты искать (по умолчанию сегодня)',
+  })
+  @IsOptional()
+  @Matches(DATE)
+  from?: string;
 }

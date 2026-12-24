@@ -14,3 +14,16 @@ export const RequirePermissions = (...permissions: PermissionCode[]) =>
     SetMetadata(REQUIRED_PERMISSIONS_KEY, permissions),
     ApiForbiddenResponse({ description: `Требуются разрешения: ${permissions.join(', ')}` }),
   );
+
+export const REQUIRED_ANY_PERMISSIONS_KEY = 'izumrud:requiredAnyPermissions';
+
+/**
+ * Требует хотя бы одно из перечисленных разрешений (в любой области); применяется вместе с
+ * `@RequirePermissions` (все обязательные) — например, «attendance.read И (finance.read ИЛИ finance.charges.read)».
+ * Область ресурса по-прежнему проверяется в сервисе.
+ */
+export const RequireAnyPermission = (...permissions: PermissionCode[]) =>
+  applyDecorators(
+    SetMetadata(REQUIRED_ANY_PERMISSIONS_KEY, permissions),
+    ApiForbiddenResponse({ description: `Требуется одно из: ${permissions.join(', ')}` }),
+  );

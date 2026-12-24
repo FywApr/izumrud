@@ -32,7 +32,9 @@ export function StatementSheet({
   rights: PayrollRights;
   onClose: () => void;
 }) {
-  const m = useMessages().pay.acc;
+  const all = useMessages();
+  const home = all.home;
+  const m = all.pay.acc;
   const p = m.panel;
   const q = useQuery({
     queryKey: ['payroll-calc', 'statement', id],
@@ -104,6 +106,16 @@ export function StatementSheet({
                     </dd>
                   </div>
                 </dl>
+              ) : null}
+              {typeof d.snapshot['reversalCarried'] === 'string' &&
+              /[1-9]/.test(d.snapshot['reversalCarried']) ? (
+                <p
+                  role="status"
+                  className="rounded-lg border border-sky-300/60 bg-sky-50/60 p-2 text-sm"
+                  data-testid="reversal-carried"
+                >
+                  {home.warnings.REVERSAL_CARRIED}
+                </p>
               ) : null}
               <StatementLines lines={d.lines} payType={d.payType} own={own} />
               <dl

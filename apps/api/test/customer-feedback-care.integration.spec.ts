@@ -13,6 +13,7 @@ import {
   type TestApp,
   createFranchiseOrganization,
 } from './support/test-app.js';
+import { giveIin } from './support/iin.js';
 
 const P = PERMISSIONS;
 const PDF = Buffer.from('%PDF-1.4\n% synthetic document\n1 0 obj<<>>endobj\n%%EOF\n');
@@ -157,7 +158,7 @@ describe('Замечания заказчика 30.11.2026, п. 1.7–1.9 (зо�
   });
 
   async function createChild(who = 'adm', branchId = f.a1, lastName = 'Тестова') {
-    return ok<{ id: string }>(
+    const created = await ok<{ id: string }>(
       as(who)
         .post('/api/v1/children')
         .send({
@@ -177,6 +178,8 @@ describe('Замечания заказчика 30.11.2026, п. 1.7–1.9 (зо�
         }),
       201,
     );
+    await giveIin(t, created.id);
+    return created;
   }
 
   async function addService(

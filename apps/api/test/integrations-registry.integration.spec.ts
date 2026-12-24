@@ -132,9 +132,13 @@ describe('Реестр интеграций (integration)', () => {
     expect(list.map((e) => e.provider).sort()).toEqual(
       ['AMOCRM', 'BITRIX24', 'FRANCHISE_API', 'GOOGLE_DRIVE', 'HALYK', 'KASPI'].sort(),
     );
-    for (const e of list.filter((x) =>
-      ['KASPI', 'HALYK', 'GOOGLE_DRIVE', 'BITRIX24'].includes(x.provider),
-    )) {
+    // BITRIX24: адаптер реализован (Б1/Б2) — без подключения «Не подключено», проверка NOT_AVAILABLE.
+    expect(list.find((x) => x.provider === 'BITRIX24')).toMatchObject({
+      status: 'NOT_CONNECTED',
+      adapterImplemented: true,
+      configurePath: '/integrations/bitrix24',
+    });
+    for (const e of list.filter((x) => ['KASPI', 'HALYK', 'GOOGLE_DRIVE'].includes(x.provider))) {
       expect(e).toMatchObject({ status: 'NOT_CONNECTED', adapterImplemented: false });
       expect(e.unavailableReason).toBeTruthy();
     }
@@ -339,6 +343,7 @@ describe('Реестр интеграций (integration)', () => {
     expect(mon.crmOutbox.FAILED).toBeGreaterThanOrEqual(1);
     expect(mon.bullQueues.map((q) => q.name).sort()).toEqual([
       'analytics-export',
+      'crm-inbound',
       'scheduler',
       'system',
     ]);

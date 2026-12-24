@@ -12,6 +12,8 @@ import { useQuery } from '@tanstack/react-query';
 import { AlarmClock, PauseCircle } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { MyGroupsToggle } from '@/components/accounting/MyGroupsToggle';
+import { useAccountingScope } from '@/components/accounting/use-accounting-scope';
 import { EmptyState } from '@/components/common/EmptyState';
 import { FilterSelect } from '@/components/common/FilterSelect';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
@@ -105,6 +107,8 @@ export function TaskList({
   const [type, setType] = useState<string>(ALL);
   const [assignee, setAssignee] = useState<string>(ALL);
   const [mine, setMine] = useState(false);
+  const [myGroups, setMyGroups] = useState(false);
+  const { eligible: accountingScope } = useAccountingScope();
   const [overdue, setOverdue] = useState(false);
   const [page, setPage] = useState(1);
   const query: TasksQuery = {
@@ -117,6 +121,7 @@ export function TaskList({
         : {}),
     ...(assignee !== ALL ? { assigneeId: assignee } : {}),
     ...(mine ? { mine: true } : {}),
+    ...(myGroups ? { myGroups: true } : {}),
     ...(overdue ? { overdue: true } : {}),
     page,
     pageSize: 20,
@@ -180,6 +185,15 @@ export function TaskList({
             >
               {m.tasks.mine}
             </Button>
+            {accountingScope ? (
+              <MyGroupsToggle
+                value={myGroups}
+                onChange={(v) => {
+                  setMyGroups(v);
+                  setPage(1);
+                }}
+              />
+            ) : null}
             <Button
               variant={overdue ? 'default' : 'outline'}
               aria-pressed={overdue}

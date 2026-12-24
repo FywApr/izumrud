@@ -1,7 +1,9 @@
+import { MineFlag } from '../../tasks/accounting-scope.js';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   DISCOUNT_TYPES,
   MAX_DURATION_MONTHS,
+  PAGINATION_DEFAULTS,
   SERVICE_PAYMENT_TYPES,
   type DiscountType,
   type ServicePaymentType,
@@ -10,6 +12,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -22,7 +25,13 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { DateOnly, OptionalText, trim } from '../../children-parents/shared/validation.js';
+import {
+  DateOnly,
+  OptionalText,
+  emptyToUndefined,
+  trim,
+} from '../../children-parents/shared/validation.js';
+import { REQUEST_KEY_PATTERN, SalePaymentDto } from './sale-payment.dto.js';
 
 export class DiscountDto {
   @ApiProperty({ enum: DISCOUNT_TYPES }) @IsIn(DISCOUNT_TYPES) type: DiscountType;
@@ -33,6 +42,13 @@ export class DiscountDto {
   @ApiPropertyOptional({ example: '2027-05-31' }) @IsOptional() @DateOnly() validUntil?: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() relativeChildId?: string;
   @ApiPropertyOptional() @OptionalText(500) reason?: string;
+  @ApiPropertyOptional({
+    description:
+      'С1: rootId основания профиля, из которого подставлена скидка (трассировка; параметры берутся из полей выше)',
+  })
+  @IsOptional()
+  @IsUUID()
+  basisId?: string;
 }
 
 export class ChildTimeDto {
@@ -106,6 +122,22 @@ export class CreateEnrollmentDto extends QuoteDto {
   @OptionalText(64)
   voucherApplicationNumber?: string;
   @ApiPropertyOptional() @OptionalText(2000) comment?: string;
+  @ApiPropertyOptional({
+    description: 'А1: ключ повтора формы (8–64 символа); повтор возвращает ту же услугу',
+    example: 'enr-2f9c1a7e4b',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(REQUEST_KEY_PATTERN, { message: 'Ключ повтора: 8–64 символа (буквы, цифры, _ -)' })
+  requestKey?: string;
+  @ApiPropertyOptional({
+    type: SalePaymentDto,
+    description: 'А1: «Принять оплату сейчас» — обрабатывается после оформления и начисления',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => SalePaymentDto)
+  payment?: SalePaymentDto;
 }
 
 export class OptionsQueryDto {
@@ -196,4 +228,151 @@ export class TransferDto {
   @IsOptional()
   @IsUUID()
   requestKey?: string;
+}
+
+/** Предпросмотр перевода (ПР3, ПР4): те же поля, что у перевода; тариф и дни можно не указывать. */
+export class TransferPreviewDto {
+  @ApiProperty() @IsUUID() branchId: string;
+  @ApiPropertyOptional() @IsOptional() @IsUUID() groupId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsUUID() coachId?: string;
+  @ApiPropertyOptional({
+    description:
+      'Не указан — подставляется текущий тариф, если он совместим с новой группой, иначе первый совместимый',
+  })
+  @IsOptional()
+  @IsUUID()
+  tariffId?: string;
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Не указаны — подставляются дни группы по числу занятий в неделю тарифа',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(7)
+  @IsUUID('all', { each: true })
+  slotIds?: string[];
+  @ApiPropertyOptional({ type: [ChildTimeDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(7)
+  @ValidateNested({ each: true })
+  @Type(() => ChildTimeDto)
+  childTimes?: ChildTimeDto[];
+  @ApiProperty({ example: '2026-12-28' }) @DateOnly() transferDate: string;
+}
+
+const REGISTRY_STATUSES = ['ACTIVE', 'ENDED', 'ALL'] as const;
+
+/** Реестр выданных абонементов (Р3): фильтры и пагинация; область — services.read и children.read. */
+export class ServiceRegistryQueryDto {
+  @ApiPropertyOptional({ default: 1 }) @Type(() => Number) @IsInt() @Min(1) page: number = 1;
+  @ApiPropertyOptional({
+    default: PAGINATION_DEFAULTS.pageSize,
+    maximum: PAGINATION_DEFAULTS.maxPageSize,
+  })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(PAGINATION_DEFAULTS.maxPageSize)
+  pageSize: number = PAGINATION_DEFAULTS.pageSize;
+  @ApiPropertyOptional({ format: 'uuid' })
+  @emptyToUndefined
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
+  @ApiPropertyOptional({ format: 'uuid' })
+  @emptyToUndefined
+  @IsOptional()
+  @IsUUID()
+  groupId?: string;
+  @ApiPropertyOptional({ format: 'uuid', description: 'Тренер (coaches.id) услуги' })
+  @emptyToUndefined
+  @IsOptional()
+  @IsUUID()
+  coachId?: string;
+  @ApiPropertyOptional({ enum: SERVICE_PAYMENT_TYPES })
+  @emptyToUndefined
+  @IsOptional()
+  @IsIn(SERVICE_PAYMENT_TYPES)
+  paymentType?: ServicePaymentType;
+  @ApiPropertyOptional({
+    enum: REGISTRY_STATUSES,
+    default: 'ACTIVE',
+    description: 'Действующие (по умолчанию), завершённые или все',
+  })
+  @emptyToUndefined
+  @IsOptional()
+  @IsIn(REGISTRY_STATUSES)
+  status?: (typeof REGISTRY_STATUSES)[number];
+  @ApiPropertyOptional({
+    description: 'true — плановая дата окончания в текущем месяце (зона сети)',
+  })
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' || value === true
+      ? true
+      : value === 'false' || value === false
+        ? false
+        : undefined,
+  )
+  @IsOptional()
+  @IsBoolean()
+  endingThisMonth?: boolean;
+  @ApiPropertyOptional({
+    example: '2027-01',
+    description: 'Плановая дата окончания в месяце YYYY-MM',
+  })
+  @emptyToUndefined
+  @IsOptional()
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'Месяц в формате ГГГГ-ММ' })
+  endingMonth?: string;
+  @ApiPropertyOptional({
+    description:
+      'true — только мои: тренеры из закреплений отдела учёта (У1; фильтр, не граница доступа — область прав не расширяется)',
+  })
+  @MineFlag
+  @IsOptional()
+  @IsBoolean()
+  mine?: boolean;
+
+  @ApiPropertyOptional({ description: 'ФИО или код ребёнка' })
+  @emptyToUndefined
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  search?: string;
+}
+export class ServiceTransfersQueryDto {
+  @ApiPropertyOptional({ default: 1 }) @Type(() => Number) @IsInt() @Min(1) page: number = 1;
+  @ApiPropertyOptional({
+    default: PAGINATION_DEFAULTS.pageSize,
+    maximum: PAGINATION_DEFAULTS.maxPageSize,
+  })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(PAGINATION_DEFAULTS.maxPageSize)
+  pageSize: number = PAGINATION_DEFAULTS.pageSize;
+  @ApiPropertyOptional({ format: 'uuid', description: 'Филиал: прежний или новый' })
+  @emptyToUndefined
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
+  @ApiPropertyOptional({ example: '2026-12-01', description: 'Дата перевода с (включительно)' })
+  @emptyToUndefined
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Дата в формате ГГГГ-ММ-ДД' })
+  from?: string;
+  @ApiPropertyOptional({ example: '2026-12-31', description: 'Дата перевода по (включительно)' })
+  @emptyToUndefined
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Дата в формате ГГГГ-ММ-ДД' })
+  to?: string;
+  @ApiPropertyOptional({
+    description:
+      'true — только мои: тренеры из закреплений отдела учёта (У1; фильтр, не граница доступа — область прав не расширяется)',
+  })
+  @MineFlag
+  @IsOptional()
+  @IsBoolean()
+  mine?: boolean;
 }

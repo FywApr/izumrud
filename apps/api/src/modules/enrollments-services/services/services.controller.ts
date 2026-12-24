@@ -33,6 +33,8 @@ import {
   QuoteDto,
   RejectDto,
   RequestActionDto,
+  ServiceRegistryQueryDto,
+  ServiceTransfersQueryDto,
   TransferDto,
 } from './services.dto.js';
 
@@ -120,6 +122,26 @@ export class ServicesController {
     @Client() client: ClientInfo,
   ) {
     return this.expulsions.retryDocuments(await this.ctx(req), user, childId, expulsionId, client);
+  }
+
+  @Get('services')
+  @RequirePermissions(PERMISSIONS.SERVICES_READ)
+  @ApiOperation({
+    summary:
+      'Реестр выданных абонементов: фильтры (филиал, группа, тренер, тип оплаты, оканчиваются в месяце), пагинация; область — services.read и children.read',
+  })
+  async registry(@Req() req: Request, @Query() query: ServiceRegistryQueryDto) {
+    return this.enrollments.registry(await this.ctx(req), query);
+  }
+
+  @Get('services/transfers')
+  @RequirePermissions(PERMISSIONS.SERVICES_READ)
+  @ApiOperation({
+    summary:
+      'Реестр переводов между группами: фильтры (филиал, период, mine — закрепления отдела учёта); область — services.read и children.read',
+  })
+  async transfers(@Req() req: Request, @Query() query: ServiceTransfersQueryDto) {
+    return this.enrollments.transfersRegistry(await this.ctx(req), query);
   }
 
   @Get('services/calendar-mismatch')

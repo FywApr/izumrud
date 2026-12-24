@@ -3,13 +3,16 @@ import {
   PERMISSIONS,
   type TrialAnalyticsResponse,
   type TrialAnalyticsRow,
+  type TrialBookingResult,
   type TrialBookingView,
+  type LessonView,
   type TrialFeedbackView,
+  type SalePaymentResult,
 } from '@izumrud/shared';
 import { AppException } from '../../common/errors/app.exception.js';
 import type { ClientInfo, RequestUser } from '../../common/http/request-context.js';
 import { PrismaService } from '../../database/prisma.service.js';
-import type { Prisma } from '../../generated/prisma/client.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import type { AccessContext } from '../access-control/access-context.js';
 import { AuditService } from '../audit/audit.service.js';
 import {
@@ -21,6 +24,10 @@ import {
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { ServiceSupport } from '../enrollments-services/services/service-support.js';
 import {
+  NOT_PAID_RESULT,
+  SalePaymentRegistry,
+} from '../enrollments-services/services/sale-payment.registry.js';
+import {
   selectPriceVersion,
   tariffAvailableInBranch,
 } from '../enrollments-services/domain/enrollment-rules.js';
@@ -30,7 +37,7 @@ import {
 } from '../enrollments-services/tariffs/tariffs.service.js';
 import { TrialBillingRegistry } from './trial-billing.registry.js';
 import { SystemTasksService } from '../tasks/system-tasks.service.js';
-import { LESSON_LIST_INCLUDE, toLessonView } from './lesson-view.js';
+import { LESSON_LIST_INCLUDE } from './lesson-view.js';
 import { LessonsService, person } from './lessons.service.js';
 import { OccupancyService, lessonOverlapError } from './occupancy.service.js';
 import { RosterService } from './roster.service.js';
@@ -113,6 +120,7 @@ export class TrialsService {
     private readonly notifications: NotificationsService,
     private readonly support: ServiceSupport,
     private readonly billing: TrialBillingRegistry,
+    private readonly salePayments: SalePaymentRegistry,
   ) {}
 
   private async adminHours(organizationId: string) {
@@ -125,12 +133,17 @@ export class TrialsService {
     };
   }
 
-  private toView(row: BookingRow, overdueHours: number, now = new Date()): TrialBookingView {
+  private toView(
+    row: BookingRow,
+    overdueHours: number,
+    lesson: LessonView,
+    now = new Date(),
+  ): TrialBookingView {
     return {
       id: row.id,
       child: { id: row.child.id, fullName: fullName(row.child), code: row.child.code },
       branch: row.branch,
-      lesson: toLessonView(row.lesson, null, now),
+      lesson,
       group: row.group ? { id: row.group.id, name: row.group.name } : null,
       coach: { id: row.coach.id, fullName: row.coach.fullName },
       responsible: row.responsible,
@@ -192,6 +205,18 @@ export class TrialsService {
     return applicable[0]!;
   }
 
+  /** Праздничный день справочника организации закрыт для записи на пробное (Р1). */
+  async assertNotHoliday(organizationId: string, date: string) {
+    const holiday = await this.prisma.schoolHoliday.findFirst({
+      where: { organizationId, date: parseDateOnly(date), archivedAt: null },
+      select: { name: true },
+    });
+    if (holiday)
+      throw AppException.badRequest(
+        `${date.split('-').reverse().join('.')} — праздничный день («${holiday.name}»): запись на пробное невозможна`,
+      );
+  }
+
   private async loadBooking(ctx: AccessContext, id: string) {
     const row = await this.prisma.trialBooking.findUnique({
       where: { id },
@@ -211,7 +236,12 @@ export class TrialsService {
 
   async get(ctx: AccessContext, id: string): Promise<TrialBookingView> {
     const row = await this.loadBooking(ctx, id);
-    return this.toView(row, (await this.adminHours(row.organizationId)).admin);
+    const lessons = await this.lessons.viewsWithAttendance([row.lesson]);
+    return this.toView(
+      row,
+      (await this.adminHours(row.organizationId)).admin,
+      lessons.get(row.lesson.id)!,
+    );
   }
 
   async list(ctx: AccessContext, q: TrialListQueryDto): Promise<TrialBookingView[]> {
@@ -251,7 +281,10 @@ export class TrialsService {
     for (const r of rows)
       if (!hours.has(r.organizationId))
         hours.set(r.organizationId, (await this.adminHours(r.organizationId)).admin);
-    return rows.map((r) => this.toView(r, hours.get(r.organizationId) ?? 24));
+    const lessons = await this.lessons.viewsWithAttendance(rows.map((r) => r.lesson));
+    return rows.map((r) =>
+      this.toView(r, hours.get(r.organizationId) ?? 24, lessons.get(r.lesson.id)!),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -262,14 +295,28 @@ export class TrialsService {
     user: RequestUser,
     dto: TrialBookingDto,
     client: ClientInfo,
-  ): Promise<TrialBookingView> {
+  ): Promise<TrialBookingResult> {
     const child = await this.prisma.child.findUnique({
       where: { id: dto.childId },
       select: { id: true, organizationId: true, archivedAt: true, status: true },
     });
     if (!child || child.archivedAt) throw AppException.badRequest('Ребёнок не найден или в архиве');
+    const requestKey = dto.requestKey ?? null;
+    if (requestKey) {
+      // П2: повтор той же формы возвращает прежнюю запись (и не создаёт вторую оплату).
+      const prior = await this.prisma.trialBooking.findUnique({
+        where: { childId_requestKey: { childId: child.id, requestKey } },
+        select: { id: true, organizationId: true, branchId: true },
+      });
+      if (prior) {
+        // Доступ к записи проверяется до выдачи прежнего результата (в т.ч. сведений об оплате).
+        this.assertReplayAccess(ctx, prior);
+        return this.finishBooking(ctx, user, prior.id, true, dto, client);
+      }
+    }
     let branchId: string;
     let lessonId: string | null = dto.lessonId ?? null;
+    let bookingDate: string | null = dto.date ?? null;
     if (lessonId) {
       const lesson = await this.prisma.lesson.findUnique({
         where: { id: lessonId },
@@ -277,6 +324,7 @@ export class TrialsService {
       });
       if (!lesson) throw AppException.notFound('Занятие не найдено');
       branchId = lesson.branchId;
+      bookingDate = dateOnly(lesson.date);
       if (!lesson.groupId || (lesson.kind !== 'REGULAR' && lesson.kind !== 'ADDITIONAL'))
         throw AppException.badRequest('Пробное в занятии возможно только для занятия группы');
       if (lesson.group?.status !== 'ACTIVE') throw AppException.badRequest('Группа в архиве');
@@ -305,6 +353,9 @@ export class TrialsService {
       throw AppException.forbidden('Нет прав на запись на пробное в этом филиале');
     if (child.organizationId !== branch.organizationId)
       throw AppException.badRequest('Ребёнок относится к другой организации');
+    // Доработки 17.12.2026, Р1: на праздничные дни справочника запись на пробное закрыта (и на
+    // занятие группы, и на отдельное пробное на произвольную дату). На начисления не влияет.
+    if (bookingDate) await this.assertNotHoliday(branch.organizationId, bookingDate);
     if (dto.responsibleUserId) {
       const responsible = await this.prisma.user.findFirst({
         where: { id: dto.responsibleUserId, status: 'ACTIVE' },
@@ -312,6 +363,21 @@ export class TrialsService {
       if (!responsible) throw AppException.badRequest('Ответственный сотрудник не найден');
     }
     const trial = await this.resolveTrialTariff(branch, dto.tariffId);
+    if (dto.payment) {
+      // Оплата принимается только по платному пробному; ошибки ввода — до записи.
+      if (!trial.version.amount.gt(0))
+        throw AppException.badRequest('Пробное бесплатное: оплата при записи не принимается');
+      const handler = this.salePayments.handler;
+      if (!handler)
+        throw AppException.conflict(
+          'Финансовый модуль не подключён — оплата при записи недоступна',
+        );
+      await handler.preflight(ctx, {
+        childId: child.id,
+        branchId: branch.id,
+        payment: dto.payment,
+      });
+    }
     try {
       const id = await this.prisma.$transaction(async (tx) => {
         let coachId: string;
@@ -398,6 +464,7 @@ export class TrialsService {
             tariffId: trial.tariff.id,
             priceVersionId: trial.version.id,
             price: trial.version.amount,
+            requestKey,
             createdById: user.id,
           },
         });
@@ -467,12 +534,54 @@ export class TrialsService {
         );
         return booking.id;
       });
-      return this.get(ctx, id);
+      return await this.finishBooking(ctx, user, id, false, dto, client);
     } catch (error) {
+      if (
+        requestKey &&
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        // Гонка двух одинаковых отправок (уникальный индекс child_id + request_key).
+        const prior = await this.prisma.trialBooking.findUnique({
+          where: { childId_requestKey: { childId: child.id, requestKey } },
+          select: { id: true, organizationId: true, branchId: true },
+        });
+        if (prior) {
+          this.assertReplayAccess(ctx, prior);
+          return this.finishBooking(ctx, user, prior.id, true, dto, client);
+        }
+      }
       if (String((error as { message?: string })?.message).includes('trial_bookings_active_uniq'))
         throw AppException.conflict('Ребёнок уже записан на это занятие');
       throw lessonOverlapError(error) ?? error;
     }
+  }
+
+  private assertReplayAccess(ctx: AccessContext, b: { organizationId: string; branchId: string }) {
+    if (!ctx.canAccess(PERMISSIONS.TRIALS_MANAGE, b))
+      throw AppException.forbidden('Нет прав на запись на пробное в этом филиале');
+  }
+
+  /** П2: оплата (если блок передан) после сохранения записи; запись оплатой не откатывается. */
+  private async finishBooking(
+    ctx: AccessContext,
+    user: RequestUser,
+    bookingId: string,
+    duplicate: boolean,
+    dto: TrialBookingDto,
+    client: ClientInfo,
+  ): Promise<TrialBookingResult> {
+    const handler = this.salePayments.handler;
+    let paymentResult: SalePaymentResult = NOT_PAID_RESULT;
+    if (handler && dto.payment)
+      paymentResult = await handler.payForTrial(
+        ctx,
+        user,
+        { bookingId, payment: dto.payment },
+        client,
+      );
+    else if (handler && duplicate) paymentResult = await handler.existingResult(ctx, { bookingId });
+    return { ...(await this.get(ctx, bookingId)), duplicate, paymentResult };
   }
 
   async cancel(
@@ -864,6 +973,14 @@ export class TrialsService {
       include: BOOKING_INCLUDE,
     });
     const now = new Date();
+    // ПО1 (ADR-088): «проведено» — по единому правилу (отмечены все дети состава), а не по времени.
+    const held = await this.roster.heldLessonIds(
+      this.prisma,
+      rows
+        .filter((r) => r.lesson.status === 'SCHEDULED' && r.lesson.endsAt <= now)
+        .map((r) => r.lessonId),
+      now,
+    );
     const orgIds = [...new Set(rows.map((r) => r.organizationId))];
     const windowDays = orgIds.length === 1 ? (await this.adminHours(orgIds[0]!)).windowDays : 30;
     const sales = await this.prisma.serviceSale.findMany({
@@ -890,7 +1007,7 @@ export class TrialsService {
         lessonId: r.lessonId,
         status: r.status,
         lessonDate: dateOnly(r.lesson.date),
-        lessonHeld: r.lesson.status === 'SCHEDULED' && r.lesson.endsAt <= now,
+        lessonHeld: held.has(r.lessonId),
       } satisfies TrialFact,
     }));
     const by = (keyOf: (r: BookingRow) => [string, string]): TrialAnalyticsRow[] => {

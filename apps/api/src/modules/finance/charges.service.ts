@@ -10,6 +10,7 @@ import {
   type ChargeListResponse,
   type ChargeQuery,
   type ChargeStatus,
+  type PartialFirstMonthSnapshot,
   type TariffCategory,
 } from '@izumrud/shared';
 import { AppException } from '../../common/errors/app.exception.js';
@@ -22,6 +23,7 @@ import {
   BillingError,
   computeMonthlyCharge,
   computeOneTimeCharge,
+  isVoucherCondition,
   monthEnd,
   monthStart,
   nextMonth,
@@ -193,6 +195,7 @@ export class ChargesService {
         branchId: true,
         category: true,
         startDate: true,
+        createdAt: true,
         status: true,
         conditions: { select: { ...CONDITION_SELECT, kind: true } },
       },
@@ -233,14 +236,29 @@ export class ChargesService {
               condition: conditionForBilling(service.category, c),
             }))
         : [];
-    const computed =
+    const segmentIds = {
+      conditionId: condition.id,
+      coachId: condition.coachId,
+      tariffId: condition.tariffId,
+    };
+    let computed =
       mode === 'ONE_TIME'
         ? computeOneTimeCharge(start, billing)
-        : computeMonthlyCharge(month, start, billing, later, {
-            conditionId: condition.id,
-            coachId: condition.coachId,
-            tariffId: condition.tariffId,
-          });
+        : computeMonthlyCharge(month, start, billing, later, segmentIds);
+    // Ф2 (ADR-085): первый неполный месяц — полная цена, перерасчёт позже; только для услуг,
+    // созданных после включения режима; существующие PRORATED начисления не меняются.
+    if (mode === 'MONTHLY' && computed.calculation.mode === 'PRORATED' && later.length === 0) {
+      const full = await this.partialFirstPlan(
+        this.prisma,
+        service.organizationId,
+        service.createdAt,
+        month,
+        billing,
+        segmentIds,
+        computed,
+      );
+      if (full) computed = full;
+    }
 
     return this.prisma.$transaction(async (tx) => {
       await this.core.lockChild(tx, service.childId);
@@ -290,6 +308,57 @@ export class ChargesService {
         await this.autoOffset(tx, charge.id, service.id, service.childId, service.organizationId);
       return 'created' as const;
     });
+  }
+
+  /**
+   * Режим FULL_THEN_RECALC: возвращает расчёт «полная цена» со снимком будущего перерасчёта или
+   * null (PRORATE, ваучер, услуга создана до включения режима, перерасчёт нулевой).
+   * Ваучерные услуги не затрагиваются (Q-FB17-11д не решён).
+   */
+  async partialFirstPlan(
+    db: Prisma.TransactionClient | PrismaService,
+    organizationId: string,
+    serviceCreatedAt: Date,
+    month: string,
+    billing: ConditionForBilling,
+    ids: { conditionId: string | null; coachId: string | null; tariffId: string | null },
+    prorated: ReturnType<typeof computeMonthlyCharge>,
+  ): Promise<ReturnType<typeof computeMonthlyCharge> | null> {
+    const settings = await db.organizationFinanceSettings.findUnique({
+      where: { organizationId },
+      select: {
+        partialFirstMonthMode: true,
+        partialFirstMonthTrigger: true,
+        partialFirstMonthSince: true,
+      },
+    });
+    if (
+      !settings ||
+      settings.partialFirstMonthMode !== 'FULL_THEN_RECALC' ||
+      !settings.partialFirstMonthTrigger ||
+      !settings.partialFirstMonthSince ||
+      serviceCreatedAt < settings.partialFirstMonthSince ||
+      isVoucherCondition(billing)
+    )
+      return null;
+    const full = computeMonthlyCharge(month, month, billing, [], ids);
+    const recalc = full.amount.sub(prorated.amount);
+    if (recalc.lte(0)) return null;
+    const snapshot: PartialFirstMonthSnapshot = {
+      trigger: settings.partialFirstMonthTrigger,
+      from: prorated.calculation.from,
+      k: prorated.calculation.k,
+      n: prorated.calculation.n,
+      proratedAmount: money(prorated.amount),
+      expectedRecalc: money(recalc),
+    };
+    full.calculation.partialFirst = snapshot;
+    full.calculation.notes.push(
+      `Режим «полное начисление, затем перерасчёт» (ADR-085): после ${
+        snapshot.trigger === 'AFTER_PAYMENT' ? 'оплаты' : 'первого занятия'
+      } будет создан перерасчёт на ${money(recalc)} ₸ (К=${snapshot.k}, N=${snapshot.n})`,
+    );
+    return full;
   }
 
   /**
@@ -363,6 +432,7 @@ export class ChargesService {
         childId: true,
         category: true,
         startDate: true,
+        createdAt: true,
         conditions: { select: CONDITION_SELECT },
       },
     });
@@ -393,7 +463,18 @@ export class ChargesService {
       monthCharge = existing.amount;
       calcMode = (existing.calculation as unknown as ChargeCalculation).mode;
     } else if (mode === 'MONTHLY') {
-      const c = computeMonthlyCharge(month, start, billing);
+      let c = computeMonthlyCharge(month, start, billing);
+      if (c.calculation.mode === 'PRORATED')
+        c =
+          (await this.partialFirstPlan(
+            this.prisma,
+            service.organizationId,
+            service.createdAt,
+            month,
+            billing,
+            { conditionId: condition.id, coachId: null, tariffId: null },
+            c,
+          )) ?? c;
       monthCharge = c.amount;
       calcMode = c.calculation.mode;
     } else if (mode === 'ONE_TIME') monthCharge = fullPrice;
@@ -480,6 +561,7 @@ export class ChargesService {
         period: Date;
         accrual_date: Date;
         amount: Prisma.Decimal;
+        voucher_funding_amount: Prisma.Decimal;
         adj: Prisma.Decimal;
         adj_n: bigint;
         paid: Prisma.Decimal;
@@ -494,7 +576,7 @@ export class ChargesService {
     >`
       WITH s AS (
         SELECT c.id, c.number, c.kind, c.child_id, c.branch_id, c.service_id, c.tariff_id, c.category,
-               c.period, c.accrual_date, c.amount, c.created_at,
+               c.period, c.accrual_date, c.amount, c.voucher_funding_amount, c.created_at,
                COALESCE(adj.s, 0) AS adj,
                COALESCE(adj.n, 0) AS adj_n,
                COALESCE(pd.s, 0) AS paid
@@ -555,6 +637,7 @@ export class ChargesService {
           period: ym(r.period),
           accrualDate: dateOnly(r.accrual_date),
           amount: money(r.amount),
+          voucherFundingAmount: money(r.voucher_funding_amount),
           adjustments: money(r.adj),
           net: money(net),
           paid: money(r.paid),
@@ -619,6 +702,7 @@ export class ChargesService {
       period: ym(c.period),
       accrualDate: dateOnly(c.accrualDate),
       amount: money(c.amount),
+      voucherFundingAmount: money(c.voucherFundingAmount),
       adjustments: money(s.adjustments),
       net: money(s.net),
       paid: money(s.paid),

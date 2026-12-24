@@ -1,6 +1,6 @@
 import { KPI_CODES, type KpiCode } from '@izumrud/shared';
 import { describe, expect, it } from 'vitest';
-import { D, Decimal, ZERO } from '../../finance/domain/money.js';
+import { D, Decimal, ZERO, sum } from '../../finance/domain/money.js';
 import {
   assembleStatement,
   buildCoachLines,
@@ -12,6 +12,7 @@ import {
   computeBasisItem,
   computeExpectedSummary,
   computeStudentDebt,
+  limitReversals,
   type BasisInput,
   type CalcLine,
   type RateInfo,
@@ -149,18 +150,38 @@ describe('computeBasisItem (дельта-метод, Decimal)', () => {
     expect(late.deferredAmount.toFixed(2)).toBe('0.00');
   });
 
-  it('отзыв распределения после утверждения: показан, но не удержан (Q-PAY-05) и не повторяется', () => {
+  it('З1: отзыв распределения после утверждения — удержание в месяце проведения, не повторяется', () => {
     const rev = computeBasisItem(
       base({ chargePeriod: '2027-02-01', attributed: ZERO, prior: D('3000') }),
     )!;
-    expect(rev.status).toBe('RULE_NOT_APPROVED');
-    expect(rev.earnedAmount.toFixed(2)).toBe('0.00');
-    expect(rev.deferredAmount.toFixed(2)).toBe('-3000.00');
+    expect(rev.status).toBe('OK');
+    expect(rev.earnedAmount.toFixed(2)).toBe('-3000.00');
+    expect(rev.deferredAmount.toFixed(2)).toBe('0.00');
     const lines = buildCoachLines(M, [rev]);
-    expect(lines[0]!.amount!.toFixed(2)).toBe('0.00');
+    expect(lines[0]!.amount!.toFixed(2)).toBe('-3000.00');
     expect(lines[0]!.block).toBe('PRIOR_PERIOD');
-    // В следующем периоде «учтённое» = earned + deferred = 0 → ничего.
+    expect(lines[0]!.key).toContain('DEDUCTION');
+    // В следующем периоде «учтённое» = −3000 + 3000 = 0 → ничего.
     expect(computeBasisItem(base({ attributed: ZERO, prior: ZERO }))).toBeNull();
+  });
+
+  it('З1: итог базы тренера не ниже 0 — неприменённое удержание переносится (Q-FB17-18)', () => {
+    const plus = computeBasisItem(base({ attributed: D('10000'), prior: ZERO }))!; // +3000
+    const minusA = computeBasisItem(
+      base({ allocationId: 'a2', chargePeriod: '2027-02-01', attributed: ZERO, prior: D('2000') }),
+    )!; // -2000
+    const minusB = computeBasisItem(
+      base({ allocationId: 'a3', chargePeriod: '2027-02-01', attributed: ZERO, prior: D('4000') }),
+    )!; // -4000
+    const r = limitReversals([plus, minusA, minusB]);
+    expect(sum(r.outs.map((o) => o.earnedAmount)).toFixed(2)).toBe('0.00');
+    expect(r.carried.toFixed(2)).toBe('3000.00');
+    const alone = limitReversals([minusA]);
+    expect(alone.outs).toHaveLength(0);
+    expect(alone.carried.toFixed(2)).toBe('2000.00');
+    const ok = limitReversals([plus, minusA]);
+    expect(sum(ok.outs.map((o) => o.earnedAmount)).toFixed(2)).toBe('1000.00');
+    expect(ok.carried.toFixed(2)).toBe('0.00');
   });
 
   it('ставка не задана → строка без суммы (null), статус RATE_MISSING', () => {

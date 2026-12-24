@@ -25,6 +25,7 @@ import {
   owned,
   toLessonView,
   withMarkCounts,
+  type LessonListRow,
   type LessonRow,
 } from './lesson-view.js';
 import {
@@ -144,6 +145,24 @@ export class LessonsService {
       throw AppException.notFound('Занятие не найдено');
     const [row] = await withMarkCounts(db, [found]);
     return row!;
+  }
+
+  /**
+   * Представления занятий с отметками (для списков, где счётчики не загружены): статус «Проведено»
+   * вычисляется по отметкам и составу (ADR-088), а не только по времени.
+   */
+  async viewsWithAttendance(
+    rows: readonly LessonListRow[],
+    now = new Date(),
+  ): Promise<Map<string, LessonView>> {
+    const withMarks = await withMarkCounts(this.prisma, rows);
+    const expected = await this.roster.expected(
+      this.prisma,
+      withMarks.filter((r) => r.status === 'SCHEDULED' && r.startsAt <= now),
+    );
+    return new Map(
+      withMarks.map((r) => [r.id, toLessonView(r, expected.get(r.id)?.length ?? null, now)]),
+    );
   }
 
   private assertRange(from: string, to: string) {
@@ -1166,7 +1185,14 @@ export class LessonsService {
         orderBy: { name: 'asc' },
       }),
     ]);
-    const lessons = rows.map((r) => toLessonView(r));
+    const now = new Date();
+    const hallExpected = await this.roster.expected(
+      this.prisma,
+      rows.filter((r) => r.status === 'SCHEDULED' && r.startsAt <= now),
+    );
+    const view = (r: (typeof rows)[number]) =>
+      toLessonView(r, hallExpected.get(r.id)?.length ?? null, now);
+    const lessons = rows.map(view);
     const availability = (hall.availability as Availability) ?? null;
     const occupying = rows.filter((r) => r.status === 'SCHEDULED');
     const outside = availability
@@ -1180,7 +1206,7 @@ export class LessonsService {
                 r.endMinute,
               ).status === 'OUTSIDE',
           )
-          .map((r) => toLessonView(r))
+          .map(view)
       : [];
     let availableMinutes: number | null = availability ? 0 : null;
     if (availability)

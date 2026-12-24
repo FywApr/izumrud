@@ -22,6 +22,7 @@ import { tariffsApi } from '@/shared/api/enrollments-api';
 import { useAuth } from '@/shared/auth/auth-context';
 import { useMessages } from '@/shared/i18n';
 import { formatMoney } from '@/shared/lib/format';
+import { EnrollmentsSectionNav } from './EnrollmentsSectionNav';
 import { CalendarMismatchSection } from './CalendarMismatchSection';
 import { CoachCategoriesSection } from './CoachCategoriesSection';
 import { SurchargeOptionsSection } from './SurchargeOptionsSection';
@@ -77,6 +78,7 @@ export function TariffsPage() {
           </div>
         }
       />
+      <EnrollmentsSectionNav />
       <Tabs
         value={tab}
         onValueChange={(v) => setParams(v === 'GROUP' ? {} : { tab: v }, { replace: true })}

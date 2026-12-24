@@ -339,6 +339,15 @@ export interface SegmentCondition {
   condition: ConditionForBilling;
 }
 
+/** Месячная цена части месяца при переводе (общая для начисления и атрибуции зарплаты, З3). */
+export function segmentMonthlyPrice(
+  cond: Pick<ConditionForBilling, 'category' | 'paymentType' | 'parentAmount' | 'surchargeAmount'>,
+): Decimal {
+  const byPaymentType = cond.paymentType !== undefined && cond.paymentType !== 'REGULAR';
+  const voucher = isVoucherCondition(cond);
+  return byPaymentType || !voucher ? cond.parentAmount : cond.surchargeAmount;
+}
+
 /** Начисление месяца, в котором до формирования начисления был перевод: части по версиям условий. */
 function computeTransferredMonth(
   period: string,
@@ -356,14 +365,13 @@ function computeTransferredMonth(
     start: string,
     end: string,
   ): MonthSegmentInput => {
-    const byPaymentType = cond.paymentType !== undefined && cond.paymentType !== 'REGULAR';
     const voucher = isVoucherCondition(cond);
     return {
       ...ids,
       from: start,
       to: end,
       weekdays: cond.weekdays,
-      monthlyPrice: byPaymentType || !voucher ? cond.parentAmount : cond.surchargeAmount,
+      monthlyPrice: segmentMonthlyPrice(cond),
       monthlyFunding: voucher ? cond.voucherFundingAmount : ZERO,
     };
   };

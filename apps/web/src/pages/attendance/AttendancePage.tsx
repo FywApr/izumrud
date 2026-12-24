@@ -19,6 +19,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { Pagination } from '@/components/common/Pagination';
 import { StatusBadge, type StatusTone } from '@/components/common/StatusBadge';
 import { AttendanceMarker } from '@/components/schedule/AttendanceMarker';
+import { VoucherReportButton } from '@/components/schedule/VoucherReportDialog';
 import { LessonSheet } from '@/components/schedule/LessonSheet';
 import { LessonStatusBadge } from '@/components/schedule/schedule-ui';
 import { addDaysIso, ruDate, shortDate } from '@/components/schedule/schedule-dates';
@@ -386,6 +387,7 @@ function TimesheetPanel({ params, set }: { params: URLSearchParams; set: SetPara
           <Download aria-hidden />
           {a.export}
         </Button>
+        <VoucherReportButton />
       </section>
       {s ? (
         <div

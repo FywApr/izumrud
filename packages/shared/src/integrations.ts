@@ -7,7 +7,10 @@
 export const CRM_PROVIDERS = ['AMOCRM', 'BITRIX24'] as const;
 export type CrmProvider = (typeof CRM_PROVIDERS)[number];
 /** Провайдеры, для которых есть адаптер. */
-export const CRM_SUPPORTED_PROVIDERS = ['AMOCRM'] as const satisfies readonly CrmProvider[];
+export const CRM_SUPPORTED_PROVIDERS = [
+  'AMOCRM',
+  'BITRIX24',
+] as const satisfies readonly CrmProvider[];
 
 export const CRM_CONNECTION_STATUSES = [
   'NOT_CONNECTED',
@@ -119,6 +122,8 @@ export interface CrmConnectionView {
 export interface CrmStatusView {
   organizationId: string;
   provider: CrmProvider;
+  /** Основной CRM-провайдер организации (Б1): BITRIX24 | AMOCRM | NONE. */
+  primaryProvider?: 'BITRIX24' | 'AMOCRM' | 'NONE';
   status: CrmConnectionStatus;
   statusLabel: string;
   lastSuccessAt: string | null;

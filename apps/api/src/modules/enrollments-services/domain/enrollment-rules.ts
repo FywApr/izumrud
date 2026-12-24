@@ -22,7 +22,15 @@ const Decimal = Prisma.Decimal;
 type Decimal = Prisma.Decimal;
 
 /** Ошибка бизнес-правила: сообщение показывается пользователю (400). */
-export class RuleViolation extends Error {}
+export class RuleViolation extends Error {
+  /** Поле запроса (`discount.percent`, …) — клиент подсвечивает его (С5, Доработки 17.12.2026). */
+  constructor(
+    message: string,
+    readonly field?: string,
+  ) {
+    super(message);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Даты (YYYY-MM-DD, календарные)
@@ -307,7 +315,12 @@ export function validateSelectedSlots(
     throw new RuleViolation('Выберите разные дни недели');
   if (tariff.lessonsPerWeek !== null && selected.length !== tariff.lessonsPerWeek)
     throw new RuleViolation(
-      `По тарифу ${tariff.lessonsPerWeek} занят. в неделю: выберите ровно столько дней`,
+      `По тарифу ${tariff.lessonsPerWeek} занят. в неделю: выберите ровно столько дней` +
+        ` (выбрано ${selected.length}${
+          groupSlots.length === tariff.lessonsPerWeek
+            ? ', нужны все дни группы'
+            : `, в расписании группы ${groupSlots.length}`
+        })`,
     );
   if (
     tariff.lessonDurationMinutes !== null &&
@@ -408,18 +421,25 @@ const PERCENT_PATTERN = /^\d{1,3}(\.\d{1,2})?$/;
  */
 export function resolveDiscount(input: DiscountInput, ctx: DiscountContext): ResolvedDiscount {
   const rule = DISCOUNT_RULES[input.type];
-  if (!rule) throw new RuleViolation('Неизвестный вид скидки');
+  if (!rule) throw new RuleViolation('Неизвестный вид скидки', 'discount.type');
   if (
     input.type !== 'NONE' &&
     (VOUCHER_CATEGORIES.includes(ctx.category) || (ctx.paymentType ?? 'REGULAR') !== 'REGULAR')
   )
     throw new RuleViolation(
       'Скидки к ваучерным тарифам не применяются до согласования с заказчиком',
+      'discount.type',
     );
   if (rule.special && !ctx.canGrantSpecial)
-    throw new RuleViolation('Индивидуальное спецусловие доступно только руководству');
+    throw new RuleViolation(
+      'Индивидуальное спецусловие доступно только руководству',
+      'discount.type',
+    );
   if (rule.firstSaleOnly && ctx.saleType !== 'FIRST_SALE')
-    throw new RuleViolation('Скидка «Предоплата 3–6 месяцев» действует только для первой продажи');
+    throw new RuleViolation(
+      'Скидка «Предоплата 3–6 месяцев» действует только для первой продажи',
+      'discount.type',
+    );
   if (
     rule.durationMonths &&
     (ctx.durationMonths < rule.durationMonths.min || ctx.durationMonths > rule.durationMonths.max)
@@ -428,23 +448,26 @@ export function resolveDiscount(input: DiscountInput, ctx: DiscountContext): Res
       rule.durationMonths.min === rule.durationMonths.max
         ? `Скидка требует длительность ${rule.durationMonths.min} мес.`
         : `Скидка требует длительность ${rule.durationMonths.min}–${rule.durationMonths.max} мес.`,
+      'discount.type',
     );
 
   let percent = new Decimal(0);
   if (rule.fixedPercent !== null) percent = new Decimal(rule.fixedPercent);
   else if (rule.requiresPercent) {
     const raw = input.percent?.trim() ?? '';
-    if (!PERCENT_PATTERN.test(raw)) throw new RuleViolation('Укажите процент скидки');
+    if (!PERCENT_PATTERN.test(raw))
+      throw new RuleViolation('Укажите процент скидки', 'discount.percent');
     percent = new Decimal(raw);
     if (percent.lte(0) || percent.gt(100))
-      throw new RuleViolation('Процент скидки — от 0,01 до 100');
+      throw new RuleViolation('Процент скидки — от 0,01 до 100', 'discount.percent');
   }
 
   let validUntil: string | null = null;
   if (rule.requiresValidUntil) {
-    if (!input.validUntil) throw new RuleViolation('Укажите срок окончания скидки');
+    if (!input.validUntil)
+      throw new RuleViolation('Укажите срок окончания скидки', 'discount.validUntil');
     if (input.validUntil < ctx.startDate)
-      throw new RuleViolation('Срок окончания скидки раньше даты начала');
+      throw new RuleViolation('Срок окончания скидки раньше даты начала', 'discount.validUntil');
     validUntil = input.validUntil;
   } else if (rule.autoValidMonths !== null) {
     // ТЗ 2.1.11: акция автоматически истекает через 1 месяц (отсчёт от даты начала — Q-B6).
@@ -452,9 +475,13 @@ export function resolveDiscount(input: DiscountInput, ctx: DiscountContext): Res
   }
 
   const reason = input.reason?.trim() || null;
-  if (rule.requiresReason && !reason) throw new RuleViolation('Укажите причину скидки');
+  if (rule.requiresReason && !reason)
+    throw new RuleViolation('Укажите причину скидки', 'discount.reason');
   if (rule.requiresRelative && !input.relativeChildId)
-    throw new RuleViolation('Выберите родственника для семейной скидки');
+    throw new RuleViolation(
+      'Выберите родственника для семейной скидки',
+      'discount.relativeChildId',
+    );
 
   return {
     type: input.type,

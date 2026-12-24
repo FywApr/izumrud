@@ -26,6 +26,7 @@ import {
 } from './occupancy.service.js';
 import { ScheduleAccess } from './schedule-access.js';
 import { recordOutbox, usersWithPermission } from './schedule-support.js';
+import { RosterService } from './roster.service.js';
 import { clock } from './schedule-time.js';
 import type {
   CancelSubstitutionDto,
@@ -104,6 +105,7 @@ export class SubstitutionsService {
     private readonly audit: AuditService,
     private readonly occupancy: OccupancyService,
     private readonly notifications: NotificationsService,
+    private readonly roster: RosterService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -340,6 +342,15 @@ export class SubstitutionsService {
       substituteCoachId: r.substituteCoachId,
       confirmedAt: (r.confirmedAt as Date).toISOString(),
     }));
+  }
+
+  /** См. `RosterService.heldLessonIds` (единое правило «Проведено», ADR-088). */
+  heldLessonIds(
+    lessonIds: readonly string[],
+    db: Tx | PrismaService = this.prisma,
+    now = new Date(),
+  ): Promise<Set<string>> {
+    return this.roster.heldLessonIds(db, lessonIds, now);
   }
 
   // ---------------------------------------------------------------------------

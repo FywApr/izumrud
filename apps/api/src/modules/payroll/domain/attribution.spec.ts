@@ -415,3 +415,110 @@ describe('инвариант: Σ атрибутированного + неатр
     }
   });
 });
+
+describe('З3: перевод внутри месяца при уже сформированном начислении', () => {
+  const dec = (over: Partial<AttributionCharge> = {}) =>
+    charge({
+      id: 'dec',
+      period: '2026-12-01',
+      createdAt: new Date('2026-12-01T03:00:00Z'),
+      calculation: { mode: 'FULL', from: '2026-12-01', to: '2026-12-31', weekdays: MON },
+      transferChain: [
+        {
+          validFrom: null,
+          groupId: 'grp-old',
+          coachId: 'coach-old',
+          weekdays: MON,
+          monthlyPrice: d('30000'),
+          history: [],
+        },
+        {
+          validFrom: '2026-12-28',
+          groupId: 'grp-new',
+          coachId: 'coach-new',
+          weekdays: MON,
+          monthlyPrice: d('30000'),
+          history: [],
+        },
+      ],
+      ...over,
+    });
+  const a = alloc({
+    id: 'p1',
+    chargeId: 'dec',
+    amount: d('30000'),
+    createdAt: new Date('2026-12-05T00:00:00Z'),
+  });
+
+  it('база делится по занятиям до/с даты перевода (11 и 2 из 13)', () => {
+    const r = resolveChargeShares(dec());
+    expect(r.kind).toBe('SHARES');
+    const res = attribute({
+      charges: [dec()],
+      allocations: [a],
+      cutoff: new Date('2026-12-31T00:00:00Z'),
+    });
+    expect(res.actualByCoach.get('coach-old')!.toFixed(2)).toBe('25384.62');
+    expect(res.actualByCoach.get('coach-new')!.toFixed(2)).toBe('4615.38');
+    expect(sumD([...res.actualByCoach.values()]).toFixed(2)).toBe('30000.00');
+  });
+
+  it('без перевода в окне — прежнее поведение (один тренер)', () => {
+    const { transferChain: _omit, ...plain } = dec();
+    const res = attribute({
+      charges: [plain],
+      allocations: [a],
+      cutoff: new Date('2026-12-31T00:00:00Z'),
+    });
+    expect([...res.actualByCoach.keys()]).toEqual(['coach-old']);
+  });
+
+  it('сегменты начисления (перевод до начисления) имеют приоритет над цепочкой', () => {
+    const c = dec({
+      calculation: {
+        mode: 'TRANSFER',
+        from: '2026-12-01',
+        to: '2026-12-31',
+        weekdays: MON,
+        segments: [
+          { coachId: 'coach-x', amount: '10000' },
+          { coachId: 'coach-y', amount: '20000' },
+        ],
+      },
+    });
+    const res = attribute({
+      charges: [c],
+      allocations: [a],
+      cutoff: new Date('2026-12-31T00:00:00Z'),
+    });
+    expect(res.actualByCoach.get('coach-y')!.toFixed(2)).toBe('20000.00');
+  });
+
+  it('разные цены частей учитываются весом', () => {
+    const c = dec();
+    c.transferChain![1]!.monthlyPrice = d('60000');
+    const res = attribute({
+      charges: [c],
+      allocations: [a],
+      cutoff: new Date('2026-12-31T00:00:00Z'),
+    });
+    // 11/13*30000 : 2/13*60000 = 330000 : 120000
+    expect(res.actualByCoach.get('coach-new')!.toFixed(2)).toBe('8000.00');
+  });
+
+  it('при смене тренера группы внутри части — деление по истории', () => {
+    const c = dec();
+    c.transferChain![0]!.history = [
+      { coachId: 'coach-h1', from: '2020-01-01', to: '2026-12-14' },
+      { coachId: 'coach-h2', from: '2026-12-15', to: null },
+    ];
+    const res = attribute({
+      charges: [c],
+      allocations: [a],
+      cutoff: new Date('2026-12-31T00:00:00Z'),
+    });
+    expect(res.actualByCoach.has('coach-old')).toBe(false);
+    expect(sumD([...res.actualByCoach.values()]).toFixed(2)).toBe('30000.00');
+    expect(Number(res.actualByCoach.get('coach-new')!.toFixed(2))).toBeCloseTo(4615.38, 1);
+  });
+});

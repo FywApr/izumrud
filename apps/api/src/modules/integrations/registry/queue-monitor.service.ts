@@ -20,7 +20,7 @@ import { redactSecrets } from '../crm/crm-adapter.js';
 const P = PERMISSIONS;
 
 /** Очереди приложения (имена совпадают с registerQueue: system, scheduler, analytics-export). */
-export const MONITORED_QUEUES = ['system', 'scheduler', 'analytics-export'] as const;
+export const MONITORED_QUEUES = ['system', 'scheduler', 'analytics-export', 'crm-inbound'] as const;
 const STATES = ['waiting', 'active', 'delayed', 'failed', 'completed'] as const;
 
 /**

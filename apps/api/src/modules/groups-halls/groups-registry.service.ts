@@ -1,3 +1,4 @@
+import { myCoachIds, myGroupWhere } from '../tasks/accounting-scope.js';
 import { Injectable } from '@nestjs/common';
 import {
   PERMISSIONS,
@@ -132,6 +133,8 @@ export class GroupsRegistryService {
           q.status ? { status: q.status } : { status: 'ACTIVE' },
           q.branchId ? { branchId: q.branchId } : {},
           q.coachId ? { coachId: q.coachId } : {},
+          // У1: только сужение по закреплениям отдела учёта; область прав — `scopeWhere` выше.
+          q.mine ? myGroupWhere(await myCoachIds(this.prisma, ctx.userId)) : {},
           q.directionId ? { directionId: q.directionId } : {},
           q.level ? { OR: [{ level: q.level }, { additionalLevels: { has: q.level } }] } : {},
           search

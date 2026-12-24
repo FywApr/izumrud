@@ -461,7 +461,7 @@ describe('аудит', () => {
     );
     renderWithAuth('/checklists/audits/run-1', auth(AUDITOR));
     expect(await screen.findByTestId('rating-note')).toHaveTextContent(
-      'Методика не утверждена — рейтинг не рассчитывается',
+      'Рейтинг пока не рассчитывается: методика ещё не утверждена',
     );
     expect(screen.getByTestId('critical-open')).toHaveTextContent(
       'Открытые критические нарушения: 1',
@@ -882,7 +882,7 @@ describe('нарушения', () => {
       '/franchise/org-1?tab=audits',
     );
     expect(screen.getByTestId('rating-note')).toHaveTextContent(
-      'Методика не утверждена — рейтинг не рассчитывается',
+      'Рейтинг пока не рассчитывается: методика ещё не утверждена',
     );
   });
 });

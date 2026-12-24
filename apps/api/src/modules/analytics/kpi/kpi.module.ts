@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { BranchesModule } from '../../branches/branches.module.js';
 import { FinanceModule } from '../../finance/finance.module.js';
 import { AnalyticsModule } from '../analytics.module.js';
+import { ScheduleModule } from '../../schedule/schedule.module.js';
 import { ReportsModule } from '../reports/reports.module.js';
 import { CapacityRankingService } from './capacity-ranking.service.js';
 import { KpiChildDrillService } from './child-drill.service.js';
@@ -19,7 +20,7 @@ import { TrialsAnalyticsService } from './trials-analytics.service.js';
  * `ReportEngineService` (каталог), `ClientWorkMetricsService`, `CoachMetricsService`, `CapacityService`.
  */
 @Module({
-  imports: [AnalyticsModule, ReportsModule, BranchesModule, FinanceModule],
+  imports: [AnalyticsModule, ReportsModule, BranchesModule, FinanceModule, ScheduleModule],
   controllers: [KpiController, KpiSnapshotsController],
   exports: [KpiDashboardService, KpiFinanceBlockService, TrialsAnalyticsService],
   providers: [

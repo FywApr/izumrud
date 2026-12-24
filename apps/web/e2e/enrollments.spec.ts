@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 
+import { fillNewParent, finishChildCreation, setChildIinAsAdmin } from './helpers';
 import { openSection } from './sections';
 
 /**
@@ -18,6 +19,7 @@ const randomName = (prefix: string) =>
 
 test('Дети → Карточка → Оформить абонемент → Условия → Сохранить → Услуга в карточке', async ({
   page,
+  request,
 }) => {
   test.skip(!operator.email, 'Задайте E2E_BRANCH_USER_*');
   const lastName = randomName('Абонемент');
@@ -33,8 +35,10 @@ test('Дети → Карточка → Оформить абонемент → 
   await page.getByLabel('Фамилия').first().fill(lastName);
   await page.getByLabel(/^Имя/).first().fill('Алина');
   await page.getByLabel('Дата рождения').fill('03.03.2018');
+  await fillNewParent(page, lastName);
   await page.getByTestId('child-submit').click();
-  await expect(page).toHaveURL(/\/children\/[0-9a-f-]{36}$/);
+  const childUrl = await finishChildCreation(page);
+  const childId = childUrl.split('/').pop()!;
 
   // Карточка → вкладка «Услуги» → «Оформить абонемент»
   await openSection(page, 'Услуги');
@@ -62,6 +66,21 @@ test('Дети → Карточка → Оформить абонемент → 
   await expect(
     quote.getByTestId('quote-context').getByText(/Нет действующего допуска/),
   ).toBeVisible();
+  // К2: ИИН обязателен для нового абонемента — вводится прямо в форме, если его ещё нет.
+  // К1: без ИИН абонемент оформить нельзя; у оператора нет права ввода ИИН — форма говорит об этом
+  // и блокирует оформление (проверка на сервере остаётся главной).
+  await expect(page.getByTestId('iin-gate-norights')).toBeVisible();
+  await expect(submit).toBeDisabled();
+  // ИИН проставляет сотрудник с правом children.iin.read; форму открываем заново и повторяем выбор.
+  await setChildIinAsAdmin(request, childId);
+  await page.reload();
+  await page.getByRole('combobox', { name: 'Группа' }).click();
+  await page.getByRole('option', { name: /Вт\/Чт/ }).click();
+  const days2 = page.getByRole('group', { name: 'Дни занятий' }).getByRole('checkbox');
+  await days2.nth(0).click();
+  await days2.nth(1).click();
+  await page.getByRole('radio', { name: /Групповой 2 раза/ }).click();
+  await expect(page.getByTestId('iin-gate')).toHaveCount(0);
   await expect(submit).toBeEnabled();
   await submit.click();
 
@@ -79,6 +98,7 @@ test('Дети → Карточка → Оформить абонемент → 
 
 test('Отчисление: закрываемые услуги, документы без утверждённого шаблона не создаются', async ({
   page,
+  request,
   isMobile,
 }) => {
   test.skip(!operator.email, 'Задайте E2E_BRANCH_USER_*');
@@ -94,10 +114,11 @@ test('Отчисление: закрываемые услуги, докумен�
   await page.getByLabel('Фамилия').first().fill(lastName);
   await page.getByLabel(/^Имя/).first().fill('Алина');
   await page.getByLabel('Дата рождения').fill('03.03.2018');
+  await fillNewParent(page, lastName);
   await page.getByTestId('child-submit').click();
-  await expect(page).toHaveURL(/\/children\/[0-9a-f-]{36}$/);
-  const childUrl = page.url();
+  const childUrl = await finishChildCreation(page);
 
+  await setChildIinAsAdmin(request, childUrl.split('/').pop()!);
   await page.goto(`${childUrl.replace(/\/children\//, '/enrollments/new?childId=')}`);
   await page.getByRole('combobox', { name: 'Группа' }).click();
   await page.getByRole('option', { name: /Вт\/Чт/ }).click();

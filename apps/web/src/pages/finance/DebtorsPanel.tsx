@@ -7,7 +7,7 @@ import {
   type DebtorRow,
 } from '@izumrud/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { MessageCircle, Phone } from 'lucide-react';
+import { Banknote, MessageCircle, Phone } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
@@ -15,6 +15,7 @@ import { DataTable, type DataTableColumn } from '@/components/common/DataTable';
 import { Pagination } from '@/components/common/Pagination';
 import { SearchInput } from '@/components/common/SearchInput';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { AddPaymentDialog } from '@/components/finance/AddPaymentDialog';
 import { Field, Money } from '@/components/finance/finance-ui';
 import { ruDay, useFinanceMessages } from '@/components/finance/finance-utils';
 import { FieldSelect } from '@/components/schedule/FieldSelect';
@@ -52,6 +53,7 @@ export function DebtorsPanel({ branchId }: { branchId?: string }) {
   const [minDebt, setMinDebt] = useState('');
   const [page, setPage] = useState(1);
   const [contactFor, setContactFor] = useState<DebtorRow | null>(null);
+  const [payFor, setPayFor] = useState<DebtorRow | null>(null);
   const q = {
     branchId,
     search,
@@ -195,12 +197,25 @@ export function DebtorsPanel({ branchId }: { branchId?: string }) {
       {
         id: 'actions',
         header: '',
-        cell: ({ row }) =>
-          can(PERMISSIONS.CLIENT_WORK_MANAGE) ? (
-            <Button size="sm" variant="outline" onClick={() => setContactFor(row.original)}>
-              {t.debtors.log}
-            </Button>
-          ) : null,
+        cell: ({ row }) => (
+          <div className="flex flex-wrap gap-1.5">
+            {can(PERMISSIONS.FINANCE_PAYMENTS_CREATE) ? (
+              <Button
+                size="sm"
+                onClick={() => setPayFor(row.original)}
+                aria-label={t.debtors.acceptPaymentFor(row.original.child.fullName)}
+              >
+                <Banknote className="size-3.5" aria-hidden />
+                {t.debtors.acceptPayment}
+              </Button>
+            ) : null}
+            {can(PERMISSIONS.CLIENT_WORK_MANAGE) ? (
+              <Button size="sm" variant="outline" onClick={() => setContactFor(row.original)}>
+                {t.debtors.log}
+              </Button>
+            ) : null}
+          </div>
+        ),
       },
     ],
     [t, can],
@@ -325,6 +340,12 @@ export function DebtorsPanel({ branchId }: { branchId?: string }) {
             />
           ) : undefined
         }
+      />
+      <AddPaymentDialog
+        open={payFor !== null}
+        onOpenChange={(o) => !o && setPayFor(null)}
+        child={payFor ? { id: payFor.child.id, fullName: payFor.child.fullName } : null}
+        {...(payFor ? { presetAmount: payFor.debt } : {})}
       />
       <Dialog open={contactFor !== null} onOpenChange={(o) => !o && setContactFor(null)}>
         <DialogContent>

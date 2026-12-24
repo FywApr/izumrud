@@ -18,6 +18,7 @@ import { Prisma, type IntegrationConnection } from '../../../generated/prisma/cl
 import type { AccessContext } from '../../access-control/access-context.js';
 import { AuditService } from '../../audit/audit.service.js';
 import { StorageProvidersService } from '../../storage/providers/storage-providers.service.js';
+import { Bitrix24SettingsService } from '../bitrix24/bitrix24-settings.service.js';
 import { CrmConnectionsService } from '../crm/crm-connections.service.js';
 import { CrmOutboxService } from '../crm/crm-outbox.service.js';
 import { redactSecrets } from '../crm/crm-adapter.js';
@@ -74,6 +75,7 @@ export class RegistryService {
     private readonly audit: AuditService,
     private readonly secrets: SecretBoxService,
     private readonly crm: CrmConnectionsService,
+    private readonly bitrix24: Bitrix24SettingsService,
     private readonly outbox: CrmOutboxService,
     private readonly storageProviders: StorageProvidersService,
   ) {}
@@ -129,9 +131,15 @@ export class RegistryService {
       if (['string', 'number', 'boolean'].includes(typeof v))
         settings[k] = v as string | number | boolean;
     const secrets =
-      provider === 'AMOCRM' || provider === 'FRANCHISE_API'
+      provider === 'AMOCRM' || provider === 'BITRIX24' || provider === 'FRANCHISE_API'
         ? c?.credentialsEncrypted
-          ? [{ key: 'accessToken', set: true as const, masked: '********' as const }]
+          ? [
+              {
+                key: provider === 'BITRIX24' ? 'restWebhookUrl' : 'accessToken',
+                set: true as const,
+                masked: '********' as const,
+              },
+            ]
           : []
         : Object.keys(this.decryptSecrets(c)).map((key) => ({
             key,
@@ -351,6 +359,16 @@ export class RegistryService {
         state: r.ok ? 'OK' : r.status === 'NOT_CONNECTED' ? 'NOT_AVAILABLE' : 'ERROR',
         status,
         message: r.error ?? 'Соединение установлено',
+        checkedAt: r.checkedAt,
+      };
+    }
+    if (provider === 'BITRIX24') {
+      const r = await this.bitrix24.checkAuthorized(user, organizationId, client);
+      return {
+        provider,
+        state: r.ok ? 'OK' : r.status === 'NOT_CONNECTED' ? 'NOT_AVAILABLE' : 'ERROR',
+        status: r.status === 'CONNECTED' ? 'ACTIVE' : r.status,
+        message: r.error ?? 'REST-доступ подтверждён',
         checkedAt: r.checkedAt,
       };
     }

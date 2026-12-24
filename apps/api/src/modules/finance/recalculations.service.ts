@@ -1,3 +1,4 @@
+import { myCoachIds, myServiceWhere } from '../tasks/accounting-scope.js';
 import { Injectable } from '@nestjs/common';
 import {
   PERMISSIONS,
@@ -35,6 +36,7 @@ import {
 import { D, Decimal, money, parseMoney } from './domain/money.js';
 import { FinanceCore, asDate, childView, dateOnly, person, today, ym } from './finance-core.js';
 import { FinanceOps } from './finance-ops.js';
+import { RECALC_READ_PERMISSIONS, canReadRecalc, recalcScopeWhere } from './recalc-scope.js';
 
 const RECALC_INCLUDE = {
   child: { select: { id: true, lastName: true, firstName: true, middleName: true, code: true } },
@@ -61,6 +63,17 @@ const ADJ_KIND = {
   INDIVIDUAL: 'RECALC_INDIVIDUAL',
   TRANSFER: 'RECALC_TRANSFER',
 } as const;
+
+/** Версия условий для расчёта месяца перевода (сохранённая или предполагаемая при предпросмотре). */
+export interface TransferCondition {
+  id: string;
+  validFrom: Date;
+  validTo: Date | null;
+  parentAmount: Prisma.Decimal;
+  tariffId: string;
+  coachId: string | null;
+  slots: { dayOfWeek: number }[];
+}
 
 const RULE_NOTICE: Record<RecalcKind, string | null> = {
   SICK: 'Формула суммы перерасчёта по справке и граница «10+ дней» не утверждены: сумму указывает согласующий',
@@ -297,7 +310,7 @@ export class RecalculationsService {
   /** Предпросмотр перерасчёта перевода (ТЗ 2.1.13, Google Docs) без движения денег. */
   async transferPreview(ctx: AccessContext, transferId: string): Promise<TransferRecalcPreview> {
     const t = await this.loadTransfer(transferId);
-    this.core.assertResource(ctx, PERMISSIONS.FINANCE_READ, {
+    this.assertRecalcReadable(ctx, {
       organizationId: t.service.organizationId,
       branchId: t.service.branchId,
     });
@@ -562,24 +575,28 @@ export class RecalculationsService {
 
   async list(
     ctx: AccessContext,
-    q: { childId?: string; branchId?: string; kind?: RecalcKind; status?: RecalcStatus },
+    q: {
+      childId?: string;
+      branchId?: string;
+      kind?: RecalcKind;
+      status?: RecalcStatus;
+      mine?: boolean;
+    },
   ): Promise<RecalcView[]> {
-    const s = ctx.scopeFilter(PERMISSIONS.FINANCE_READ);
-    if (s.kind === 'none') throw AppException.forbidden();
+    const scope = recalcScopeWhere(ctx);
+    if (!scope) throw AppException.forbidden();
+    // У1: «мои» — только сужение выборки по закреплениям отдела учёта (область прав выше не расширяется).
+    const mineWhere: Prisma.RecalculationRequestWhereInput = q.mine
+      ? { service: myServiceWhere(await myCoachIds(this.prisma, ctx.userId)) }
+      : {};
     const rows = await this.prisma.recalculationRequest.findMany({
       where: {
-        ...(s.kind === 'scoped'
-          ? {
-              OR: [
-                { organizationId: { in: s.organizationIds } },
-                { branchId: { in: s.branchIds } },
-              ],
-            }
-          : {}),
+        ...scope,
         ...(q.childId ? { childId: q.childId } : {}),
         ...(q.branchId ? { branchId: q.branchId } : {}),
         ...(q.kind ? { kind: q.kind } : {}),
         ...(q.status ? { status: q.status } : {}),
+        ...mineWhere,
       },
       include: RECALC_INCLUDE,
       orderBy: { createdAt: 'desc' },
@@ -588,13 +605,25 @@ export class RecalculationsService {
     return Promise.all(rows.map((r) => this.view(r)));
   }
 
+  /**
+   * Заявления на перерасчёт видны при finance.read, finance.charges.read или finance.recalc.request
+   * (отдел учёта без финансов видит только перерасчёты/начисления, но не платежи и счета).
+   */
+  private assertRecalcReadable(
+    ctx: AccessContext,
+    r: { organizationId: string; branchId: string | null },
+  ) {
+    if (!RECALC_READ_PERMISSIONS.some((p) => ctx.has(p))) throw AppException.forbidden();
+    if (!canReadRecalc(ctx, r)) throw AppException.notFound('Запись не найдена');
+  }
+
   async get(ctx: AccessContext, id: string): Promise<RecalcView> {
     const r = await this.prisma.recalculationRequest.findUnique({
       where: { id },
       include: RECALC_INCLUDE,
     });
     if (!r) throw AppException.notFound('Заявление не найдено');
-    this.core.assertResource(ctx, PERMISSIONS.FINANCE_READ, r);
+    this.assertRecalcReadable(ctx, r);
     return this.view(r);
   }
 
@@ -815,6 +844,28 @@ export class RecalculationsService {
   private async computeTransfer(
     t: Awaited<ReturnType<RecalculationsService['loadTransfer']>>,
   ): Promise<TransferRecalcPreview> {
+    const r = await this.computeTransferMonth({
+      transferId: t.id,
+      serviceId: t.serviceId,
+      transferDate: t.transferDate,
+      fromCondition: t.fromCondition,
+      toCondition: t.toCondition,
+    });
+    return { ...r, transferId: t.id };
+  }
+
+  /**
+   * Расчёт месяца перевода по двум версиям условий — единая формула и для проведённого перевода
+   * (`computeTransfer`), и для предпросмотра ДО перевода (`transferId = null`, ничего не пишется;
+   * Доработки 17.12.2026, ПР4).
+   */
+  async computeTransferMonth(t: {
+    transferId: string | null;
+    serviceId: string;
+    transferDate: Date;
+    fromCondition: TransferCondition;
+    toCondition: TransferCondition;
+  }): Promise<Omit<TransferRecalcPreview, 'transferId'>> {
     const date = dateOnly(t.transferDate);
     const month = monthStart(date);
     const end = monthEnd(month);
@@ -860,13 +911,14 @@ export class RecalculationsService {
       select: { id: true, number: true },
     });
     const [state] = charge ? await this.core.chargeStates(this.prisma, { id: charge.id }) : [];
-    const posted = await this.prisma.recalculationRequest.findFirst({
-      where: { transferId: t.id, status: 'APPROVED' },
-      select: { id: true },
-    });
+    const posted = t.transferId
+      ? await this.prisma.recalculationRequest.findFirst({
+          where: { transferId: t.transferId, status: 'APPROVED' },
+          select: { id: true },
+        })
+      : null;
     const difference = state ? (posted ? D(0) : r.total.sub(state.net)) : D(0);
     return {
-      transferId: t.id,
       month: ym(month),
       daysInMonth: daysInclusive(month, end),
       before,

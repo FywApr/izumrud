@@ -18,7 +18,7 @@ export const ruReports = {
   noLink: 'Отчёт доступен в соответствующем разделе системы',
   baseEmptyTitle: 'Нет доступных отчётов',
   baseEmptyText: 'Для вашей роли базовые отчёты не открыты. Обратитесь к администратору.',
-  methodNotApproved: 'Методика не утверждена',
+  methodNotApproved: 'Показатель пока не рассчитывается',
   basisLabel: 'Основание',
   searchPlaceholder: 'Поиск по названию отчёта',
   searchEmpty: 'Отчётов с таким названием нет',

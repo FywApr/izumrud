@@ -79,6 +79,8 @@ export interface TasksQuery {
   assigneeId?: string;
   overdue?: boolean;
   mine?: boolean;
+  /** У1: задачи по моим группам (закрепления учёта); отличается от `mine` (автор/исполнитель). */
+  myGroups?: boolean;
   page?: number;
   pageSize?: number;
 }

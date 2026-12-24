@@ -5,10 +5,11 @@ import {
   type DiscountInput,
   type ServiceDetail,
   type ServiceListItem,
+  type TransferPreviewInput,
 } from '@izumrud/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Info } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -33,16 +34,18 @@ import { accessBranchesApi } from '@/shared/api/children-api';
 import { enrollmentsApi, servicesApi } from '@/shared/api/enrollments-api';
 import { toApiError } from '@/shared/api/errors';
 import { useMessages } from '@/shared/i18n';
+import { useDebounced } from '@/shared/lib/use-debounced';
 import { ChildTimePicker } from './ChildTimePicker';
 import { DiscountFields } from './DiscountFields';
 import { SlotPicker } from './SlotPicker';
+import { TransferPreviewPanel } from './TransferPreviewPanel';
 import {
   EMPTY_CHILD_TIME,
   resolveChildTimes,
   stateFromConditionSlots,
   type ChildTimeState,
 } from './child-time';
-import { discountComplete } from './discount';
+import { discountComplete, discountServerErrors } from './discount';
 import { slotsSummary, todayAlmaty } from './schedule';
 
 interface DialogProps {
@@ -403,9 +406,13 @@ function ChangeConditionsForm({ service, onDone }: { service: ServiceDetail; onD
         <div className="grid gap-4 sm:grid-cols-2">
           <DiscountFields
             value={discount}
-            onChange={setDiscount}
+            onChange={(next) => {
+              if (mutation.isError) mutation.reset();
+              setDiscount(next);
+            }}
             childId={service.childId}
             category={service.category}
+            serverErrors={mutation.isError ? discountServerErrors(toApiError(mutation.error)) : {}}
           />
           <div className="space-y-3">
             <Field label={m.form.duration}>
@@ -490,19 +497,24 @@ export function TransferDialog({
   );
 }
 
-const KEEP = '__keep__';
-
 function TransferForm({ service, onDone }: { service: ServiceDetail; onDone: () => void }) {
   const m = useMessages().en;
+  const t = useMessages().mop.transfer;
   const refresh = useRefresh();
   const current = service.conditions.find((c) => c.validTo === null) ?? service.conditions[0]!;
   const [branchId, setBranchId] = useState(service.branch.id);
   const [coachId, setCoachId] = useState('');
   const [groupId, setGroupId] = useState('');
-  const [tariffChoice, setTariffChoice] = useState(KEEP);
-  const [slotIds, setSlotIds] = useState<string[]>([]);
+  // ПР3: null — значение по умолчанию с сервера (первый совместимый тариф, все дни группы).
+  const [tariffChoice, setTariffChoice] = useState<string | null>(null);
+  const [slotChoice, setSlotChoice] = useState<string[] | null>(null);
   const [childTime, setChildTime] = useState<ChildTimeState>(EMPTY_CHILD_TIME);
-  const [transferDate, setTransferDate] = useState(todayAlmaty());
+  // Дата перевода не раньше начала действующих условий: по умолчанию — max(сегодня, начало условий).
+  const minTransferDate = current.validFrom.slice(0, 10);
+  const [transferDate, setTransferDate] = useState(() => {
+    const today = todayAlmaty();
+    return today < minTransferDate ? minTransferDate : today;
+  });
   const [reason, setReason] = useState('');
   // ТЗ 2.1.13: ключ запроса формы — повторная отправка (двойное нажатие, повтор сети) не создаёт
   // второй перевод; сервер вернёт уже выполненный.
@@ -514,34 +526,64 @@ function TransferForm({ service, onDone }: { service: ServiceDetail; onDone: () 
     queryFn: () => accessBranchesApi.list(PERMISSIONS.SERVICES_TRANSFER),
   });
   const options = useQuery({
-    queryKey: ['enrollment-options', branchId, 'transfer', coachId, groupId, [...slotIds].sort()],
+    queryKey: ['enrollment-options', branchId, 'transfer', coachId, groupId],
     queryFn: () =>
       enrollmentsApi.options({
         branchId,
         ...(coachId ? { coachId } : {}),
-        ...(groupId ? { groupId, slotIds: [...slotIds].sort() } : {}),
+        ...(groupId ? { groupId } : {}),
       }),
     enabled: Boolean(branchId),
     placeholderData: keepPreviousData,
   });
   const group = options.data?.groups.find((g) => g.id === groupId) ?? null;
-  const tariffs = (options.data?.tariffs ?? []).filter((t) => t.category === service.category);
-  const keepTariff = tariffs.find((t) => t.id === current.tariff.id);
-  const tariff = tariffChoice === KEEP ? keepTariff : tariffs.find((t) => t.id === tariffChoice);
-  const selectedSlots = (group?.slots ?? []).filter((x) => slotIds.includes(x.id));
+
+  // ПР4: предпросмотр с задержкой — только чтение; тариф и дни не отправляются, пока не выбраны явно.
+  const targetReady = Boolean(branchId && transferDate && (withGroup ? groupId : coachId));
+  const previewBody: TransferPreviewInput = {
+    branchId,
+    ...(withGroup ? { groupId } : { coachId }),
+    ...(tariffChoice ? { tariffId: tariffChoice } : {}),
+    ...(slotChoice ? { slotIds: slotChoice } : {}),
+    transferDate,
+  };
+  const bodyKey = JSON.stringify(previewBody);
+  const debouncedKey = useDebounced(bodyKey, 350);
+  const debouncedBody = useMemo(
+    () => JSON.parse(debouncedKey) as TransferPreviewInput,
+    [debouncedKey],
+  );
+  const settled = debouncedKey === bodyKey;
+  const preview = useQuery({
+    queryKey: ['transfer-preview', service.id, debouncedBody],
+    queryFn: () => servicesApi.transferPreview(service.id, debouncedBody),
+    // Запрос уходит только по устоявшимся значениям формы (без устаревшего тела в момент ввода).
+    enabled: targetReady && settled && Boolean(debouncedBody.transferDate),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+  const defaults = preview.data?.defaults;
+  const effectiveTariffId = tariffChoice ?? defaults?.tariffId ?? '';
+  const effectiveSlotIds = slotChoice ?? defaults?.slotIds ?? [];
+  const tariff = options.data?.tariffs.find((x) => x.id === effectiveTariffId);
+  const compatibleTariffs = defaults?.compatibleTariffs ?? [];
+  const required =
+    compatibleTariffs.find((x) => x.id === effectiveTariffId)?.lessonsPerWeek ?? null;
+  const selectedSlots = (group?.slots ?? []).filter((x) => effectiveSlotIds.includes(x.id));
   const childTimes = resolveChildTimes(
     selectedSlots,
     tariff?.lessonDurationMinutes ?? current.tariffSnapshot.lessonDurationMinutes ?? null,
     childTime,
   );
+  const daysMismatch = withGroup && required !== null && effectiveSlotIds.length !== required;
 
   const mutation = useMutation({
     mutationFn: () =>
       servicesApi.transfer(service.id, {
         branchId,
         ...(withGroup ? { groupId } : { coachId }),
-        ...(tariffChoice !== KEEP ? { tariffId: tariffChoice } : {}),
-        slotIds: withGroup ? slotIds : [],
+        ...(effectiveTariffId ? { tariffId: effectiveTariffId } : {}),
+        slotIds: withGroup ? effectiveSlotIds : [],
         ...(withGroup && childTimes.length ? { childTimes } : {}),
         transferDate,
         reason: reason.trim(),
@@ -554,11 +596,26 @@ function TransferForm({ service, onDone }: { service: ServiceDetail; onDone: () 
     },
     onError: (error) => toast.error(toApiError(error).message),
   });
+  const previewOk =
+    targetReady &&
+    settled &&
+    preview.isSuccess &&
+    !preview.isFetching &&
+    !preview.isPlaceholderData;
   const valid =
     branchId &&
     transferDate &&
     reason.trim() &&
-    (withGroup ? groupId && slotIds.length > 0 : coachId);
+    (withGroup ? groupId && effectiveSlotIds.length > 0 : coachId) &&
+    !daysMismatch &&
+    previewOk;
+  const blockedHint = !targetReady
+    ? null
+    : preview.isError
+      ? t.blocked
+      : daysMismatch
+        ? t.daysMismatch.replace('{n}', String(required))
+        : null;
 
   return (
     <>
@@ -580,7 +637,8 @@ function TransferForm({ service, onDone }: { service: ServiceDetail; onDone: () 
                 setBranchId(v);
                 setCoachId('');
                 setGroupId('');
-                setSlotIds([]);
+                setTariffChoice(null);
+                setSlotChoice(null);
               }}
             >
               <SelectTrigger className="w-full" aria-label={m.form.branch}>
@@ -601,7 +659,8 @@ function TransferForm({ service, onDone }: { service: ServiceDetail; onDone: () 
               onValueChange={(v) => {
                 setCoachId(v);
                 setGroupId('');
-                setSlotIds([]);
+                setTariffChoice(null);
+                setSlotChoice(null);
                 setChildTime(EMPTY_CHILD_TIME);
               }}
             >
@@ -623,7 +682,8 @@ function TransferForm({ service, onDone }: { service: ServiceDetail; onDone: () 
                 value={groupId}
                 onValueChange={(v) => {
                   setGroupId(v);
-                  setSlotIds([]);
+                  setTariffChoice(null);
+                  setSlotChoice(null);
                   setChildTime(EMPTY_CHILD_TIME);
                 }}
               >
@@ -643,41 +703,48 @@ function TransferForm({ service, onDone }: { service: ServiceDetail; onDone: () 
             </Field>
           ) : null}
         </div>
-        <Field label={m.transferDialog.newTariff}>
-          <Select value={tariffChoice} onValueChange={setTariffChoice}>
-            <SelectTrigger className="w-full" aria-label={m.transferDialog.newTariff}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={KEEP}>
-                {m.transferDialog.keepTariff}: {current.tariff.name}
-                {group && keepTariff && !keepTariff.compatible
-                  ? ` — ${m.form.incompatible.toLowerCase()}`
-                  : ''}
-              </SelectItem>
-              {tariffs
-                .filter((t) => t.id !== current.tariff.id)
-                .map((t) => (
-                  <SelectItem key={t.id} value={t.id} disabled={Boolean(group) && !t.compatible}>
-                    {t.name}
+        {targetReady && compatibleTariffs.length > 0 ? (
+          <Field label={m.transferDialog.newTariff}>
+            <Select
+              value={effectiveTariffId}
+              onValueChange={(v) => {
+                setTariffChoice(v);
+                setSlotChoice(null);
+                setChildTime(EMPTY_CHILD_TIME);
+              }}
+            >
+              <SelectTrigger className="w-full" aria-label={m.transferDialog.newTariff}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {compatibleTariffs.map((x) => (
+                  <SelectItem key={x.id} value={x.id}>
+                    {x.name}
+                    {x.id === current.tariff.id
+                      ? ` (${m.transferDialog.keepTariff.toLowerCase()})`
+                      : ''}
                   </SelectItem>
                 ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        {group ? (
+              </SelectContent>
+            </Select>
+          </Field>
+        ) : null}
+        {group && defaults ? (
           <Field label={m.form.days}>
             <SlotPicker
               label={m.form.days}
               slots={group.slots}
-              value={slotIds}
-              onChange={setSlotIds}
-              required={tariff?.lessonsPerWeek ?? null}
+              value={effectiveSlotIds}
+              onChange={(v) => setSlotChoice(v)}
+              required={required}
               durationMinutes={tariff?.lessonDurationMinutes ?? null}
             />
+            {defaults.allGroupDaysSelected && slotChoice === null ? (
+              <p className="text-xs text-muted-foreground">{t.allDays}</p>
+            ) : null}
           </Field>
         ) : null}
-        {group ? (
+        {group && defaults ? (
           <ChildTimePicker
             slots={selectedSlots}
             tariffDuration={tariff?.lessonDurationMinutes ?? null}
@@ -686,7 +753,13 @@ function TransferForm({ service, onDone }: { service: ServiceDetail; onDone: () 
           />
         ) : null}
         <Field label={m.transferDialog.date} htmlFor="transfer-date">
-          <DateField clearable id="transfer-date" value={transferDate} onChange={setTransferDate} />
+          <DateField
+            clearable
+            id="transfer-date"
+            min={minTransferDate}
+            value={transferDate}
+            onChange={setTransferDate}
+          />
         </Field>
         <Field label={m.common.reason} htmlFor="transfer-reason">
           <Textarea
@@ -697,13 +770,40 @@ function TransferForm({ service, onDone }: { service: ServiceDetail; onDone: () 
             onChange={(e) => setReason(e.target.value)}
           />
         </Field>
-        <Notice>{m.detail.split}</Notice>
+        {targetReady ? (
+          <>
+            <TransferPreviewPanel
+              preview={preview.data}
+              loading={preview.isFetching || !settled}
+              error={preview.error}
+              onRetry={() => void preview.refetch()}
+            />
+            {defaults &&
+            (tariffChoice === null || slotChoice === null) &&
+            (defaults.usedDefaultTariff || defaults.usedDefaultSlots) ? (
+              <p className="text-xs text-muted-foreground" data-testid="transfer-defaults-note">
+                {t.defaults.replace('{tariff}', defaults.tariffName)}
+              </p>
+            ) : null}
+          </>
+        ) : (
+          <Notice>{m.detail.split}</Notice>
+        )}
+        {blockedHint ? (
+          <p role="status" className="text-xs text-destructive" data-testid="transfer-blocked">
+            {blockedHint}
+          </p>
+        ) : null}
       </div>
       <DialogFooter>
         <Button variant="outline" onClick={onDone}>
           {m.common.cancel}
         </Button>
-        <Button disabled={!valid || mutation.isPending} onClick={() => mutation.mutate()}>
+        <Button
+          disabled={!valid || mutation.isPending}
+          onClick={() => mutation.mutate()}
+          data-testid="transfer-submit"
+        >
           {m.transferDialog.submit}
         </Button>
       </DialogFooter>

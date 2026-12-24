@@ -128,8 +128,8 @@ export interface BasisOut {
  * Один элемент дельта-метода. Возвращает null, если нечего показывать (ничего не атрибутировано и не было учтено).
  *  - ставка не задана / способ ставки не поддержан → элемент без суммы (RATE_MISSING / RATE_MODE_UNSUPPORTED);
  *  - дельта > 0 → начисляется (поздняя оплата, оплата текущего месяца);
- *  - дельта < 0 (отзыв распределения после утверждения) → показывается, но не удерживается (Q-PAY-05):
- *    deferred_amount, считается «учтённым», чтобы не повторяться в следующих периодах.
+ *  - дельта < 0 (отзыв распределения после утверждения: перерасчёт, ручное перераспределение) → удержание
+ *    в месяце проведения (earned < 0, статус OK); возврат денег из остатка счёта базу не меняет.
  */
 export function computeBasisItem(input: BasisInput): BasisOut | null {
   const attributed = input.attributed;
@@ -164,16 +164,9 @@ export function computeBasisItem(input: BasisInput): BasisOut | null {
   const earnedTotal = attributed.isZero() ? ZERO : round2(attributed.mul(percent!).div(100));
   const delta = earnedTotal.sub(prior);
   if (delta.isZero() && !prior.isZero()) return null;
-  if (delta.lt(0)) {
-    return {
-      ...base,
-      ratePercent: percent,
-      earnedTotal,
-      earnedAmount: ZERO,
-      deferredAmount: delta,
-      status: 'RULE_NOT_APPROVED',
-    };
-  }
+  // З1 (17.12.2026, решение тех. лида): отзыв/перерасчёт уменьшает базу в месяце проведения: отрицательная
+  // дельта становится удержанием (earned < 0) в текущей открытой ведомости; утверждённые периоды не
+  // переписываются. Ограничение «итог тренера не ниже 0» — `limitReversals` (остаток переносится).
   return {
     ...base,
     ratePercent: percent,
@@ -182,6 +175,41 @@ export function computeBasisItem(input: BasisInput): BasisOut | null {
     deferredAmount: ZERO,
     status: 'OK',
   };
+}
+
+/**
+ * Итог базы тренера за месяц не опускается ниже 0 (Q-FB17-18, безопасное поведение): отрицательные элементы
+ * применяются, пока хватает положительных; неприменённый остаток НЕ записывается в `earned/deferred`, поэтому
+ * в следующем месяце дельта по тому же ключу снова будет отрицательной (перенос без отдельного механизма).
+ * Детерминированно: порядок по (месяц начисления, распределение, тренер).
+ */
+export function limitReversals(outs: readonly BasisOut[]): {
+  outs: BasisOut[];
+  carried: Decimal;
+} {
+  let available = sum(
+    outs.filter((o) => o.status === 'OK' && o.earnedAmount.gt(0)).map((o) => o.earnedAmount),
+  );
+  const order = (o: BasisOut) => `${o.chargePeriod}|${o.allocationId}|${o.coachId}`;
+  const result = new Map<BasisOut, BasisOut | null>();
+  let carried = ZERO;
+  for (const o of [...outs].sort((a, b) => order(a).localeCompare(order(b)))) {
+    if (!(o.status === 'OK' && o.earnedAmount.lt(0))) continue;
+    const want = o.earnedAmount.neg();
+    const applied = want.lte(available) ? want : available;
+    available = available.sub(applied);
+    carried = carried.add(want.sub(applied));
+    if (applied.eq(want)) continue;
+    result.set(o, applied.isZero() ? null : { ...o, earnedAmount: applied.neg() });
+  }
+  const out: BasisOut[] = [];
+  for (const o of outs) {
+    if (result.has(o)) {
+      const r = result.get(o);
+      if (r) out.push(r);
+    } else out.push(o);
+  }
+  return { outs: out, carried };
 }
 
 const KIND_LABEL = (b: CoachBlock | null) => (b ? PAYROLL_LINE_BLOCK_LABELS[b] : 'Вид занятия');
@@ -198,15 +226,22 @@ export function buildCoachLines(month: string, outs: readonly BasisOut[]): CalcL
     const current = o.chargePeriod === month;
     const prefix = current ? 'BASE' : 'PRIOR';
     const kind = o.block ?? 'UNMAPPED';
-    const suffix =
-      o.status === 'OK' ? '' : o.status === 'RULE_NOT_APPROVED' ? ':REVERSAL' : `:${o.status}`;
+    const deduction = o.status === 'OK' && o.earnedAmount.lt(0);
+    const suffix = deduction
+      ? ':DEDUCTION'
+      : o.status === 'OK'
+        ? ''
+        : o.status === 'RULE_NOT_APPROVED'
+          ? ':REVERSAL'
+          : `:${o.status}`;
     const key = `${prefix}:${kind}${suffix}`;
     let g = groups.get(key);
     if (!g) {
       const block: PayrollLineBlock = current ? (o.block ?? 'MAIN_GROUPS') : 'PRIOR_PERIOD';
       const prefixLabel = current ? '' : 'Прошлые периоды: ';
-      const label =
-        o.status === 'OK'
+      const label = deduction
+        ? `${prefixLabel}${KIND_LABEL(o.block)}: удержание за возвраты и перерасчёты`
+        : o.status === 'OK'
           ? `${prefixLabel}${KIND_LABEL(o.block)}`
           : o.status === 'RULE_NOT_APPROVED'
             ? `${prefixLabel}${KIND_LABEL(o.block)}: отозванная оплата (удержание не утверждено)`

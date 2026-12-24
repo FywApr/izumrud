@@ -13,6 +13,7 @@ import {
   type TestApp,
   createFranchiseOrganization,
 } from './support/test-app.js';
+import { giveIin } from './support/iin.js';
 
 const P = PERMISSIONS;
 /** Права филиального сотрудника: всё по услугам, кроме согласования и спецусловий. */
@@ -265,12 +266,28 @@ describe('Модуль «Зачисление и услуги» (integration)', 
   });
 
   async function createChild(lastName = 'Тестова', branchId = f.branchA1) {
-    return ok<{ id: string }>(
+    const created = await ok<{ id: string }>(
       as('admin')
         .post('/api/v1/children')
-        .send({ lastName, firstName: 'Алина', birthDate: '2018-04-10', status: 'TRIAL', branchId }),
+        .send({
+          lastName,
+          firstName: 'Алина',
+          birthDate: '2018-04-10',
+          status: 'TRIAL',
+          branchId,
+          newParent: {
+            parent: {
+              lastName,
+              firstName: 'Мама',
+              phone: `+7 700 400 ${String(Math.floor(Math.random() * 9000) + 1000)}`,
+            },
+            relationshipType: 'MOTHER',
+          },
+        }),
       201,
     );
+    await giveIin(t, created.id);
+    return created;
   }
 
   const enrollBody = (childId: string, overrides: Record<string, unknown> = {}) => ({

@@ -15,6 +15,7 @@ import { ruPayroll } from './ru.payroll';
 import { ruPayrollPay } from './ru.payroll-pay';
 import { ruAnalytics } from './ru.analytics';
 import { ruIntegrations } from './ru.integrations';
+import { ruBitrix24 } from './ru.bitrix24';
 import { ruLifecycle } from './ru.lifecycle';
 import { ruMyBase } from './ru.my-base';
 import { ruReports } from './ru.reports';
@@ -32,6 +33,10 @@ import { ruTimesheet } from './ru.timesheet';
 import { ruRoyalty } from './ru.royalty';
 import { ruWorkCalendar } from './ru.work-calendar';
 import { ruFranchiseGaps } from './ru.franchise-gaps';
+import { ruHome } from './ru.home';
+import { ruMop } from './ru.mop';
+import { ruDiscounts } from './ru.discounts';
+import { ruSalePay } from './ru.sale-payment';
 
 export const ru = {
   cp: ruChildren,
@@ -47,6 +52,7 @@ export const ru = {
   payPay: ruPayrollPay,
   an: ruAnalytics,
   crm: ruIntegrations,
+  bx: ruBitrix24,
   lc: ruLifecycle,
   mb: ruMyBase,
   rep: ruReports,
@@ -65,6 +71,10 @@ export const ru = {
   tsh: ruTimesheet,
   wcal: ruWorkCalendar,
   fg: ruFranchiseGaps,
+  mop: ruMop,
+  home: ruHome,
+  sp: ruSalePay,
+  disc: ruDiscounts,
   app: {
     name: 'IZUMRUD',
     tagline: 'Сеть школ гимнастики',
@@ -242,7 +252,6 @@ export const ru = {
     preparingTitle: 'Модуль готовится',
     preparingText:
       'Раздел будет доступен после реализации функций, перечисленных ниже. Данные и действия здесь пока не отображаются.',
-    tzReference: 'Пункты ТЗ',
   },
   dashboard: {
     greeting: 'Здравствуйте',
@@ -250,7 +259,7 @@ export const ru = {
     accessTitle: 'Ваш доступ',
     accessEmpty: 'Назначения доступа отсутствуют. Обратитесь к администратору системы.',
     systemTitle: 'Состояние системы',
-    modulesTitle: 'Модули первого этапа',
+    modulesTitle: 'Разделы системы',
     moduleStatusPreparing: 'Готовится',
     moduleStatusReady: 'Доступен',
     lastLogin: 'Последний вход',

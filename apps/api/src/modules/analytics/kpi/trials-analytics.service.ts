@@ -17,6 +17,7 @@ import { trialMetrics, type FirstSales, type TrialFact } from '../../schedule/tr
 import { addDays } from '../../schedule/schedule-time.js';
 import { ClientWorkMetricsService } from '../client-work-metrics.service.js';
 import { resolveScope, validatePeriod } from '../scope.js';
+import { RosterService } from '../../schedule/roster.service.js';
 import { uuidList } from '../sql-fragments.js';
 import { METHODOLOGY, cell, notConnectedCell, pendingCell, noAccessCell } from './kpi-core.js';
 import { sourceScope } from './kpi-scope.js';
@@ -57,6 +58,7 @@ export class TrialsAnalyticsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly clientWork: ClientWorkMetricsService,
+    private readonly roster: RosterService,
   ) {}
 
   /**
@@ -106,6 +108,14 @@ export class TrialsAnalyticsService {
       },
     });
     const now = new Date();
+    // ПО1 (ADR-088): «проведено» — по единому правилу (отмечены все дети состава), а не по времени.
+    const held = await this.roster.heldLessonIds(
+      this.prisma,
+      rows
+        .filter((r) => r.lesson.status === 'SCHEDULED' && r.lesson.endsAt <= now)
+        .map((r) => r.lessonId),
+      now,
+    );
     const sales = await this.prisma.serviceSale.findMany({
       where: {
         childId: { in: [...new Set(rows.map((r) => r.childId))] },
@@ -129,7 +139,7 @@ export class TrialsAnalyticsService {
         lessonId: r.lessonId,
         status: r.status as TrialStatus,
         lessonDate: dateOnly(r.lesson.date),
-        lessonHeld: r.lesson.status === 'SCHEDULED' && r.lesson.endsAt <= now,
+        lessonHeld: held.has(r.lessonId),
       },
       key: {
         day: [dateOnly(r.lesson.date), dateOnly(r.lesson.date)],

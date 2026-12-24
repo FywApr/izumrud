@@ -16,9 +16,9 @@ export function fill(template: string, values: Record<string, string | number>) 
 
 /** Группы чипов фильтра ленты: близкие по смыслу типы событий выбираются вместе. */
 export const FILTER_GROUPS = {
-  card: ['CHILD_CREATED', 'STATUS_CHANGED'],
+  card: ['CHILD_CREATED', 'STATUS_CHANGED', 'CARD_CHANGED'],
   trials: ['TRIAL_BOOKED', 'TRIAL_RESULT', 'TRIAL_FEEDBACK'],
-  services: ['SERVICE_SOLD', 'SERVICE_ENDED', 'SERVICE_TRANSFER'],
+  services: ['SERVICE_SOLD', 'SERVICE_ENDED', 'SERVICE_TRANSFER', 'RECALCULATION'],
   leave: ['EXPULSION', 'LEAVE_REASON'],
   finance: ['PAYMENT', 'DEBT_MONTH_END', 'VACATION_RECALC'],
   attendance: ['ATTENDANCE_MONTH'],

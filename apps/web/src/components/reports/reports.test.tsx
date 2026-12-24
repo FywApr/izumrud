@@ -273,7 +273,7 @@ beforeEach(() => {
 describe('report-utils', () => {
   it('unavailableLabel: «Методика не утверждена» без кода вопроса либо причина', () => {
     expect(unavailableLabel({ key: 'a', label: 'A', questionId: 'Q-AN-05', reason: 'r' }, ru)).toBe(
-      'Методика не утверждена',
+      'Показатель пока не рассчитывается',
     );
     expect(
       unavailableLabel(
@@ -362,7 +362,7 @@ describe('«Отчёты»: список базовых отчётов', () => {
       'href',
       '/finance',
     );
-    expect(screen.getByText('Методика не утверждена')).toBeInTheDocument();
+    expect(screen.getByText('Показатель пока не рассчитывается')).toBeInTheDocument();
     expect(screen.queryByText(/Q-FR-01a/)).toBeNull();
     expect(screen.queryByRole('link', { name: /Открыть: Роялти/ })).toBeNull();
     expect(screen.getByRole('link', { name: /Открыть: Оплаты за период/ })).toHaveAttribute(
@@ -582,7 +582,7 @@ describe('конструктор', () => {
     renderWithAuth('/reports/builder', auth());
     await chooseDataset();
     expect(screen.getByText('Маржа')).toBeInTheDocument();
-    expect(screen.getByText(/Методика не утверждена/)).toBeInTheDocument();
+    expect(screen.getByText(/Показатель пока не рассчитывается/)).toBeInTheDocument();
     expect(screen.queryByText(/Q-AN-05/)).toBeNull();
     expect(screen.getByText(/Реализуется отдельным пакетом/)).toBeInTheDocument();
   });

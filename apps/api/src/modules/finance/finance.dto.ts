@@ -1,8 +1,12 @@
+import { MineFlag } from '../tasks/accounting-scope.js';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  AWAITING_STATUSES,
   BANK_OPERATION_STATUSES,
   CHARGE_STATUSES,
   FINANCE_REPORTS,
+  PARTIAL_FIRST_MONTH_MODES,
+  PARTIAL_FIRST_MONTH_TRIGGERS,
   OBLIGATION_STATUSES,
   PAYMENT_SOURCES,
   RECALC_KINDS,
@@ -10,10 +14,13 @@ import {
   REFUND_BASES,
   REFUND_STATUSES,
   TARIFF_CATEGORIES,
+  type AwaitingStatus,
   type BankOperationStatus,
   type ChargeStatus,
   type FinanceReportKind,
   type ObligationStatus,
+  type PartialFirstMonthMode,
+  type PartialFirstMonthTrigger,
   type PaymentSource,
   type RecalcKind,
   type RecalcStatus,
@@ -135,10 +142,21 @@ export class CreatePaymentDto {
   @IsOptional()
   @IsUUID()
   taskId?: string;
+  @ApiPropertyOptional({
+    maxLength: 100,
+    description:
+      'Ф8: номер чека или перевода. Обязателен, если у способа оплаты requiresReference (400). Не уникален: повтор даёт warnings в ответе.',
+  })
+  @OptionalText(100)
+  externalReference?: string;
   @ApiProperty() requestKey!: string;
 }
 apply(CreatePaymentDto.prototype, 'amount', Money());
-apply(CreatePaymentDto.prototype, 'requestKey', RequestKey());
+apply(CreatePaymentDto.prototype, 'requestKey', [
+  ...RequestKey(),
+  // Префиксы зарезервированы под внутренние ключи оплаты при оформлении (`enr-…-pay`, `trial-…-pay`).
+  Matches(/^(?!(enr|trial)-)/i, { message: 'Ключ повтора формы: зарезервированный префикс' }),
+]);
 
 export class PaymentPreviewDto {
   @ApiProperty() @IsUUID() childId!: string;
@@ -193,6 +211,12 @@ export class PaymentMethodCreateDto {
   @ApiProperty() @IsUUID() organizationId!: string;
   @ApiProperty() @trim @IsString() @IsNotEmpty() @MaxLength(120) name!: string;
   @ApiPropertyOptional() @OptionalText(200) channel?: string;
+  @ApiPropertyOptional({
+    description: 'Ф8: номер чека/перевода обязателен при оплате этим способом',
+  })
+  @IsOptional()
+  @IsBoolean()
+  requiresReference?: boolean;
 }
 
 export class PaymentMethodUpdateDto {
@@ -208,6 +232,12 @@ export class PaymentMethodUpdateDto {
   @IsOptional()
   @IsIn(['ACTIVE', 'ARCHIVED'])
   status?: 'ACTIVE' | 'ARCHIVED';
+  @ApiPropertyOptional({
+    description: 'Ф8: номер чека/перевода обязателен при оплате этим способом',
+  })
+  @IsOptional()
+  @IsBoolean()
+  requiresReference?: boolean;
 }
 
 export class ManualChargeDto {
@@ -373,6 +403,14 @@ export class RecalcQueryDto {
   @IsOptional()
   @IsIn(RECALC_STATUSES)
   status?: RecalcStatus;
+  @ApiPropertyOptional({
+    description:
+      'true — только мои: тренеры из закреплений отдела учёта (У1; фильтр, не граница доступа — область прав не расширяется)',
+  })
+  @MineFlag
+  @IsOptional()
+  @IsBoolean()
+  mine?: boolean;
 }
 
 export class DebtorQueryDto extends PageQueryDto {
@@ -447,6 +485,53 @@ export class FinanceSettingsDto {
   @IsOptional()
   @IsBoolean()
   autoOffsetOnAccrual?: boolean;
+}
+
+/** Ф2/А1: режим первого неполного месяца и напоминание продавцу (PATCH /finance/settings). */
+export class FinanceSettingsPatchDto {
+  @ApiProperty() @IsUUID() organizationId!: string;
+  @ApiPropertyOptional({
+    enum: PARTIAL_FIRST_MONTH_MODES,
+    description:
+      'PRORATE — ТЗ 2.2.5 (по умолчанию); FULL_THEN_RECALC — полная цена, затем перерасчёт',
+  })
+  @IsOptional()
+  @IsIn(PARTIAL_FIRST_MONTH_MODES)
+  partialFirstMonthMode?: PartialFirstMonthMode;
+  @ApiPropertyOptional({
+    enum: PARTIAL_FIRST_MONTH_TRIGGERS,
+    nullable: true,
+    description: 'Обязателен для FULL_THEN_RECALC',
+  })
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsIn(PARTIAL_FIRST_MONTH_TRIGGERS)
+  partialFirstMonthTrigger?: PartialFirstMonthTrigger | null;
+  @ApiPropertyOptional({
+    description: 'Напоминание продавцу о неоплаченных абонементах (по умолчанию выключено)',
+  })
+  @IsOptional()
+  @IsBoolean()
+  awaitingReminderEnabled?: boolean;
+  @ApiPropertyOptional({ example: '18:00', description: 'Время напоминания, Asia/Almaty (ЧЧ:ММ)' })
+  @IsOptional()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Время в формате ЧЧ:ММ' })
+  awaitingReminderTime?: string;
+}
+
+export class AwaitingPaymentQueryDto extends PageQueryDto {
+  @ApiPropertyOptional() @IsOptional() @IsUUID() branchId?: string;
+  @ApiPropertyOptional({
+    description: 'Только мои: продавец абонемента = текущий пользователь (Q-FB17-12)',
+  })
+  @IsOptional()
+  @Bool
+  @IsBoolean()
+  mine?: boolean;
+  @ApiPropertyOptional({ enum: AWAITING_STATUSES })
+  @IsOptional()
+  @IsIn(AWAITING_STATUSES)
+  status?: AwaitingStatus;
 }
 
 export class MassRecalcPreviewDto {

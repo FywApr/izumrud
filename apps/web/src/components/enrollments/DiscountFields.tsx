@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { discountMissing, type DiscountServerErrors } from './discount';
 import { childrenApi, parentsApi } from '@/shared/api/children-api';
 import { useAuth } from '@/shared/auth/auth-context';
 import { useMessages } from '@/shared/i18n';
@@ -42,18 +43,34 @@ function useRelatives(childId: string | null) {
   });
 }
 
+function FieldError({ id, children }: { id: string; children: string }) {
+  return (
+    <p id={id} className="text-xs text-destructive">
+      {children}
+    </p>
+  );
+}
+
 interface DiscountFieldsProps {
   value: DiscountInput;
   onChange: (value: DiscountInput) => void;
   childId: string | null;
   category: TariffCategory | null;
+  /** Ошибки сервера по полям `discount.*` (400 VALIDATION_ERROR). */
+  serverErrors?: DiscountServerErrors;
 }
 
 /**
  * Скидка и обязательные поля по её виду (ТЗ 2.1.11). Ставки и ограничения проверяет сервер;
  * здесь — только подсказки, чтобы не отправлять заведомо неполные данные.
  */
-export function DiscountFields({ value, onChange, childId, category }: DiscountFieldsProps) {
+export function DiscountFields({
+  value,
+  onChange,
+  childId,
+  category,
+  serverErrors = {},
+}: DiscountFieldsProps) {
   const m = useMessages().en;
   const { can } = useAuth();
   const rule = DISCOUNT_RULES[value.type];
@@ -64,6 +81,12 @@ export function DiscountFields({ value, onChange, childId, category }: DiscountF
       (!DISCOUNT_RULES[t].special || can(PERMISSIONS.SERVICES_DISCOUNT_SPECIAL)) &&
       (!voucher || t === 'NONE'),
   );
+  const missing = discountMissing(value);
+  const err = (f: ReturnType<typeof discountMissing>[number]) =>
+    missing.includes(f) || Boolean(serverErrors[f]);
+  const text = (f: ReturnType<typeof discountMissing>[number], fallback: string) =>
+    missing.includes(f) ? fallback : (serverErrors[f] ?? fallback);
+  const typeError = serverErrors.type ?? serverErrors.basisId;
   const set = (patch: Partial<DiscountInput>) => onChange({ ...value, ...patch });
 
   return (
@@ -74,7 +97,12 @@ export function DiscountFields({ value, onChange, childId, category }: DiscountF
           value={value.type}
           onValueChange={(type) => onChange({ type: type as DiscountType })}
         >
-          <SelectTrigger className="w-full" aria-label={m.form.discount}>
+          <SelectTrigger
+            className="w-full"
+            aria-label={m.form.discount}
+            aria-invalid={typeError ? true : undefined}
+            aria-describedby={typeError ? 'discount-type-error' : undefined}
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -85,6 +113,7 @@ export function DiscountFields({ value, onChange, childId, category }: DiscountF
             ))}
           </SelectContent>
         </Select>
+        {typeError ? <FieldError id="discount-type-error">{typeError}</FieldError> : null}
         {rule.fixedPercent ? (
           <p className="text-xs text-muted-foreground">
             {m.discountFields.fixed(rule.fixedPercent)}
@@ -106,8 +135,15 @@ export function DiscountFields({ value, onChange, childId, category }: DiscountF
             inputMode="decimal"
             placeholder="10"
             value={value.percent ?? ''}
+            aria-invalid={err('percent') || undefined}
+            aria-describedby={err('percent') ? 'discount-percent-error' : undefined}
             onChange={(e) => set({ percent: e.target.value.replace(',', '.') })}
           />
+          {err('percent') ? (
+            <FieldError id="discount-percent-error">
+              {text('percent', m.discountFields.errPercent)}
+            </FieldError>
+          ) : null}
         </div>
       ) : null}
       {rule.requiresValidUntil ? (
@@ -117,8 +153,15 @@ export function DiscountFields({ value, onChange, childId, category }: DiscountF
             clearable
             id="discount-until"
             value={value.validUntil ?? ''}
+            aria-invalid={err('validUntil') || undefined}
+            aria-describedby={err('validUntil') ? 'discount-until-error' : undefined}
             onChange={(v) => set({ validUntil: v || undefined })}
           />
+          {err('validUntil') ? (
+            <FieldError id="discount-until-error">
+              {text('validUntil', m.discountFields.errValidUntil)}
+            </FieldError>
+          ) : null}
         </div>
       ) : null}
       {rule.requiresRelative ? (
@@ -131,7 +174,12 @@ export function DiscountFields({ value, onChange, childId, category }: DiscountF
               value={value.relativeChildId ?? ''}
               onValueChange={(relativeChildId) => set({ relativeChildId })}
             >
-              <SelectTrigger className="w-full" aria-label={m.discountFields.relative}>
+              <SelectTrigger
+                className="w-full"
+                aria-label={m.discountFields.relative}
+                aria-invalid={err('relativeChildId') || undefined}
+                aria-describedby={err('relativeChildId') ? 'discount-relative-error' : undefined}
+              >
                 <SelectValue placeholder="—" />
               </SelectTrigger>
               <SelectContent>
@@ -143,6 +191,11 @@ export function DiscountFields({ value, onChange, childId, category }: DiscountF
               </SelectContent>
             </Select>
           )}
+          {err('relativeChildId') && !(relatives.data && relatives.data.length === 0) ? (
+            <FieldError id="discount-relative-error">
+              {text('relativeChildId', m.discountFields.errRelative)}
+            </FieldError>
+          ) : null}
         </div>
       ) : null}
       {rule.requiresReason ? (
@@ -156,8 +209,15 @@ export function DiscountFields({ value, onChange, childId, category }: DiscountF
             rows={2}
             maxLength={500}
             value={value.reason ?? ''}
+            aria-invalid={err('reason') || undefined}
+            aria-describedby={err('reason') ? 'discount-reason-error' : undefined}
             onChange={(e) => set({ reason: e.target.value })}
           />
+          {err('reason') ? (
+            <FieldError id="discount-reason-error">
+              {text('reason', m.discountFields.errReason)}
+            </FieldError>
+          ) : null}
         </div>
       ) : null}
     </div>

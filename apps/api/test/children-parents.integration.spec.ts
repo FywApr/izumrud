@@ -50,12 +50,26 @@ describe('Модуль «Дети и родители» (integration)', () => {
     delete: (url: string) => http().delete(url).set('Authorization', `Bearer ${tokens[who]}`),
   });
 
+  // Доработки 17.12.2026, К1: родитель обязателен — по умолчанию создаётся новый (уникальный телефон).
+  let parentSeq = 0;
   const childBody = (overrides: Record<string, unknown> = {}) => ({
     lastName: 'Тестов',
     firstName: 'Тимур',
     birthDate: '2017-05-14',
     status: 'TRIAL',
     branchId: f.branchA1,
+    ...('existingParent' in overrides
+      ? {}
+      : {
+          newParent: {
+            parent: {
+              lastName: 'Родителев',
+              firstName: 'Автотест',
+              phone: `+7 700 111 ${String(1000 + ++parentSeq)}`,
+            },
+            relationshipType: 'MOTHER',
+          },
+        }),
     ...overrides,
   });
   const parentFields = (overrides: Record<string, unknown> = {}) => ({
@@ -612,7 +626,8 @@ describe('Модуль «Дети и родители» (integration)', () => {
         confirmDuplicate: true,
       })
       .expect(201);
-    expect(await t.prisma.parent.count()).toBe(2);
+    // К1: у каждого из четырёх детей свой новый родитель + два родителя, созданных напрямую.
+    expect(await t.prisma.parent.count()).toBe(6);
   });
 
   // 24

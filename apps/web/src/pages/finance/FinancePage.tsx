@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { FilterSelect } from '@/components/common/FilterSelect';
 import { KpiCard } from '@/components/common/KpiCard';
+import { ScrollableTabs } from '@/components/common/ScrollableTabs';
 import { PageHeader } from '@/components/common/PageHeader';
 import { AddPaymentDialog } from '@/components/finance/AddPaymentDialog';
 import { useFinanceBranches, useFinanceMessages } from '@/components/finance/finance-utils';
@@ -16,6 +17,7 @@ import { useAuth } from '@/shared/auth/auth-context';
 import { financeApi } from '@/shared/api/finance-api';
 import { todayInAlmaty } from '@/shared/lib/files';
 import { formatMoney } from '@/shared/lib/format';
+import { AwaitingPanel } from './AwaitingPanel';
 import { AccountsPanel, ObligationsPanel } from './AccountsPanels';
 import { ChargesPanel } from './ChargesPanel';
 import { DebtorsPanel } from './DebtorsPanel';
@@ -29,6 +31,7 @@ const ALL = '__all__';
 
 type TabKey =
   | 'payments'
+  | 'awaiting'
   | 'charges'
   | 'debtors'
   | 'accounts'
@@ -42,6 +45,7 @@ type TabKey =
 
 const TAB_PERMISSION: Record<TabKey, PermissionCode> = {
   payments: PERMISSIONS.FINANCE_READ,
+  awaiting: PERMISSIONS.FINANCE_READ,
   charges: PERMISSIONS.FINANCE_CHARGES_READ,
   debtors: PERMISSIONS.FINANCE_READ,
   accounts: PERMISSIONS.FINANCE_READ,
@@ -139,10 +143,11 @@ export function FinancePage() {
       ) : null}
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4" data-testid="finance-kpi">
         <KpiCard
-          title={t.kpi.payments}
-          value={s ? formatMoney(s.payments.amount) : null}
-          hint={s ? t.kpi.paymentsHint(s.payments.count) : undefined}
-          icon={Banknote}
+          title={t.kpi.debt}
+          value={s ? formatMoney(s.debt.amount) : null}
+          hint={s ? t.kpi.debtHint(s.debt.debtors) : undefined}
+          icon={Landmark}
+          tone="rose"
           loading={summary.isLoading}
         />
         <KpiCard
@@ -154,11 +159,10 @@ export function FinancePage() {
           loading={summary.isLoading}
         />
         <KpiCard
-          title={t.kpi.debt}
-          value={s ? formatMoney(s.debt.amount) : null}
-          hint={s ? t.kpi.debtHint(s.debt.debtors) : undefined}
-          icon={Landmark}
-          tone="rose"
+          title={t.kpi.payments}
+          value={s ? formatMoney(s.payments.amount) : null}
+          hint={s ? t.kpi.paymentsHint(s.payments.count) : undefined}
+          icon={Banknote}
           loading={summary.isLoading}
         />
         <KpiCard
@@ -179,10 +183,11 @@ export function FinancePage() {
         onValueChange={(v) => {
           const next = new URLSearchParams(params);
           next.set('tab', v);
+          if (v !== 'awaiting') next.delete('mine');
           setParams(next, { replace: true });
         }}
       >
-        <div className="-mx-1 overflow-x-auto px-1">
+        <ScrollableTabs activeKey={tab}>
           <TabsList variant="line" className="h-10 w-max border-b border-border/70 [&>button]:px-3">
             {visible.map((k) => (
               <TabsTrigger key={k} value={k} className="data-active:text-primary after:!bg-primary">
@@ -193,9 +198,12 @@ export function FinancePage() {
               </TabsTrigger>
             ))}
           </TabsList>
-        </div>
+        </ScrollableTabs>
         <TabsContent value="payments">
           {periodValid ? <PaymentsPanel {...filters} /> : null}
+        </TabsContent>
+        <TabsContent value="awaiting">
+          <AwaitingPanel branchId={branch} />
         </TabsContent>
         <TabsContent value="charges">
           <ChargesPanel branchId={branch} />

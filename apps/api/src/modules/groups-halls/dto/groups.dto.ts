@@ -1,3 +1,4 @@
+import { MineFlag } from '../../tasks/accounting-scope.js';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { TRAINING_LEVELS, type TrainingLevel } from '@izumrud/shared';
 import { Transform, Type } from 'class-transformer';
@@ -239,6 +240,14 @@ export class GroupRegistryQueryDto {
   @IsOptional()
   @IsIn(STATUSES)
   status?: (typeof STATUSES)[number];
+  @ApiPropertyOptional({
+    description:
+      'true — только мои: тренеры из закреплений отдела учёта (У1; фильтр, не граница доступа — область прав не расширяется)',
+  })
+  @MineFlag
+  @IsOptional()
+  @IsBoolean()
+  mine?: boolean;
   @ApiPropertyOptional({ enum: SORTS }) @IsOptional() @IsIn(SORTS) sort?: (typeof SORTS)[number];
   @ApiPropertyOptional({ enum: ['asc', 'desc'] }) @IsOptional() @IsIn(['asc', 'desc']) order?:
     'asc' | 'desc';

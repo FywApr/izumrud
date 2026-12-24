@@ -9,7 +9,12 @@
  */
 import path from 'node:path';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PERMISSION_CATALOG, ROLE_CODES, ROLE_LABELS } from '@izumrud/shared';
+import {
+  ACCOUNTING_ROLE_PERMISSIONS,
+  PERMISSION_CATALOG,
+  ROLE_CODES,
+  ROLE_LABELS,
+} from '@izumrud/shared';
 import argon2 from 'argon2';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { ARGON2_OPTIONS, PASSWORD_MIN_LENGTH } from '../src/modules/auth/password.service.js';
@@ -56,11 +61,29 @@ async function main(): Promise<void> {
         });
       }
 
+      // Д1 (17.12.2026): разрешения «Отдела учёта» выдаются только при первом создании роли — дальнейшие
+      // правки редактором ролей seed не перетирает. Роль никому не назначается.
+      const accountingExisted = await tx.role.findUnique({
+        where: { code: 'accounting' },
+        select: { id: true },
+      });
       for (const code of ROLE_CODES) {
         await tx.role.upsert({
           where: { code },
           create: { code, name: ROLE_LABELS[code], isSystem: true },
           update: { name: ROLE_LABELS[code], isSystem: true },
+        });
+      }
+
+      if (!accountingExisted) {
+        const accounting = await tx.role.findUniqueOrThrow({ where: { code: 'accounting' } });
+        const perms = await tx.permission.findMany({
+          where: { code: { in: [...ACCOUNTING_ROLE_PERMISSIONS] } },
+          select: { id: true },
+        });
+        await tx.rolePermission.createMany({
+          data: perms.map((p) => ({ roleId: accounting.id, permissionId: p.id })),
+          skipDuplicates: true,
         });
       }
 
@@ -108,6 +131,25 @@ async function main(): Promise<void> {
         console.log(`Пароль администратора ${adminEmail} обновлён, активные сессии отозваны`);
       } else {
         console.log(`Администратор ${adminEmail} уже существует — пароль не изменён`);
+      }
+
+      // Ф8 (Доработки 17.12.2026): ручной способ оплаты «Kaspi» с обязательным номером перевода — по
+      // одному на организацию, идемпотентно (по названию). Платежи и прочие способы не затрагиваются;
+      // автосверки с банком нет. Признак у существующих способов (карта/терминал) выставляет администратор.
+      for (const org of await tx.organization.findMany({ select: { id: true } })) {
+        const exists = await tx.paymentMethod.findFirst({
+          where: { organizationId: org.id, name: 'Kaspi' },
+          select: { id: true },
+        });
+        if (!exists)
+          await tx.paymentMethod.create({
+            data: {
+              organizationId: org.id,
+              name: 'Kaspi',
+              channel: 'Перевод Kaspi (ручной ввод)',
+              requiresReference: true,
+            },
+          });
       }
 
       const now = new Date();

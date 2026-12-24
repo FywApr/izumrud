@@ -20,6 +20,11 @@ const LINKS: {
     permission: PERMISSIONS.INTEGRATIONS_CRM_CONFIGURE,
   },
   {
+    key: 'bitrix24',
+    path: '/settings/integrations/bitrix24',
+    permission: PERMISSIONS.INTEGRATIONS_CRM_CONFIGURE,
+  },
+  {
     key: 'journal',
     path: '/settings/integrations/log',
     permission: PERMISSIONS.INTEGRATIONS_CRM_LOG_READ,

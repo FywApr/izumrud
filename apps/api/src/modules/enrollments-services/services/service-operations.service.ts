@@ -6,6 +6,7 @@ import {
   type ChangeRequestStatus,
   type ExpelResult,
   type PermissionCode,
+  type SaleType,
   type ServiceDetail,
 } from '@izumrud/shared';
 import { AppException } from '../../../common/errors/app.exception.js';
@@ -21,6 +22,7 @@ import { addDays, plannedEndDate } from '../domain/enrollment-rules.js';
 import { ConditionBuilder, conditionData } from './condition-builder.js';
 import { NotificationsService } from '../../notifications/notifications.service.js';
 import { EnrollmentsService } from './enrollments.service.js';
+import { FamilyDiscountService } from '../discounts/family-discount.service.js';
 import { ExpulsionsService } from './expulsions.service.js';
 import { ServiceSupport, proposedOf } from './service-support.js';
 import type {
@@ -50,6 +52,7 @@ export class ServiceOperationsService {
     private readonly enrollments: EnrollmentsService,
     private readonly expulsions: ExpulsionsService,
     private readonly notifications: NotificationsService,
+    private readonly familyDiscount: FamilyDiscountService,
   ) {}
 
   private assertDate(value: string, label: string) {
@@ -238,6 +241,9 @@ export class ServiceOperationsService {
         );
       return { closed: active.map((s) => s.id), expulsionId: expulsion.id };
     });
+    // С2: у брата/сестры с «Семейной» скидкой — заявка на снятие со следующего месяца и задача учётнику.
+    // Идемпотентно и не блокирует отчисление: сбой повторит фоновое задание.
+    await this.familyDiscount.process({ relativeChildId: childId }).catch(() => undefined);
     // Документы — после фиксации отчисления (PDF в хранилище вне транзакции БД).
     await this.expulsions.generateDocuments(ctx, user, expulsionId, client);
     return {
@@ -289,47 +295,13 @@ export class ServiceOperationsService {
       if (open > 0)
         throw AppException.conflict('По услуге есть незавершённая заявка на изменение условий');
 
-      const tariffId = dto.tariffId ?? current.tariffId;
-      const samePlace = target.id === current.branchId && (dto.groupId ?? null) === current.groupId;
-      if (samePlace && (dto.coachId ?? current.coachId) === current.coachId)
-        throw AppException.badRequest('Выберите другую группу, тренера или филиал');
-
-      const built = await this.builder.build(tx, {
-        child: { id: service.childId, organizationId: service.organizationId },
-        branchId: target.id,
-        groupId: dto.groupId ?? null,
-        coachId: dto.coachId ?? null,
-        tariffId,
-        slotIds: dto.slotIds,
-        childTimes: dto.childTimes,
-        payment: {
-          type: current.paymentType,
-          surchargeOptionId: current.surchargeOptionId,
-          carried: true,
-        },
-        validFrom: dto.transferDate,
-        priceDate: dto.transferDate,
-        durationMonths: current.durationMonths,
-        discount: { type: current.discountType },
-        saleType: service.saleType,
-        serviceId: id,
-        // Тот же тариф в том же филиале — цена не меняется; иначе — цена на дату перевода.
-        keepPrice:
-          tariffId === current.tariffId && target.id === current.branchId
-            ? {
-                priceVersionId: current.priceVersionId,
-                basePrice: current.basePrice,
-                surchargeAmount: current.surchargeAmount,
-              }
-            : null,
-        // ТЗ 2.1.13: действующая скидка переносится автоматически.
-        carriedDiscount: this.carried(current),
-        canGrantSpecial: true,
-      });
-      if (built.tariff.category !== service.category)
-        throw AppException.badRequest(
-          'Категория тарифа при переводе не меняется — оформите новую услугу',
-        );
+      const { built, tariffId } = await this.buildTransferCondition(
+        tx,
+        { ...service, id },
+        current,
+        target.id,
+        dto,
+      );
 
       const next = await this.replaceCondition(tx, current, {
         kind: 'TRANSFER',
@@ -405,6 +377,72 @@ export class ServiceOperationsService {
       );
     });
     return this.enrollments.get(ctx, id);
+  }
+
+  /**
+   * Новые условия при переводе (ТЗ 2.1.13): единая серверная проверка для перевода и предпросмотра.
+   * Тариф должен быть совместим с группой назначения, дни — выбраны по расписанию группы
+   * (число дней = занятий в неделю по тарифу); иначе 400 с понятным сообщением.
+   */
+  async buildTransferCondition(
+    db: Tx | PrismaService,
+    service: {
+      id: string;
+      childId: string;
+      organizationId: string;
+      saleType: SaleType | null;
+      category: string;
+    },
+    current: Condition,
+    targetBranchId: string,
+    dto: Pick<
+      TransferDto,
+      'groupId' | 'coachId' | 'tariffId' | 'slotIds' | 'childTimes' | 'transferDate'
+    >,
+  ) {
+    const tariffId = dto.tariffId ?? current.tariffId;
+    const samePlace =
+      targetBranchId === current.branchId && (dto.groupId ?? null) === current.groupId;
+    if (samePlace && (dto.coachId ?? current.coachId) === current.coachId)
+      throw AppException.badRequest('Выберите другую группу, тренера или филиал');
+
+    const built = await this.builder.build(db, {
+      child: { id: service.childId, organizationId: service.organizationId },
+      branchId: targetBranchId,
+      groupId: dto.groupId ?? null,
+      coachId: dto.coachId ?? null,
+      tariffId,
+      slotIds: dto.slotIds,
+      childTimes: dto.childTimes,
+      payment: {
+        type: current.paymentType,
+        surchargeOptionId: current.surchargeOptionId,
+        carried: true,
+      },
+      validFrom: dto.transferDate,
+      priceDate: dto.transferDate,
+      durationMonths: current.durationMonths,
+      discount: { type: current.discountType },
+      saleType: service.saleType,
+      serviceId: service.id,
+      // Тот же тариф в том же филиале — цена не меняется; иначе — цена на дату перевода.
+      keepPrice:
+        tariffId === current.tariffId && targetBranchId === current.branchId
+          ? {
+              priceVersionId: current.priceVersionId,
+              basePrice: current.basePrice,
+              surchargeAmount: current.surchargeAmount,
+            }
+          : null,
+      // ТЗ 2.1.13: действующая скидка переносится автоматически.
+      carriedDiscount: this.carried(current),
+      canGrantSpecial: true,
+    });
+    if (built.tariff.category !== service.category)
+      throw AppException.badRequest(
+        'Категория тарифа при переводе не меняется — оформите новую услугу',
+      );
+    return { built, tariffId };
   }
 
   private carried(c: Condition) {

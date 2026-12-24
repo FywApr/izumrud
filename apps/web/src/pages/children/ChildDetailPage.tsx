@@ -1,7 +1,9 @@
-import type { ChildDetail } from '@izumrud/shared';
-import { useQuery } from '@tanstack/react-query';
-import { useSearchParams, useParams } from 'react-router';
+import { PERMISSIONS, type ChildDetail } from '@izumrud/shared';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useNavigate, useSearchParams, useParams } from 'react-router';
 import { HistoryList } from '@/components/children-parents/HistoryList';
+import { TrialBookDialog } from '@/components/schedule/TrialBookDialog';
 import { ErrorState } from '@/components/common/ErrorState';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -16,6 +18,8 @@ import { ChildDocumentsTab } from './detail/ChildDocumentsTab';
 import { ChildEditDialog, ChildGeneralTab } from './detail/ChildGeneralTab';
 import { ChildAttendanceTab, ChildExtraTab, ChildFinanceTab } from './detail/ChildIntegrationTabs';
 import { ChildParentsTab } from './detail/ChildParentsTab';
+import { ChildTrialsPanel, EnrollChooserDialog, NextStepDialog } from './detail/ChildMopFlow';
+import { enrollmentHref } from './detail/mop-hooks';
 import { ChildServicesTab } from './detail/ChildServicesTab';
 import { ChildTasksTab } from './detail/ChildTasksTab';
 import { ChildSidePanel } from './detail/ChildSidePanel';
@@ -34,7 +38,6 @@ const TABS = [
   'tasks',
   'comments',
   'history',
-  'lifecycle',
   'extra',
 ] as const;
 type TabKey = (typeof TABS)[number];
@@ -43,11 +46,17 @@ type TabKey = (typeof TABS)[number];
 export function ChildDetailPage() {
   const m = useMessages();
   const { can } = useAuth();
+  const queryClient = useQueryClient();
   const { id = '' } = useParams();
   const [params, setParams] = useSearchParams();
-  const tabParam = params.get('tab');
+  const navigate = useNavigate();
+  const [trialOpen, setTrialOpen] = useState(false);
+  const [enrollOpen, setEnrollOpen] = useState(false);
+  // Д3: вкладка «Жизненный цикл» объединена с «Историей»; старые ссылки ведут в «Историю».
+  const tabParam = params.get('tab') === 'lifecycle' ? 'history' : params.get('tab');
   const tab: TabKey = TABS.includes(tabParam as TabKey) ? (tabParam as TabKey) : 'general';
   const editOpen = params.get('edit') === '1';
+  const nextOpen = params.get('next') === '1';
 
   const setParam = (key: string, value: string | null) =>
     setParams(
@@ -80,10 +89,13 @@ export function ChildDetailPage() {
   }
   const data = child.data;
   const showLifecycle = canSeeLifecycleTab(can);
-  const visibleTabs = TABS.filter(
-    (key) =>
-      (key !== 'history' || data.abilities.readHistory) && (key !== 'lifecycle' || showLifecycle),
-  );
+  const showHistory = data.abilities.readHistory || showLifecycle;
+  const visibleTabs = TABS.filter((key) => key !== 'history' || showHistory);
+  const startEnroll = () => {
+    // Без права читать пробные выбирать не из чего — сразу в форму; иначе диалог выбора.
+    if (can(PERMISSIONS.TRIALS_READ)) setEnrollOpen(true);
+    else void navigate(enrollmentHref(data));
+  };
   const canEdit = data.abilities.update && data.status !== 'ARCHIVED';
 
   return (
@@ -91,10 +103,41 @@ export function ChildDetailPage() {
       <PageHeader
         title={m.cp.detail.title}
         actions={
-          <ChildActions child={data} onEdit={canEdit ? () => setParam('edit', '1') : undefined} />
+          <ChildActions
+            child={data}
+            onEdit={canEdit ? () => setParam('edit', '1') : undefined}
+            onBookTrial={() => setTrialOpen(true)}
+            onEnroll={startEnroll}
+          />
         }
       />
       <ChildSummary child={data} onOpenTab={openTab} />
+      <NextStepDialog
+        child={data}
+        open={nextOpen}
+        onClose={() => setParam('next', null)}
+        onBookTrial={() => {
+          setParam('next', null);
+          setTrialOpen(true);
+        }}
+        onEnroll={() => {
+          setParam('next', null);
+          startEnroll();
+        }}
+      />
+      {trialOpen ? (
+        <TrialBookDialog
+          open
+          onClose={() => setTrialOpen(false)}
+          child={{ id: data.id, fullName: data.fullName }}
+          branchId={data.branches[0]?.id}
+          onDone={() => {
+            void queryClient.invalidateQueries({ queryKey: ['children'] });
+            void queryClient.invalidateQueries({ queryKey: ['trials'] });
+          }}
+        />
+      ) : null}
+      <EnrollChooserDialog child={data} open={enrollOpen} onOpenChange={setEnrollOpen} />
       {canEdit ? (
         <ChildEditDialog
           child={data}
@@ -108,18 +151,21 @@ export function ChildDetailPage() {
           className="surface p-2 md:px-3 md:py-1"
           items={visibleTabs.map((key) => ({
             value: key,
-            label: key === 'lifecycle' ? m.lc.tab : m.cp.detail.tabs[key],
+            label: m.cp.detail.tabs[key],
           }))}
           value={tab}
           onValueChange={openTab}
           label={m.cp.detail.tabsLabel}
-          triggerClassName="h-11 px-3 text-[15px] font-medium text-muted-foreground after:!bottom-0 after:!h-[3px] after:rounded-full after:!bg-primary data-active:text-primary lg:px-4"
+          triggerClassName="h-11 px-3 text-sm font-medium text-muted-foreground after:!bottom-0 after:!h-[3px] after:rounded-full after:!bg-primary data-active:text-primary lg:px-2.5 xl:px-3 2xl:px-4 2xl:text-[15px]"
         />
 
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
           <div className="min-w-0">
             <TabsContent value="general">
-              <ChildGeneralTab child={data} onOpenTab={openTab} />
+              <div className="space-y-4">
+                <ChildTrialsPanel child={data} onBookTrial={() => setTrialOpen(true)} />
+                <ChildGeneralTab child={data} onOpenTab={openTab} />
+              </div>
             </TabsContent>
             <TabsContent value="services">
               <ChildServicesTab child={data} />
@@ -142,17 +188,17 @@ export function ChildDetailPage() {
             <TabsContent value="comments">
               <ChildCommentsTab child={data} />
             </TabsContent>
-            {data.abilities.readHistory ? (
+            {showHistory ? (
               <TabsContent value="history">
-                <HistoryList
-                  queryKey={['children', data.id, 'history', data.updatedAt]}
-                  load={(page) => childrenApi.history(data.id, page)}
-                />
-              </TabsContent>
-            ) : null}
-            {showLifecycle ? (
-              <TabsContent value="lifecycle">
-                <ChildLifecycleTab child={data} />
+                {showLifecycle ? (
+                  // Одна полная «История»: события жизненного цикла вместе с изменениями карточки.
+                  <ChildLifecycleTab child={data} />
+                ) : (
+                  <HistoryList
+                    queryKey={['children', data.id, 'history', data.updatedAt]}
+                    load={(page) => childrenApi.history(data.id, page)}
+                  />
+                )}
               </TabsContent>
             ) : null}
             <TabsContent value="extra">

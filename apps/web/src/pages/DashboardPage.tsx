@@ -1,31 +1,22 @@
-import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, ShieldCheck, Activity, Layers } from 'lucide-react';
+import { ArrowRight, ShieldCheck, Layers } from 'lucide-react';
 import { Link } from 'react-router';
 import { AccessAssignmentsList } from '@/components/app/AccessAssignmentsList';
+import { HomeWidgets } from '@/components/home/HomeWidgets';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
-import { healthApi } from '@/shared/api/endpoints';
 import { useAuth } from '@/shared/auth/auth-context';
 import { PLANNED_MODULES, type ModuleKey } from '@/shared/config/navigation';
 import { useMessages } from '@/shared/i18n';
 import { formatDateTime } from '@/shared/lib/format';
 
-const HEALTH_KEYS = ['database', 'redis', 'storage'] as const;
-
 /**
- * Главная. Показывает только реальные данные: профиль, доступ, состояние сервисов.
- * Операционные показатели появятся вместе с бизнес-модулями — без фиктивной статистики.
+ * Главная. Только реальные данные: рабочие виджеты под роль (Д5, из `GET /home/summary`),
+ * профиль и доступ. Без фиктивной статистики.
  */
 export function DashboardPage() {
   const m = useMessages();
   const { user } = useAuth();
-  const health = useQuery({
-    queryKey: ['health', 'ready'],
-    queryFn: healthApi.ready,
-    refetchInterval: 60_000,
-  });
 
   if (!user) return null;
 
@@ -45,43 +36,16 @@ export function DashboardPage() {
         }
       />
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+      <HomeWidgets />
+
+      <div className="grid gap-4">
+        <Card>
           <CardHeader className="flex flex-row items-center gap-2">
             <ShieldCheck className="size-5 text-primary" aria-hidden />
             <CardTitle className="text-base">{m.dashboard.accessTitle}</CardTitle>
           </CardHeader>
           <CardContent>
             <AccessAssignmentsList assignments={user.assignments} />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center gap-2">
-            <Activity className="size-5 text-primary" aria-hidden />
-            <CardTitle className="text-base">{m.dashboard.systemTitle}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ul className="space-y-3" data-testid="system-health">
-              {HEALTH_KEYS.map((key) => {
-                const status = health.data?.details[key]?.status;
-                return (
-                  <li key={key} className="flex items-center justify-between gap-3 text-sm">
-                    <span>{m.health[key]}</span>
-                    {health.isLoading ? (
-                      <Skeleton className="h-5 w-20" />
-                    ) : (
-                      <StatusBadge
-                        label={
-                          status === 'up' ? m.health.up : status ? m.health.down : m.health.unknown
-                        }
-                        tone={status === 'up' ? 'success' : status ? 'danger' : 'neutral'}
-                      />
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
           </CardContent>
         </Card>
       </div>
@@ -105,9 +69,6 @@ export function DashboardPage() {
                   aria-hidden
                 />
               </div>
-              <span className="text-xs text-muted-foreground">
-                {m.modules.tzReference} {PLANNED_MODULES[key].tz}
-              </span>
               <StatusBadge
                 label={
                   PLANNED_MODULES[key].ready

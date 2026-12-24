@@ -23,6 +23,7 @@ import {
   type TestApp,
   createFranchiseOrganization,
 } from './support/test-app.js';
+import { giveIin } from './support/iin.js';
 
 /**
  * Актуализация «Зачисление и услуги» по ТЗ ред. 1.1 (замечания от 14.11.2026): обязательные
@@ -277,7 +278,7 @@ describe('«Зачисление и услуги» по ТЗ ред. 1.1 (integr
   });
 
   async function createChild(lastName = 'Тестова') {
-    return ok<{ id: string; parents: { parentId: string }[] }>(
+    const created = await ok<{ id: string; parents: { parentId: string }[] }>(
       as('a1')
         .post('/api/v1/children')
         .send({
@@ -297,6 +298,8 @@ describe('«Зачисление и услуги» по ТЗ ред. 1.1 (integr
         }),
       201,
     );
+    await giveIin(t, created.id);
+    return created;
   }
 
   const enrollBody = (childId: string, overrides: Record<string, unknown> = {}) => ({

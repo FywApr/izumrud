@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 import { DataTable, type DataTableColumn } from '@/components/common/DataTable';
 import { FilterSelect } from '@/components/common/FilterSelect';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { MyGroupsToggle } from '@/components/accounting/MyGroupsToggle';
 import { Field, Money, MoneyInput } from '@/components/finance/finance-ui';
 import {
   RECALC_TONE,
@@ -45,7 +46,9 @@ export function RecalcsPanel({ childId }: { branchId?: string; childId?: string 
   const [kind, setKind] = useState(ALL);
   const [status, setStatus] = useState<string>(childId ? ALL : 'PENDING');
   const [deciding, setDeciding] = useState<RecalcView | null>(null);
+  const [mine, setMine] = useState(false);
   const q = {
+    mine: mine || undefined,
     childId,
     kind: kind === ALL ? undefined : (kind as RecalcKind),
     status: status === ALL ? undefined : (status as RecalcStatus),
@@ -172,6 +175,7 @@ export function RecalcsPanel({ childId }: { branchId?: string; childId?: string 
   );
   return (
     <div className="space-y-3 pt-3">
+      {childId ? null : <MyGroupsToggle value={mine} onChange={setMine} />}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <FilterSelect
           className="lg:w-full lg:max-w-none"

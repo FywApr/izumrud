@@ -39,6 +39,7 @@ export class PaymentMethodsService {
       name: r.name,
       channel: r.channel,
       status: r.status,
+      requiresReference: r.requiresReference,
       paymentsCount: r._count.payments,
       createdBy: r.createdBy,
       createdAt: r.createdAt.toISOString(),
@@ -49,7 +50,12 @@ export class PaymentMethodsService {
   async create(
     ctx: AccessContext,
     user: RequestUser,
-    dto: { organizationId: string; name: string; channel?: string | null },
+    dto: {
+      organizationId: string;
+      name: string;
+      channel?: string | null;
+      requiresReference?: boolean;
+    },
     client: ClientInfo,
   ) {
     if (
@@ -67,6 +73,7 @@ export class PaymentMethodsService {
             organizationId: dto.organizationId,
             name,
             channel: dto.channel?.trim() || null,
+            requiresReference: dto.requiresReference ?? false,
             createdById: user.id,
           },
         });
@@ -77,7 +84,12 @@ export class PaymentMethodsService {
             entityType: 'PaymentMethod',
             entityId: row.id,
             organizationId: dto.organizationId,
-            after: { name: row.name, channel: row.channel, status: row.status },
+            after: {
+              name: row.name,
+              channel: row.channel,
+              status: row.status,
+              requiresReference: row.requiresReference,
+            },
             client,
           },
           tx,
@@ -95,7 +107,12 @@ export class PaymentMethodsService {
     ctx: AccessContext,
     user: RequestUser,
     id: string,
-    dto: { name?: string; channel?: string | null; status?: 'ACTIVE' | 'ARCHIVED' },
+    dto: {
+      name?: string;
+      channel?: string | null;
+      status?: 'ACTIVE' | 'ARCHIVED';
+      requiresReference?: boolean;
+    },
     client: ClientInfo,
   ) {
     const row = await this.prisma.paymentMethod.findUnique({ where: { id } });
@@ -114,6 +131,7 @@ export class PaymentMethodsService {
     }
     if (dto.channel !== undefined) data.channel = dto.channel?.trim() || null;
     if (dto.status !== undefined) data.status = dto.status;
+    if (dto.requiresReference !== undefined) data.requiresReference = dto.requiresReference;
     try {
       return await this.prisma.$transaction(async (tx) => {
         const next = await tx.paymentMethod.update({ where: { id }, data });
@@ -124,8 +142,18 @@ export class PaymentMethodsService {
             entityType: 'PaymentMethod',
             entityId: id,
             organizationId: row.organizationId,
-            before: { name: row.name, channel: row.channel, status: row.status },
-            after: { name: next.name, channel: next.channel, status: next.status },
+            before: {
+              name: row.name,
+              channel: row.channel,
+              status: row.status,
+              requiresReference: row.requiresReference,
+            },
+            after: {
+              name: next.name,
+              channel: next.channel,
+              status: next.status,
+              requiresReference: next.requiresReference,
+            },
             client,
           },
           tx,

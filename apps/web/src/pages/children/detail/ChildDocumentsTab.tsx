@@ -61,23 +61,34 @@ function useRefresh(childId: string) {
   };
 }
 
-function UploadDialog({
+/** Типы, для которых срок действия обязателен (С1: удостоверение многодетной семьи). */
+const EXPIRY_REQUIRED: ChildDocumentType[] = ['LARGE_FAMILY_CERTIFICATE'];
+
+export function UploadDialog({
   child,
   open,
   onOpenChange,
+  fixedType,
+  onUploaded,
 }: {
   child: ChildDetail;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Тип зафиксирован (загрузка из формы скидки). */
+  fixedType?: ChildDocumentType;
+  onUploaded?: (doc: ChildDocumentView) => void;
 }) {
   const m = useMessages();
   const d = m.cp.detail.documents;
   const c = m.care.documents;
   const refresh = useRefresh(child.id);
+  const queryClient = useQueryClient();
   const types = CHILD_DOCUMENT_TYPES.filter(
     (type) => child.abilities.readMedicalDocuments || !isMedical(type),
   );
-  const [type, setType] = useState<ChildDocumentType | ''>('');
+  const [typeState, setType] = useState<ChildDocumentType | ''>('');
+  const type = fixedType ?? typeState;
+  const expiryRequired = type !== '' && EXPIRY_REQUIRED.includes(type);
   const [fields, setFields] = useState({
     title: '',
     issuedAt: '',
@@ -96,7 +107,8 @@ function UploadDialog({
     Boolean(
       fields.exemptionFrom && fields.exemptionTo && fields.exemptionTo < fields.exemptionFrom,
     ) ||
-    Boolean(fields.exemptionFrom) !== Boolean(fields.exemptionTo);
+    Boolean(fields.exemptionFrom) !== Boolean(fields.exemptionTo) ||
+    (expiryRequired && !fields.expiresAt);
 
   const upload = useMutation({
     mutationFn: () =>
@@ -105,9 +117,11 @@ function UploadDialog({
         ...Object.fromEntries(Object.entries(fields).filter(([, v]) => v)),
         file: file as File,
       }),
-    onSuccess: () => {
+    onSuccess: (doc) => {
       toast.success(d.uploaded);
       refresh();
+      void queryClient.invalidateQueries({ queryKey: ['children', child.id, 'documents'] });
+      onUploaded?.(doc);
       onOpenChange(false);
       setType('');
       setFields({
@@ -123,17 +137,33 @@ function UploadDialog({
     },
     onError: (error) => toast.error(toApiError(error).message),
   });
-  const date = (id: string, label: string, key: keyof typeof fields, max?: string) => (
+  const date = (
+    id: string,
+    label: string,
+    key: keyof typeof fields,
+    max?: string,
+    required = false,
+  ) => (
     <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={id}>
+        {label}
+        {required ? ' *' : ''}
+      </Label>
       <DateField
         invalidValue="raw"
         id={id}
         clearable
         max={max}
         value={fields[key]}
+        aria-invalid={required && !fields[key] ? true : undefined}
+        aria-describedby={required && !fields[key] ? `${id}-required` : undefined}
         onChange={(v) => setFields((f) => ({ ...f, [key]: v }))}
       />
+      {required && !fields[key] ? (
+        <p id={`${id}-required`} className="text-xs text-destructive">
+          {m.disc.uploadRequiresExpiry}
+        </p>
+      ) : null}
     </div>
   );
 
@@ -146,18 +176,22 @@ function UploadDialog({
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-2">
             <Label>{d.type}</Label>
-            <Select value={type} onValueChange={(v) => setType(v as ChildDocumentType)}>
-              <SelectTrigger className="w-full" aria-label={d.type}>
-                <SelectValue placeholder="—" />
-              </SelectTrigger>
-              <SelectContent>
-                {types.map((t) => (
-                  <SelectItem key={t} value={t}>
-                    {CHILD_DOCUMENT_TYPE_LABELS[t]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {fixedType ? (
+              <p className="text-sm font-medium">{CHILD_DOCUMENT_TYPE_LABELS[fixedType]}</p>
+            ) : (
+              <Select value={type} onValueChange={(v) => setType(v as ChildDocumentType)}>
+                <SelectTrigger className="w-full" aria-label={d.type}>
+                  <SelectValue placeholder="—" />
+                </SelectTrigger>
+                <SelectContent>
+                  {types.map((t) => (
+                    <SelectItem key={t} value={t}>
+                      {CHILD_DOCUMENT_TYPE_LABELS[t]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
           </div>
           <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="doc-title">{d.title}</Label>
@@ -165,7 +199,7 @@ function UploadDialog({
           </div>
           {date('doc-issued', d.issuedAt, 'issuedAt', todayInAlmaty())}
           {type && isMedical(type) ? date('doc-valid-from', c.validFrom, 'validFrom') : null}
-          {date('doc-expires', d.expiresAt, 'expiresAt')}
+          {date('doc-expires', d.expiresAt, 'expiresAt', undefined, expiryRequired)}
           {type && EXEMPTION_TYPES.includes(type) ? (
             <>
               {date('doc-ex-from', c.exemptionFrom, 'exemptionFrom')}

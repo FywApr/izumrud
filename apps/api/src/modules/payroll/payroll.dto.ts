@@ -22,6 +22,7 @@ import {
   Max,
   MaxLength,
   Min,
+  IsBoolean,
 } from 'class-validator';
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -134,6 +135,13 @@ export class OneOffDto {
   @IsOptional()
   @IsUUID()
   itemTypeId?: string;
+  @ApiPropertyOptional({
+    description:
+      'З4: вид «Корректировка ваучера за месяц» (ручная сумма; вид создаётся в справочнике при первом использовании). Нельзя вместе с itemTypeId',
+  })
+  @IsOptional()
+  @IsBoolean()
+  voucherAdjustment?: boolean;
   @ApiProperty() @trim @IsString() @IsNotEmpty() @MaxLength(80) requestKey: string;
 }
 

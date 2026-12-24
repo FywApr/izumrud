@@ -13,6 +13,7 @@ import { formatDateTime } from '@/shared/lib/format';
 import { ActionError, PeriodStatusBadge, ReasonDialog } from './accruals-ui';
 import { newRequestKey, periodActions, type PayrollRights } from './accruals-utils';
 import { Blockers } from './Blockers';
+import { InfoNotices } from './InfoNotices';
 
 /** Статус периода, действия по статусу и правам, последний запуск, блокеры утверждения (ТЗ 2.3.16). */
 export function PeriodPanel({
@@ -219,6 +220,8 @@ export function PeriodPanel({
           </div>
         ) : null}
       </div>
+
+      <InfoNotices period={period} />
 
       {period.status === 'DRAFT' || period.status === 'ON_APPROVAL' ? (
         <Blockers

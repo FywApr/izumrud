@@ -15,7 +15,11 @@ import { PrismaService } from '../../../database/prisma.service.js';
 import { Prisma, type IntegrationConnection } from '../../../generated/prisma/client.js';
 import type { AccessContext } from '../../access-control/access-context.js';
 import { AuditService } from '../../audit/audit.service.js';
-import { credentialsContext, CrmAdapterRegistry } from './crm-adapter.registry.js';
+import {
+  credentialsContext,
+  CrmAdapterRegistry,
+  primaryProviderOf,
+} from './crm-adapter.registry.js';
 import { CrmOutboxService } from './crm-outbox.service.js';
 import { toConnectionView, webhookPathOf } from './crm-views.js';
 import type { UpdateCrmConnectionDto } from './crm.dto.js';
@@ -309,7 +313,15 @@ export class CrmConnectionsService {
           })) > 0;
     }
     if (!allowed) throw AppException.forbidden();
-    const connection: IntegrationConnection | null = await this.find(organizationId);
+    // Б1: индикатор показывает основной CRM-провайдер организации (по умолчанию AMOCRM).
+    const primary = await primaryProviderOf(this.prisma, organizationId);
+    const provider = primary === 'BITRIX24' ? 'BITRIX24' : 'AMOCRM';
+    const connection: IntegrationConnection | null =
+      primary === 'NONE'
+        ? null
+        : await this.prisma.integrationConnection.findUnique({
+            where: { organizationId_provider: { organizationId, provider } },
+          });
     const status = connection?.status ?? 'NOT_CONNECTED';
     const [pendingCount, failedCount] = await Promise.all([
       this.prisma.integrationOutboxEvent.count({
@@ -319,7 +331,8 @@ export class CrmConnectionsService {
     ]);
     return {
       organizationId,
-      provider: 'AMOCRM',
+      provider,
+      primaryProvider: primary,
       status,
       statusLabel: CRM_CONNECTION_STATUS_LABELS[status],
       lastSuccessAt: connection?.lastSuccessAt?.toISOString() ?? null,

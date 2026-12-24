@@ -59,9 +59,9 @@ export const REGISTRY_PROVIDER_CATALOG: readonly RegistryProviderInfo[] = [
     code: 'BITRIX24',
     kind: 'CRM',
     label: 'Bitrix24',
-    adapterImplemented: false,
-    unavailableReason: 'ТЗ 2.4.4: Bitrix24 — следующий этап; адаптер не разрабатывается',
-    configurePath: null,
+    adapterImplemented: true,
+    unavailableReason: null,
+    configurePath: '/integrations/bitrix24',
   },
   {
     code: 'KASPI',

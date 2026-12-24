@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import type { ChildMedicalSummary } from '@izumrud/shared';
+import type { ChildMedicalSummary, LessonStatus } from '@izumrud/shared';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { computeMedicalStatus } from '../children-parents/shared/medical.js';
 import { dateOnly, parseDateOnly } from '../children-parents/shared/normalize.js';
+import { displayStatus } from './schedule-time.js';
 
 type Db = Prisma.TransactionClient | PrismaService;
 
@@ -239,5 +240,49 @@ export class RosterService {
         ),
       );
     return map;
+  }
+
+  /**
+   * Занятия, «проведённые» по единому правилу ADR-088 (`displayStatus = HELD`: занятие прошло, состав не
+   * пуст, отмечены все ожидаемые дети). Используют зарплата (оплата замен) и аналитика («проведено»).
+   */
+  async heldLessonIds(
+    db: Db,
+    lessonIds: readonly string[],
+    now = new Date(),
+  ): Promise<Set<string>> {
+    if (lessonIds.length === 0) return new Set();
+    const lessons = await db.lesson.findMany({
+      where: { id: { in: [...lessonIds] } },
+      select: {
+        id: true,
+        kind: true,
+        groupId: true,
+        childId: true,
+        slotId: true,
+        date: true,
+        originLessonId: true,
+        status: true,
+        endsAt: true,
+      },
+    });
+    const counts = await db.attendanceMark.groupBy({
+      by: ['lessonId'],
+      where: { lessonId: { in: lessons.map((l) => l.id) } },
+      _count: { _all: true },
+    });
+    const marked = new Map(counts.map((c) => [c.lessonId, c._count._all]));
+    const expected = await this.expected(db, lessons);
+    return new Set(
+      lessons
+        .filter(
+          (l) =>
+            displayStatus(l.status as LessonStatus, l.endsAt, now, {
+              marked: marked.get(l.id) ?? 0,
+              expected: (expected.get(l.id) ?? []).length,
+            }) === 'HELD',
+        )
+        .map((l) => l.id),
+    );
   }
 }

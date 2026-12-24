@@ -112,7 +112,7 @@ describe('TrialOffsetBlock', () => {
       duplicate: false,
     });
     wrap(<TrialOffsetBlock childId="c1" serviceId="s1" />);
-    expect(await screen.findByText(/Зачёт оплаты пробного занятия:/)).toBeInTheDocument();
+    expect(await screen.findByText(/Сумма зачёта:/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Зачесть оплату пробного' }));
     await waitFor(() =>
       expect(offsetMock).toHaveBeenCalledWith({

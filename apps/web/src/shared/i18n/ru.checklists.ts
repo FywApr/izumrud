@@ -126,7 +126,7 @@ export const ruChecklists = {
     severity: { MINOR: 'Незначительных', MAJOR: 'Существенных', CRITICAL: 'Критических' },
     openCritical: 'Открытых критических',
     rating: 'Рейтинг',
-    ratingPending: 'Методика рейтинга не утверждена',
+    ratingPending: 'Рейтинг пока не рассчитывается: методика ещё не утверждена',
   },
 
   history: {

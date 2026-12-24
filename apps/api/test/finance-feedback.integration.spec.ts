@@ -35,6 +35,7 @@ import {
   seedCatalog,
   type TestApp,
 } from './support/test-app.js';
+import { giveIin } from './support/iin.js';
 
 /**
  * Замечания заказчика 30.11.2026 (п. 1.1, 1.2, 1.5, 1.6) — финансовая часть, на реальной
@@ -87,7 +88,7 @@ describe('Замечания 30.11.2026: финансы (integration, PostgreSQL
   const prevEnd = new Date(`${monthEnd(prev)}T06:00:00Z`);
 
   async function createChild(lastName: string) {
-    return ok<{ id: string }>(
+    const created = await ok<{ id: string }>(
       as('admin')
         .post('/api/v1/children')
         .send({
@@ -107,6 +108,8 @@ describe('Замечания 30.11.2026: финансы (integration, PostgreSQL
         }),
       201,
     );
+    await giveIin(t, created.id);
+    return created;
   }
   async function enroll(
     childId: string,

@@ -16,6 +16,7 @@ import {
   type TestApp,
   createFranchiseOrganization,
 } from './support/test-app.js';
+import { giveIin } from './support/iin.js';
 
 const P = PERMISSIONS;
 const BASE: PermissionCode[] = [
@@ -120,7 +121,7 @@ describe('Доработка «Дети и родители» (ТЗ 2.1.28–2.1
   });
 
   async function createChild(lastName = 'Тестова') {
-    return ok<{ id: string; parents: { parentId: string }[] }>(
+    const created = await ok<{ id: string; parents: { parentId: string }[] }>(
       as('adm')
         .post('/api/v1/children')
         .send({
@@ -140,6 +141,8 @@ describe('Доработка «Дети и родители» (ТЗ 2.1.28–2.1
         }),
       201,
     );
+    await giveIin(t, created.id);
+    return created;
   }
 
   async function uploadDoc(

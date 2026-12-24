@@ -500,7 +500,7 @@ describe('Начисления: боковая панель', () => {
       detail('PIECE_KPI', [kpi('RETENTION', 'METHOD_NOT_APPROVED'), kpi('TASKS', 'NO_DATA')]),
     );
     const sheet = await openStatement();
-    expect(await within(sheet).findByText('Методика не утверждена')).toBeInTheDocument();
+    expect(await within(sheet).findByText('Показатель пока не рассчитывается')).toBeInTheDocument();
     expect(within(sheet).getByText('Нет данных')).toBeInTheDocument();
     expect(within(sheet).getAllByTestId('kpi-details')).toHaveLength(2);
     expect(within(sheet).queryByTestId('debts-summary')).not.toBeNull();

@@ -26,6 +26,7 @@ import {
   type TestApp,
   createFranchiseOrganization,
 } from './support/test-app.js';
+import { giveIin } from './support/iin.js';
 
 /** Модуль «Филиалы» (ТЗ 2.1.14–2.1.17) на реальной PostgreSQL. Данные синтетические. */
 const P = PERMISSIONS;
@@ -372,17 +373,30 @@ describe('Модуль «Филиалы» (integration)', () => {
         }),
       201,
     );
-    const child = (name: string) =>
-      ok<{ id: string }>(
-        as('admin').post('/api/v1/children').send({
-          lastName: name,
-          firstName: 'Алина',
-          birthDate: '2018-04-10',
-          status: 'TRIAL',
-          branchId: f.a1,
-        }),
+    const child = async (name: string) => {
+      const created = await ok<{ id: string }>(
+        as('admin')
+          .post('/api/v1/children')
+          .send({
+            lastName: name,
+            firstName: 'Алина',
+            birthDate: '2018-04-10',
+            status: 'TRIAL',
+            branchId: f.a1,
+            newParent: {
+              parent: {
+                lastName: name,
+                firstName: 'Мама',
+                phone: `+7 700 600 ${String(Math.floor(Math.random() * 9000) + 1000)}`,
+              },
+              relationshipType: 'MOTHER',
+            },
+          }),
         201,
       );
+      await giveIin(t, created.id);
+      return created;
+    };
     const enroll = (childId: string, g: typeof g1) =>
       ok(
         as('admin')
@@ -1037,13 +1051,19 @@ describe('Модуль «Филиалы» (integration)', () => {
   // 30. Прежний функционал
   it('30: дети, зачисления и тарифы работают как прежде', async () => {
     const child = await ok<{ id: string }>(
-      as('admin').post('/api/v1/children').send({
-        lastName: 'Прежняя',
-        firstName: 'Алина',
-        birthDate: '2018-04-10',
-        status: 'TRIAL',
-        branchId: f.a1,
-      }),
+      as('admin')
+        .post('/api/v1/children')
+        .send({
+          lastName: 'Прежняя',
+          firstName: 'Алина',
+          birthDate: '2018-04-10',
+          status: 'TRIAL',
+          branchId: f.a1,
+          newParent: {
+            parent: { lastName: 'Прежняя', firstName: 'Мама', phone: '+7 700 600 0001' },
+            relationshipType: 'MOTHER',
+          },
+        }),
       201,
     );
     const list = await ok<{ items: { id: string }[] }>(

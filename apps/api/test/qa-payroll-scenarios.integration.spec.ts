@@ -499,9 +499,32 @@ describe('QA: сценарии расчёта зарплаты (integration)', (
     const hall = await t.prisma.hall.create({
       data: { organizationId: f.orgA!, branchId: f.branch!, name: 'Зал QA' },
     });
-    const mkLesson = (d: number) => {
+    // ПО1 (ADR-088): замена оплачивается только за «Проведённое» занятие — у занятия есть ребёнок и его отметка.
+    const mkMarkedChild = async (lessonId: string, last: string) => {
+      const child = await t.prisma.child.create({
+        data: {
+          organizationId: f.orgA!,
+          lastName: last,
+          firstName: 'Тест',
+          searchName: `${last} тест`.toLowerCase(),
+          birthDate: new Date('2018-05-05T00:00:00Z'),
+          status: 'ACTIVE',
+        },
+      });
+      await t.prisma.lesson.update({ where: { id: lessonId }, data: { childId: child.id } });
+      await t.prisma.attendanceMark.create({
+        data: {
+          organizationId: f.orgA!,
+          branchId: f.branch!,
+          lessonId,
+          childId: child.id,
+          status: 'PRESENT',
+        },
+      });
+    };
+    const mkLesson = async (d: number) => {
       const date = day(prev, d);
-      return t.prisma.lesson.create({
+      const created = await t.prisma.lesson.create({
         data: {
           organizationId: f.orgA!,
           branchId: f.branch!,
@@ -515,6 +538,8 @@ describe('QA: сценарии расчёта зарплаты (integration)', (
           endsAt: new Date(date.getTime() + 6 * 3600_000),
         },
       });
+      await mkMarkedChild(created.id, `Занятие${d}`);
+      return created;
     };
     const mkSub = async (lessonId: string, confirmed: boolean) =>
       t.prisma.coachSubstitution.create({
@@ -627,6 +652,27 @@ describe('QA: сценарии расчёта зарплаты (integration)', (
         endMinute: 660,
         startsAt: new Date(date.getTime() + 5 * 3600_000),
         endsAt: new Date(date.getTime() + 6 * 3600_000),
+      },
+    });
+    // ПО1: занятие «Проведено» — у него есть ребёнок и его отметка.
+    const markedChild = await t.prisma.child.create({
+      data: {
+        organizationId: f.orgA!,
+        lastName: 'Срезов',
+        firstName: 'Тест',
+        searchName: 'срезов тест',
+        birthDate: new Date('2018-05-05T00:00:00Z'),
+        status: 'ACTIVE',
+      },
+    });
+    await t.prisma.lesson.update({ where: { id: lesson.id }, data: { childId: markedChild.id } });
+    await t.prisma.attendanceMark.create({
+      data: {
+        organizationId: f.orgA!,
+        branchId: f.branch!,
+        lessonId: lesson.id,
+        childId: markedChild.id,
+        status: 'PRESENT',
       },
     });
     // Управляемые моменты: срез первого запуска — раньше финального подтверждения замены.

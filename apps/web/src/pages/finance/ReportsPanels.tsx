@@ -29,6 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { FinanceSalesSettings } from './FinanceSalesSettings';
 import { useAuth } from '@/shared/auth/auth-context';
 import { toApiError } from '@/shared/api/errors';
 import { financeApi } from '@/shared/api/finance-api';
@@ -326,11 +327,12 @@ export function ReconciliationPanel({
           </label>
           <p className="text-xs text-muted-foreground">{t.settings.autoOffsetText}</p>
         </div>
+        {org ? <FinanceSalesSettings organizationId={org} /> : null}
         <h4 className="font-medium">{t.reconciliation.periods}</h4>
         <ul className="divide-y text-sm">
           {(periods.data ?? []).map((p) => (
             <li key={p.month} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              <span className="capitalize">{monthLabel(p.month)}</span>
+              <span className="inline-block first-letter:uppercase">{monthLabel(p.month)}</span>
               <span className="flex items-center gap-2">
                 <StatusBadge
                   label={p.status === 'CLOSED' ? t.reconciliation.closed : t.reconciliation.open}

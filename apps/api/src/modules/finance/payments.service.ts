@@ -1,9 +1,10 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
   PERMISSIONS,
   type AllocationPreview,
   type PaymentDetail,
+  type PaymentWarning,
   type PaymentListResponse,
   type PaymentQuery,
   type PaymentView,
@@ -21,6 +22,7 @@ import { Decimal, ZERO, money, parseMoney } from './domain/money.js';
 import { FinanceCore, asDate, childView, dateOnly, person, today, ym } from './finance-core.js';
 import { FinanceFiles } from './finance-files.js';
 import { FinanceOps } from './finance-ops.js';
+import { PartialFirstMonthService } from './partial-first-month.service.js';
 
 const PAYMENT_INCLUDE = {
   child: { select: { id: true, lastName: true, firstName: true, middleName: true, code: true } },
@@ -55,6 +57,36 @@ export interface PaymentCreateInput {
   /** Запрос учёта «Проверка оплаты», из которого проводится оплата (Замечания 1.9). */
   taskId?: string | null;
   requestKey: string;
+  /** Ф8: номер чека/перевода; обязателен, если у способа оплаты requiresReference. */
+  externalReference?: string | null;
+}
+
+export const MAX_EXTERNAL_REFERENCE = 100;
+
+/**
+ * Ф8: номер чека/перевода. Обязательность определяется способом оплаты (справочник организации).
+ * Уникальность не требуется (Q-FB17-13): повтор даёт только предупреждение.
+ */
+export function normalizeReference(
+  method: { name: string; requiresReference: boolean },
+  raw: string | null | undefined,
+): string | null {
+  const reference = raw?.trim() || null;
+  if (reference && reference.length > MAX_EXTERNAL_REFERENCE)
+    throw AppException.validation([
+      {
+        field: 'externalReference',
+        messages: [`Номер не длиннее ${MAX_EXTERNAL_REFERENCE} символов`],
+      },
+    ]);
+  if (!reference && method.requiresReference)
+    throw AppException.validation([
+      {
+        field: 'externalReference',
+        messages: [`Для способа «${method.name}» укажите номер чека или перевода`],
+      },
+    ]);
+  return reference;
 }
 
 /**
@@ -70,6 +102,7 @@ export class PaymentsService {
     private readonly files: FinanceFiles,
     private readonly audit: AuditService,
     private readonly charges: ChargesService,
+    private readonly partialFirst: PartialFirstMonthService,
   ) {}
 
   /** Предпросмотр распределения до сохранения (сервер считает тем же алгоритмом). */
@@ -115,14 +148,15 @@ export class PaymentsService {
     dto: PaymentCreateInput,
     file: UploadedFileLike | undefined,
     client: ClientInfo,
-  ): Promise<PaymentDetail & { duplicate: boolean }> {
+  ): Promise<PaymentDetail & { duplicate: boolean; warnings: PaymentWarning[] }> {
     const requestKey = dto.requestKey?.trim();
     if (!requestKey) throw AppException.badRequest('Нет ключа повтора формы');
+    const fingerprint = this.fingerprint(dto);
     const repeat = await this.prisma.payment.findUnique({
       where: { requestKey },
       select: { id: true },
     });
-    if (repeat) return { ...(await this.detail(ctx, repeat.id)), duplicate: true };
+    if (repeat) return this.replay(ctx, repeat.id, fingerprint);
 
     const child = await this.core.childInScope(
       ctx,
@@ -142,6 +176,7 @@ export class PaymentsService {
       throw AppException.validation([{ field: 'methodId', messages: ['Способ оплаты не найден'] }]);
     if (method.status !== 'ACTIVE')
       throw AppException.validation([{ field: 'methodId', messages: ['Способ оплаты в архиве'] }]);
+    const reference = normalizeReference(method, dto.externalReference);
     if (dto.sellerId) {
       const seller = await this.prisma.user.findUnique({
         where: { id: dto.sellerId },
@@ -157,10 +192,13 @@ export class PaymentsService {
       'payment-receipts',
     );
     try {
-      const id = await this.prisma.$transaction(async (tx) => {
+      const outcome = await this.prisma.$transaction(async (tx) => {
         await this.core.lockChild(tx, child.id);
         const again = await tx.payment.findUnique({ where: { requestKey }, select: { id: true } });
-        if (again) return again.id;
+        if (again) {
+          await this.assertSameRequest(again.id, fingerprint, tx);
+          return { id: again.id, duplicate: true };
+        }
         const task = dto.taskId
           ? await this.charges.linkableTask(tx, dto.taskId, child.id, 'PAYMENT', ['PAYMENT_CHECK'])
           : null;
@@ -181,6 +219,8 @@ export class PaymentsService {
             receiptFileId,
             sellerId: dto.sellerId ?? null,
             requestKey,
+            requestFingerprint: fingerprint,
+            externalReference: reference,
             createdById: user.id,
           },
         });
@@ -215,6 +255,8 @@ export class PaymentsService {
               toBalance: money(alloc.rest),
               receipt: Boolean(receiptFileId),
               taskId: task?.id ?? null,
+              // Номер чека/перевода — не персональные данные, но и не секрет: сохраняется для сверки (Ф8).
+              externalReference: reference,
             },
             client,
           },
@@ -222,9 +264,21 @@ export class PaymentsService {
         );
         // Операция проведена из запроса учёта: задача закрывается в той же транзакции (ТЗ 2.1.29).
         if (task) await this.charges.completeTask(tx, task.id, task.status, payment.id, user.id);
-        return payment.id;
+        // Ф2 (ADR-085): оплата полностью покрыла первое начисление — перерасчёт неполного месяца.
+        await this.partialFirst.afterAllocation(
+          tx,
+          alloc.lines.map((l) => l.chargeId),
+          user.id,
+        );
+        return { id: payment.id, duplicate: false };
       });
-      return { ...(await this.detail(ctx, id)), duplicate: false };
+      if (outcome.duplicate) return this.replay(ctx, outcome.id, fingerprint);
+      const id = outcome.id;
+      return {
+        ...(await this.detail(ctx, id)),
+        duplicate: false,
+        warnings: await this.referenceWarnings(ctx, child.organizationId, method, reference, id),
+      };
     } catch (error) {
       await this.files.discard(upload);
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -232,10 +286,87 @@ export class PaymentsService {
           where: { requestKey },
           select: { id: true },
         });
-        if (existing) return { ...(await this.detail(ctx, existing.id)), duplicate: true };
+        if (existing) return this.replay(ctx, existing.id, fingerprint);
       }
       throw error;
     }
+  }
+
+  /** Отпечаток значимых параметров оплаты: ребёнок, сумма, способ, выбранные начисления. */
+  private fingerprint(dto: PaymentCreateInput): string {
+    const amount = this.parse(dto.amount).toFixed(2);
+    const charges = [...new Set(dto.chargeIds ?? [])].sort();
+    return createHash('sha256')
+      .update(JSON.stringify([dto.childId, amount, dto.methodId, charges]))
+      .digest('hex');
+  }
+
+  /** Повтор: сначала доступ к записи (ничего не раскрываем чужому), затем сверка параметров. */
+  private async replay(ctx: AccessContext, id: string, fingerprint: string) {
+    const detail = await this.detail(ctx, id);
+    await this.assertSameRequest(id, fingerprint, this.prisma);
+    return { ...detail, duplicate: true, warnings: [] as PaymentWarning[] };
+  }
+
+  /** Тот же ключ с другими параметрами — 409. У прежних записей отпечатка нет: проверка пропускается. */
+  private async assertSameRequest(
+    id: string,
+    fingerprint: string,
+    db: Pick<PrismaService, 'payment'> | Prisma.TransactionClient,
+  ) {
+    const stored = await db.payment.findUnique({
+      where: { id },
+      select: { requestFingerprint: true },
+    });
+    if (stored?.requestFingerprint && stored.requestFingerprint !== fingerprint)
+      throw AppException.conflictCode(
+        'IDEMPOTENCY_KEY_REUSED',
+        'Ключ повтора формы уже использован с другими параметрами оплаты',
+      );
+  }
+
+  /**
+   * Ф8: тот же номер у того же способа в организации — не блокирует (Q-FB17-13), но возвращается
+   * предупреждением. Это не сверка с банком: интеграции с Kaspi нет.
+   */
+  private async referenceWarnings(
+    ctx: AccessContext,
+    organizationId: string,
+    method: { id: string; name: string },
+    reference: string | null,
+    selfId: string,
+  ): Promise<PaymentWarning[]> {
+    if (!reference) return [];
+    // Только оплаты в области finance.read вызывающего: чужие филиалы не раскрываются ни id, ни числом.
+    const scope = ctx.scopeFilter(PERMISSIONS.FINANCE_READ);
+    if (scope.kind === 'none') return [];
+    const same = await this.prisma.payment.findMany({
+      where: {
+        ...(scope.kind === 'scoped'
+          ? {
+              OR: [
+                { organizationId: { in: scope.organizationIds } },
+                { branchId: { in: scope.branchIds } },
+              ],
+            }
+          : {}),
+        organizationId,
+        methodId: method.id,
+        externalReference: { equals: reference, mode: 'insensitive' },
+        id: { not: selfId },
+      },
+      select: { id: true },
+      take: 20,
+    });
+    return same.length
+      ? [
+          {
+            code: 'DUPLICATE_REFERENCE',
+            message: `Номер «${reference}» уже указан в ${same.length} оплат(е/ах) вашей области доступа (способ «${method.name}»). Проверьте, что это не повторный ввод.`,
+            paymentIds: same.map((p) => p.id),
+          },
+        ]
+      : [];
   }
 
   async list(ctx: AccessContext, q: PaymentQuery): Promise<PaymentListResponse> {
@@ -425,6 +556,11 @@ export class PaymentsService {
       });
       const used = amount.sub(r.rest);
       if (used.lte(0)) throw AppException.badRequest('Нет неоплаченных начислений для зачёта');
+      await this.partialFirst.afterAllocation(
+        tx,
+        r.lines.map((l) => l.chargeId),
+        user.id,
+      );
       await this.audit.record(
         {
           actorUserId: user.id,
@@ -488,6 +624,7 @@ export class PaymentsService {
       author: p.createdBy,
       createdAt: p.createdAt.toISOString(),
       bankOperationId: p.bankOperationId,
+      externalReference: p.externalReference,
     };
   }
 

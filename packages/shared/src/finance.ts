@@ -3,6 +3,12 @@
  * Деньги — строки NUMERIC(14,2) («1234.50»); вычисления только на сервере (Decimal).
  */
 import type { TariffCategory } from './enrollments.js';
+import type {
+  PartialFirstMonthMode,
+  PartialFirstMonthSnapshot,
+  PartialFirstMonthTrigger,
+  PaymentWarning,
+} from './finance-sale-payment.js';
 
 // ---------------------------------------------------------------------------
 // Режим начисления по категории тарифа (docs/finance-delta.md, решение 1)
@@ -99,6 +105,8 @@ export interface ChargeCalculation {
    * данные для расчёта зарплаты тренеров.
    */
   segments?: MonthSegment[];
+  /** Ф2 (ADR-085): снимок расчёта будущего перерасчёта «Неполный первый месяц» (режим FULL_THEN_RECALC). */
+  partialFirst?: PartialFirstMonthSnapshot;
 }
 
 /** Часть расчётного месяца по одной версии условий (перевод между группами). */
@@ -131,7 +139,10 @@ export interface ChargeListItem {
   /** YYYY-MM */
   period: string;
   accrualDate: string;
+  /** К оплате родителем (для ваучера — доплата родителя). */
   amount: string;
+  /** В1-а: ваучерное финансирование отдельным компонентом; не входит в долг родителя. Всегда заполнено. */
+  voucherFundingAmount?: string;
   adjustments: string;
   net: string;
   paid: string;
@@ -172,6 +183,7 @@ export const ADJUSTMENT_KINDS = [
   'PRICE_CHANGE',
   'TRIAL_OFFSET',
   'TRIAL_CANCEL',
+  'RECALC_PARTIAL_FIRST_MONTH',
 ] as const;
 export type AdjustmentKind = (typeof ADJUSTMENT_KINDS)[number];
 export const ADJUSTMENT_KIND_LABELS: Record<AdjustmentKind, string> = {
@@ -184,6 +196,7 @@ export const ADJUSTMENT_KIND_LABELS: Record<AdjustmentKind, string> = {
   PRICE_CHANGE: 'Изменение цены тарифа',
   TRIAL_OFFSET: 'Зачёт оплаты пробного в абонемент',
   TRIAL_CANCEL: 'Отмена записи на пробное',
+  RECALC_PARTIAL_FIRST_MONTH: 'Неполный первый месяц',
 };
 /** Перерасчёты (уменьшают начисленный доход) — в отличие от списания долга (ТЗ 2.2.17). */
 export const RECALC_ADJUSTMENT_KINDS: readonly AdjustmentKind[] = [
@@ -191,6 +204,7 @@ export const RECALC_ADJUSTMENT_KINDS: readonly AdjustmentKind[] = [
   'RECALC_VACATION',
   'RECALC_INDIVIDUAL',
   'RECALC_TRANSFER',
+  'RECALC_PARTIAL_FIRST_MONTH',
 ];
 
 export interface AdjustmentView {
@@ -266,6 +280,8 @@ export interface PaymentMethodView {
   name: string;
   channel: string | null;
   status: 'ACTIVE' | 'ARCHIVED';
+  /** Ф8: номер чека/перевода обязателен при оплате этим способом. Всегда заполнено. */
+  requiresReference?: boolean;
   paymentsCount: number;
   createdBy: { id: string; fullName: string } | null;
   createdAt: string;
@@ -292,6 +308,8 @@ export interface PaymentInput {
   sellerId?: string | null;
   /** Явное назначение на начисления (приоритет над порядком по умолчанию). */
   chargeIds?: string[];
+  /** Ф8: номер чека/перевода (до 100 символов); обязателен для способов с `requiresReference`. */
+  externalReference?: string | null;
   /** Ключ повтора формы: повторная отправка не создаёт вторую оплату. */
   requestKey: string;
 }
@@ -315,10 +333,18 @@ export interface PaymentView {
   author: { id: string; fullName: string } | null;
   createdAt: string;
   bankOperationId: string | null;
+  /** Ф8: номер чека/перевода. Всегда заполнено (null — не указан). */
+  externalReference?: string | null;
 }
 
 export interface PaymentDetail extends PaymentView {
   allocations: AllocationView[];
+}
+
+/** Ответ POST /finance/payments: оплата и некритичные предупреждения (Ф8). */
+export interface PaymentCreateResult extends PaymentDetail {
+  duplicate: boolean;
+  warnings?: PaymentWarning[];
 }
 
 export interface PaymentListResponse {
@@ -991,6 +1017,15 @@ export interface FinanceSettingsView {
   accrualStartMonth: string | null;
   /** Автозачёт доступного остатка лицевого счёта в ежемесячное начисление (Замечания 30.11, 1.1). */
   autoOffsetOnAccrual: boolean;
+  /** Ф2: режим первого неполного месяца (по умолчанию PRORATE). Всегда заполнено. */
+  partialFirstMonthMode?: PartialFirstMonthMode;
+  /** Момент перерасчёта; null — не выбран (режим FULL_THEN_RECALC включить нельзя). */
+  partialFirstMonthTrigger?: PartialFirstMonthTrigger | null;
+  /** Когда включён режим FULL_THEN_RECALC (услуги, созданные позже, считаются по нему). */
+  partialFirstMonthSince?: string | null;
+  /** Напоминание продавцу о неоплаченных абонементах (по умолчанию выключено). */
+  awaitingReminderEnabled?: boolean;
+  awaitingReminderTime?: string;
 }
 
 /** «К оплате» при оформлении абонемента (Замечания 30.11, 1.1): оплата — полная цена. */

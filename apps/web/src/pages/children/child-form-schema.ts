@@ -1,7 +1,8 @@
-import { PARENT_RELATION_TYPES } from '@izumrud/shared';
+import { CHILD_CREATE_STATUSES, PARENT_RELATION_TYPES } from '@izumrud/shared';
 import { z } from 'zod';
 import type { Messages } from '@/shared/i18n';
 import { todayInAlmaty } from '@/shared/lib/files';
+import { isCompleteRuPhone } from '@/shared/lib/phone-mask';
 
 export const NAME_PATTERN = /^[\p{L}][\p{L}\p{M}\s'’.-]*$/u;
 const PHONE_DIGITS = /^\+?[\d\s()-]{10,20}$/;
@@ -28,6 +29,15 @@ export function phoneField(m: Messages, required: boolean) {
     : base.refine((v) => v === '' || PHONE_DIGITS.test(v), m.cp.validation.phone);
 }
 
+/** Телефон нового родителя при создании ребёнка (К1): только +7 и 10 цифр, как на сервере. */
+export function ruPhoneField(m: Messages) {
+  return z
+    .string()
+    .trim()
+    .min(1, m.cp.validation.required)
+    .refine((v) => isCompleteRuPhone(v), m.cp.validation.phoneRu);
+}
+
 export function emailField(m: Messages) {
   return z
     .string()
@@ -48,6 +58,10 @@ export function parentFieldsSchema(m: Messages) {
 
 export const relationTypeSchema = z.enum(PARENT_RELATION_TYPES);
 
+export function newParentSchema(m: Messages) {
+  return parentFieldsSchema(m).extend({ phone: ruPhoneField(m) });
+}
+
 export function createChildSchema(m: Messages) {
   return z
     .object({
@@ -59,9 +73,10 @@ export function createChildSchema(m: Messages) {
         .string()
         .trim()
         .refine((v) => v === '' || /^\d{12}$/.test(v), m.cp.validation.iin),
-      status: z.enum(['TRIAL', 'COLD']),
+      status: z.enum(CHILD_CREATE_STATUSES),
       branchId: z.string().min(1, m.cp.validation.required),
-      parentMode: z.enum(['none', 'existing', 'new']),
+      /** К1: родитель обязателен — существующий или новый (варианта «добавить позже» нет). */
+      parentMode: z.enum(['existing', 'new']),
       existingParent: z.object({ id: z.string(), label: z.string() }).nullable(),
       parent: z.object({
         lastName: z.string(),
@@ -86,7 +101,7 @@ export function createChildSchema(m: Messages) {
         });
       }
       if (value.parentMode === 'new') {
-        const result = parentFieldsSchema(m).safeParse(value.parent);
+        const result = newParentSchema(m).safeParse(value.parent);
         if (!result.success) {
           for (const issue of result.error.issues) {
             ctx.addIssue({

@@ -34,6 +34,7 @@ import {
 } from '@/components/enrollments/ServiceDialogs';
 import { ChildVoucherInfo } from '@/components/enrollments/ChildVoucherInfo';
 import { SaleTypeBadge, TariffCategoryBadge } from '@/components/enrollments/badges';
+import { ServicePayStatus } from '@/components/finance/ServicePayStatus';
 import { slotsSummary } from '@/components/enrollments/schedule';
 import { Button } from '@/components/ui/button';
 import {
@@ -47,18 +48,34 @@ import { toApiError, type ApiError } from '@/shared/api/errors';
 import { useAuth } from '@/shared/auth/auth-context';
 import { useMessages } from '@/shared/i18n';
 import { formatDate, formatMoney } from '@/shared/lib/format';
+import { ChildDiscountsPanel } from './ChildDiscountsPanel';
 import { PanelCard } from './ChildSidePanel';
 
 type DialogKind = 'change' | 'transfer' | 'end';
 
+function fill(template: string, values: Record<string, string>) {
+  return template.replace(/\{(\w+)\}/g, (_, k: string) => values[k] ?? '');
+}
+
+/** Ключ строки: услуга с переводом показывается несколькими сегментами (ПР2). */
+function serviceRowKey(s: Pick<ServiceListItem, 'id' | 'segment'>) {
+  return `${s.id}:${s.segment?.conditionId ?? ''}`;
+}
+
 function ServiceCard({
   service,
+  child,
   onAction,
+  transferredTo,
 }: {
   service: ServiceListItem;
+  child: { id: string; fullName: string };
   onAction?: (kind: DialogKind) => void;
+  /** Название группы, в которую переведена услуга (для закрытого сегмента). */
+  transferredTo?: string | null;
 }) {
   const m = useMessages().en;
+  const seg = useMessages().mop.segment;
   const { can } = useAuth();
   const ended = service.status === 'ENDED';
   const utc = { timeZone: 'UTC' } as const;
@@ -84,14 +101,27 @@ function ServiceCard({
               <StatusBadge label={m.services.pendingChange} tone="warning" />
             ) : null}
           </div>
+          {!ended ? (
+            <ServicePayStatus service={service} child={child} serviceLabel={service.tariff.name} />
+          ) : null}
           <p className="text-sm text-muted-foreground">
             {service.branch.name}
             {service.group ? ` · ${service.group.name}` : ''}
             {service.coach ? ` · ${service.coach.fullName}` : ''}
           </p>
+          {ended && service.segment?.endedBy === 'TRANSFER' ? (
+            <p className="text-xs font-medium text-amber-700" data-testid="segment-transferred">
+              {transferredTo
+                ? fill(seg.transferredTo, { group: transferredTo })
+                : seg.transferredNoGroup}
+            </p>
+          ) : null}
           <p className="text-sm">
             {slotsSummary(service.current.slots)} · {m.services.since}{' '}
-            {formatDate(service.startDate, utc)}
+            {formatDate(
+              !ended && service.segment ? service.segment.validFrom : service.startDate,
+              utc,
+            )}
             {ended
               ? ` ${m.services.until} ${formatDate(service.endedOn, utc)}`
               : service.plannedEndDate
@@ -306,8 +336,9 @@ export function ChildServicesTab({ child }: { child: ChildDetail }) {
           <ul className="space-y-3">
             {data.active.map((s) => (
               <ServiceCard
-                key={s.id}
+                key={serviceRowKey(s)}
                 service={s}
+                child={child}
                 onAction={(kind) => setDialog({ kind, serviceId: s.id })}
               />
             ))}
@@ -320,11 +351,18 @@ export function ChildServicesTab({ child }: { child: ChildDetail }) {
         ) : (
           <ul className="space-y-3">
             {data.ended.map((s) => (
-              <ServiceCard key={s.id} service={s} />
+              <ServiceCard
+                key={serviceRowKey(s)}
+                service={s}
+                child={child}
+                transferredTo={data.active.find((a) => a.id === s.id)?.group?.name ?? null}
+              />
             ))}
           </ul>
         )}
       </PanelCard>
+
+      <ChildDiscountsPanel child={child} />
 
       <ChildVoucherInfo services={[...data.active, ...data.ended]} />
 

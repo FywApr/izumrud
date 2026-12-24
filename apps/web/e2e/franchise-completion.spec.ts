@@ -42,7 +42,9 @@ test.describe('Рабочий календарь и обзор франчайз�
         page.getByRole('heading', { name: 'Рабочий календарь организации' }),
       ).toBeVisible();
       await waitLoaded(page);
-      await expect(page.getByTestId('wc-deadline-hint')).toContainText('2.5.18');
+      await expect(page.getByTestId('wc-deadline-hint')).toContainText(
+        /5-е число следующего месяца.*рабочий день/,
+      );
       await expect(page.getByTestId('wc-week-days')).toContainText('Пятница: Рабочий');
       await page.getByRole('button', { name: 'Сохранить' }).click();
       await expect(page.getByText('Укажите корректную дату')).toBeVisible();

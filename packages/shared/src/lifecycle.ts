@@ -5,7 +5,7 @@
  * (`source`). События каждого типа видны только при праве своего модуля в области ребёнка; ИИН,
  * медицинские документы и медицинские отстранения в ленту не попадают.
  */
-import type { ChildStatus } from './children.js';
+import type { ChildStatus, HistoryField } from './children.js';
 import type { ContactType } from './documents.js';
 import type { PageMeta } from './api.js';
 
@@ -30,6 +30,8 @@ export const LIFECYCLE_EVENT_TYPES = [
   'CONTACT',
   'RANK_ASSIGNED',
   'CRM_ACTION',
+  'RECALCULATION',
+  'CARD_CHANGED',
 ] as const;
 export type LifecycleEventType = (typeof LIFECYCLE_EVENT_TYPES)[number];
 
@@ -54,6 +56,8 @@ export const LIFECYCLE_EVENT_LABELS: Record<LifecycleEventType, string> = {
   CONTACT: 'Контакт с семьёй',
   RANK_ASSIGNED: 'Присвоен разряд',
   CRM_ACTION: 'Действие CRM',
+  RECALCULATION: 'Перерасчёт',
+  CARD_CHANGED: 'Изменена карточка',
 };
 
 export interface LifecyclePersonRef {
@@ -110,11 +114,17 @@ export type LifecycleEvent =
         serviceId: string;
         /** FIRST_SALE / RENEWAL / RETURNING_CLIENT (ТЗ 2.1.10); null — услуга до учёта продаж. */
         saleType: 'FIRST_SALE' | 'RENEWAL' | 'RETURNING_CLIENT' | null;
+        /** Читаемое название типа продажи. */
+        saleTypeLabel?: string | null;
+        /** Тариф на момент оформления (снимок версии условий v1), не текущий. */
         tariff: LifecycleRef;
         category: string;
+        /** Группа на момент оформления (версия условий v1): после перевода не меняется. */
         group: LifecycleRef | null;
+        /** Тренер на момент оформления. */
+        coach?: LifecycleRef | null;
         startDate: string;
-        /** Только при праве finance.read; иначе null. */
+        /** Только при праве finance.read; иначе null. Цена продажи на момент оформления. */
         finalPrice: string | null;
       }
     >
@@ -130,6 +140,16 @@ export type LifecycleEvent =
         toBranch: LifecycleRef | null;
         fromGroup: LifecycleRef | null;
         toGroup: LifecycleRef | null;
+        /** Тариф и тренер до/после перевода (снимки версий условий). */
+        fromTariff?: LifecycleRef | null;
+        toTariff?: LifecycleRef | null;
+        fromCoach?: LifecycleRef | null;
+        toCoach?: LifecycleRef | null;
+        /** Период прежних условий (даты включительно): validTo = день перед переводом. */
+        fromPeriod?: { from: string; to: string | null } | null;
+        /** Цена условий до/после; только при праве finance.read, иначе null. */
+        fromPrice?: string | null;
+        toPrice?: string | null;
         reason: string;
       }
     >
@@ -172,7 +192,22 @@ export type LifecycleEvent =
   | LifecycleEventBase<'CONTACT', { type: ContactType; result: string }>
   | LifecycleEventBase<'RANK_ASSIGNED', { rank: string }>
   /** Только вид и статус события CRM; payload и ошибки не раскрываются. */
-  | LifecycleEventBase<'CRM_ACTION', { kind: string; status: string }>;
+  | LifecycleEventBase<'CRM_ACTION', { kind: string; status: string }>
+  /** Перерасчёт (индивидуальный, по переводу). По болезни не показывается; сумма — при finance.read. */
+  | LifecycleEventBase<
+      'RECALCULATION',
+      {
+        kind: string;
+        kindLabel: string;
+        periodFrom: string;
+        periodTo: string;
+        status: string;
+        statusLabel: string;
+        amount: string | null;
+      }
+    >
+  /** Изменение карточки из журнала аудита (children.history.read); значения читаемы, ИИН — «изменён». */
+  | LifecycleEventBase<'CARD_CHANGED', { action: string; title: string; fields: HistoryField[] }>;
 
 export interface ChildLifecycleSummary {
   status: ChildStatus;

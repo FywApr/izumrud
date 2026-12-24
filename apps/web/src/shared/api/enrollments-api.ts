@@ -5,6 +5,7 @@ import type {
   CoachView,
   CalendarMismatchItem,
   CreateEnrollmentInput,
+  CreateEnrollmentResult,
   DirectionView,
   EnrollmentOptions,
   ExpelResult,
@@ -22,6 +23,12 @@ import type {
   TariffTab,
   TrainingLevel,
   TransferInput,
+  TransferPreview,
+  TransferPreviewInput,
+  ServiceRegistryPage,
+  ServiceTransferRegistryPage,
+  ServicePaymentType,
+  ServiceStatus,
   VoucherSurchargeOptionView,
 } from '@izumrud/shared';
 import { http } from './http';
@@ -237,7 +244,7 @@ export const enrollmentsApi = {
     return (await http.post<QuoteResult>('/enrollments/quote', body)).data;
   },
   async create(body: CreateEnrollmentInput) {
-    return (await http.post<ServiceDetail>('/enrollments', body)).data;
+    return (await http.post<CreateEnrollmentResult>('/enrollments', body)).data;
   },
   async childServices(childId: string) {
     return (await http.get<ChildServicesView>(`/children/${childId}/services`)).data;
@@ -254,7 +261,44 @@ export const enrollmentsApi = {
 
 type RequestAction = 'check' | 'approve' | 'execute' | 'reject' | 'cancel' | 'notify-parent';
 
+export interface ServiceRegistryQuery {
+  branchId?: string;
+  groupId?: string;
+  coachId?: string;
+  paymentType?: ServicePaymentType;
+  status?: ServiceStatus | 'ALL';
+  endingThisMonth?: boolean;
+  search?: string;
+  /** У1: только дети моих тренеров (закрепления учёта); сужает выборку, не расширяет. */
+  mine?: boolean;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface ServiceTransfersQuery {
+  branchId?: string;
+  /** Дата перевода с … по … (`YYYY-MM-DD`). */
+  from?: string;
+  to?: string;
+  mine?: boolean;
+  page?: number;
+  pageSize?: number;
+}
+
 export const servicesApi = {
+  /** У1: реестр переводов между группами и филиалами. */
+  async transfers(query: ServiceTransfersQuery) {
+    return (
+      await http.get<ServiceTransferRegistryPage>('/services/transfers', { params: clean(query) })
+    ).data;
+  },
+  /** Реестр абонементов (Р3). */
+  async registry(query: ServiceRegistryQuery) {
+    return (await http.get<ServiceRegistryPage>('/services', { params: clean(query) })).data;
+  },
+  async transferPreview(id: string, body: TransferPreviewInput) {
+    return (await http.post<TransferPreview>(`/services/${id}/transfer/preview`, body)).data;
+  },
   async calendarMismatch() {
     return (await http.get<CalendarMismatchItem[]>('/services/calendar-mismatch')).data;
   },

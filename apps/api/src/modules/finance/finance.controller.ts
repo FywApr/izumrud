@@ -26,10 +26,14 @@ import {
   type RequestUser,
 } from '../../common/http/request-context.js';
 import { AccessControlService } from '../access-control/access-control.service.js';
-import { RequirePermissions } from '../access-control/require-permissions.decorator.js';
+import {
+  RequireAnyPermission,
+  RequirePermissions,
+} from '../access-control/require-permissions.decorator.js';
 import type { UploadedFileLike } from '../children-parents/shared/file-validation.js';
 import { AccountsService } from './accounts.service.js';
 import { BankPaymentsService } from './bank/bank-payments.service.js';
+import { AwaitingPaymentService } from './awaiting-payment.service.js';
 import { ChargesService } from './charges.service.js';
 import { DebtorsService } from './debtors.service.js';
 import { FinanceSettingsService } from './finance-settings.service.js';
@@ -45,7 +49,9 @@ import {
   CreatePaymentDto,
   DebtorQueryDto,
   DebtorSummaryQueryDto,
+  AwaitingPaymentQueryDto,
   FinanceSettingsDto,
+  FinanceSettingsPatchDto,
   ManualChargeDto,
   MassRecalcApplyDto,
   MassRecalcPreviewDto,
@@ -131,6 +137,7 @@ export class FinanceController {
     private readonly bank: BankPaymentsService,
     private readonly settings: FinanceSettingsService,
     private readonly trials: TrialBillingService,
+    private readonly awaiting: AwaitingPaymentService,
   ) {}
 
   private ctx(req: Request) {
@@ -167,6 +174,21 @@ export class FinanceController {
     @Client() client: ClientInfo,
   ) {
     return this.settings.set(await this.ctx(req), user, dto, client);
+  }
+
+  @Patch('settings')
+  @RequirePermissions(PERMISSIONS.FINANCE_CHARGES_MANAGE)
+  @ApiOperation({
+    summary:
+      'Режим первого неполного месяца (ADR-085) и напоминание продавцу о неоплаченных абонементах',
+  })
+  async patchSettings(
+    @Req() req: Request,
+    @Body() dto: FinanceSettingsPatchDto,
+    @CurrentUser() user: RequestUser,
+    @Client() client: ClientInfo,
+  ) {
+    return this.settings.patch(await this.ctx(req), user, dto, client);
   }
 
   // ---------------------------------------------------------------- начисления
@@ -532,7 +554,11 @@ export class FinanceController {
 
   // ---------------------------------------------------------------- перерасчёты
   @Get('recalculations')
-  @RequirePermissions(PERMISSIONS.FINANCE_READ)
+  @RequireAnyPermission(
+    PERMISSIONS.FINANCE_READ,
+    PERMISSIONS.FINANCE_CHARGES_READ,
+    PERMISSIONS.FINANCE_RECALC_REQUEST,
+  )
   async recalcList(@Req() req: Request, @Query() q: RecalcQueryDto) {
     return this.recalcs.list(await this.ctx(req), q);
   }
@@ -552,7 +578,11 @@ export class FinanceController {
   }
 
   @Get('recalculations/:id')
-  @RequirePermissions(PERMISSIONS.FINANCE_READ)
+  @RequireAnyPermission(
+    PERMISSIONS.FINANCE_READ,
+    PERMISSIONS.FINANCE_CHARGES_READ,
+    PERMISSIONS.FINANCE_RECALC_REQUEST,
+  )
   async recalc(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string) {
     return this.recalcs.get(await this.ctx(req), id);
   }
@@ -583,7 +613,11 @@ export class FinanceController {
   }
 
   @Get('transfers/:transferId/recalc-preview')
-  @RequirePermissions(PERMISSIONS.FINANCE_READ)
+  @RequireAnyPermission(
+    PERMISSIONS.FINANCE_READ,
+    PERMISSIONS.FINANCE_CHARGES_READ,
+    PERMISSIONS.FINANCE_RECALC_REQUEST,
+  )
   @ApiOperation({
     summary: 'Перевод в середине месяца: предпросмотр по ТЗ 2.1.13 (Google Docs), без проводок',
   })
@@ -603,6 +637,21 @@ export class FinanceController {
     @Client() client: ClientInfo,
   ) {
     return this.recalcs.createTransfer(await this.ctx(req), user, transferId, client);
+  }
+
+  // ---------------------------------------------------------------- ожидают оплаты
+  @Get('awaiting-payment')
+  @RequirePermissions(PERMISSIONS.FINANCE_READ)
+  @ApiOperation({
+    summary:
+      'Ожидают оплаты (Ф4): абонементы и платные пробные, по которым первое начисление не оплачено',
+  })
+  async awaitingPayment(
+    @Req() req: Request,
+    @Query() q: AwaitingPaymentQueryDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.awaiting.list(await this.ctx(req), user, q);
   }
 
   // ---------------------------------------------------------------- должники

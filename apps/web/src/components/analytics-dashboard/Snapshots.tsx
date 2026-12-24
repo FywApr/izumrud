@@ -328,7 +328,7 @@ function SnapshotList({
           </Label>
           <select
             id="snap-month"
-            className="h-10 w-52 rounded-lg border border-input bg-card px-2.5 text-sm capitalize"
+            className="h-10 w-52 rounded-lg border border-input bg-card px-2.5 text-sm"
             value={month}
             onChange={(e) => {
               setMonth(e.target.value);

@@ -38,7 +38,7 @@ import { AttendanceMarker } from './AttendanceMarker';
 import { FieldSelect } from './FieldSelect';
 import { LessonSubstitutionSection } from './LessonSubstitutionSection';
 import { TrialBookDialog } from './TrialBookDialog';
-import { ConflictList, LessonKindLabel, LessonStatusBadge } from './schedule-ui';
+import { ConflictList, LessonKindLabel, LessonStatusBadge, LessonStatusHint } from './schedule-ui';
 import { ruDate } from './schedule-dates';
 
 type MoveMode = 'reschedule' | 'replacement' | 'request';
@@ -141,6 +141,9 @@ export function LessonSheet({
               <dd className="flex flex-wrap items-center gap-2">
                 <LessonStatusBadge status={d.displayStatus} />
                 <LessonKindLabel lesson={d} />
+                <span className="basis-full">
+                  <LessonStatusHint lesson={d} />
+                </span>
               </dd>
               <dt className="text-muted-foreground">{l.hall}</dt>
               <dd>{d.hall.name}</dd>

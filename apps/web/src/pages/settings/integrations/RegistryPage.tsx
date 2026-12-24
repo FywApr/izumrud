@@ -55,6 +55,7 @@ const TONE: Record<RegistryStatus, StatusTone> = {
 /** Разделы настройки провайдеров со своим интерфейсом (путь из контракта — путь API, в UI свои маршруты). */
 const SECTION: Partial<Record<RegistryProvider, string>> = {
   AMOCRM: '/settings/integrations',
+  BITRIX24: '/settings/integrations/bitrix24',
   FRANCHISE_API: '/settings/integrations/api-clients',
 };
 const ALL = '__all__';

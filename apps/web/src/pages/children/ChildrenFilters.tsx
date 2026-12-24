@@ -1,4 +1,9 @@
-import { CHILD_STATUSES, CHILD_STATUS_LABELS, type ChildStatus } from '@izumrud/shared';
+import {
+  CHILD_STATUSES,
+  CHILD_STATUS_LABELS,
+  PERMISSIONS,
+  type ChildStatus,
+} from '@izumrud/shared';
 import { MEDICAL_FILTERS, type MedicalFilter } from '@/components/children-parents/child-status';
 import { useQuery } from '@tanstack/react-query';
 import { FilterX, SlidersHorizontal } from 'lucide-react';
@@ -9,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { workStatusesApi } from '@/shared/api/care-api';
 import { accessBranchesApi } from '@/shared/api/children-api';
+import { useAuth } from '@/shared/auth/auth-context';
 import { useMessages } from '@/shared/i18n';
 
 export interface ChildrenFilterState {
@@ -19,7 +25,7 @@ export interface ChildrenFilterState {
   ageTo?: number;
   medical?: MedicalFilter;
   /** ТЗ 2.1.25: «Пробное занятие» — записанные на пробное (виден МОПу с момента записи). */
-  trial?: 'UPCOMING' | 'ANY';
+  trial?: 'UPCOMING' | 'ANY' | 'NOT_BOOKED';
   debt?: 'WITH_DEBT';
   /** Рабочий статус из справочника (Замечания 30.11, 1.8). */
   workStatusId?: string;
@@ -39,6 +45,7 @@ const ALL = '__all__';
 export function ChildrenFilters({ value, onChange, onReset }: ChildrenFiltersProps) {
   const m = useMessages();
   const f = m.cp.filters;
+  const { can } = useAuth();
   const branches = useQuery({
     queryKey: ['access-branches', 'children.read'],
     queryFn: () => accessBranchesApi.list('children.read'),
@@ -183,11 +190,22 @@ export function ChildrenFilters({ value, onChange, onReset }: ChildrenFiltersPro
           <FilterSelect
             label="Пробное занятие"
             value={value.trial ?? ALL}
-            onChange={(v) => onChange({ trial: v === ALL ? undefined : (v as 'UPCOMING' | 'ANY') })}
+            onChange={(v) =>
+              onChange({ trial: v === ALL ? undefined : (v as ChildrenFilterState['trial']) })
+            }
             options={[
               { value: ALL, label: 'Пробное: все' },
               { value: 'UPCOMING', label: 'Записан на пробное' },
               { value: 'ANY', label: 'Были записи на пробное' },
+              // Д4: статус «Пробное» без активной записи — список для МОП.
+              ...(can(PERMISSIONS.TRIALS_MANAGE)
+                ? [
+                    {
+                      value: 'NOT_BOOKED',
+                      label: `${m.mop.list.notBooked} (${m.mop.list.notBookedHint.toLowerCase()})`,
+                    },
+                  ]
+                : []),
             ]}
           />
           <UnavailableFilter

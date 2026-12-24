@@ -262,6 +262,71 @@ describe('LifecycleTimeline', () => {
     );
   });
 
+  it('Д3: изменения карточки и перерасчёт читаемы; перевод показывает старые и новые значения', async () => {
+    api.timeline.mockResolvedValue(
+      view([
+        ev({
+          type: 'CARD_CHANGED',
+          at: '2026-12-05T06:00:00Z',
+          data: {
+            action: 'children.updated',
+            title: 'Изменены данные ребёнка',
+            fields: [
+              { field: 'relationshipType', label: 'Кем приходится', from: null, to: 'Мать' },
+              { field: 'lastName', label: 'Фамилия', from: 'Иванов', to: 'Петров' },
+            ],
+          },
+        }),
+        ev({
+          type: 'RECALCULATION',
+          at: '2026-12-06T06:00:00Z',
+          data: {
+            kind: 'RECALC_TRANSFER',
+            kindLabel: 'Перерасчёт при переводе',
+            periodFrom: '2026-12-01',
+            periodTo: '2026-12-31',
+            status: 'POSTED',
+            statusLabel: 'Проведён',
+            amount: '1500.00',
+          },
+        }),
+        ev({
+          type: 'SERVICE_TRANSFER',
+          at: '2026-12-07T06:00:00Z',
+          data: {
+            serviceId: 's1',
+            fromBranch: { id: 'b1', name: 'Центр' },
+            toBranch: { id: 'b1', name: 'Центр' },
+            fromGroup: { id: 'g1', name: 'Начальная' },
+            toGroup: { id: 'g2', name: 'Спортивная' },
+            fromTariff: { id: 't1', name: 'Тариф 8' },
+            toTariff: { id: 't2', name: 'Тариф 12' },
+            fromCoach: { id: 'c1', name: 'Анна' },
+            toCoach: { id: 'c2', name: 'Мария' },
+            fromPeriod: { from: '2026-12-01', to: '2026-12-27' },
+            fromPrice: '24300.00',
+            toPrice: '28800.00',
+            reason: 'По просьбе родителя',
+          },
+        }),
+      ]),
+    );
+    renderUi(<LifecycleTimeline childId={CHILD} />, [PERMISSIONS.CHILDREN_LIFECYCLE_READ]);
+    const events = await screen.findAllByTestId('lifecycle-event');
+    const byType = (t: string) => events.find((e) => e.getAttribute('data-type') === t)!;
+    const card = byType('CARD_CHANGED');
+    expect(card).toHaveTextContent('Изменена карточка');
+    expect(card).toHaveTextContent('Кем приходится: не указано → Мать');
+    expect(card).toHaveTextContent('Фамилия: Иванов → Петров');
+    expect(card).not.toHaveTextContent('MOTHER');
+    expect(byType('RECALCULATION')).toHaveTextContent('Перерасчёт при переводе · Проведён');
+    expect(byType('RECALCULATION')).toHaveTextContent(/Сумма: 1\s500/);
+    const tr = byType('SERVICE_TRANSFER');
+    expect(tr).toHaveTextContent(/Из: Центр, Начальная · Тариф 8 · Тренер: Анна · 24\s300/);
+    expect(tr).toHaveTextContent(/В: Центр, Спортивная · Тариф 12 · Тренер: Мария · 28\s800/);
+    expect(tr).toHaveTextContent('Период прежних условий: 01.12.2026 — 27.12.2026');
+  });
+
   it('без скрытых типов подсказки нет; «Показать ещё» догружает следующую страницу', async () => {
     const first = view([ev({ id: 'e1', type: 'CHILD_CREATED', data: { status: 'TRIAL' } })], {
       meta: { page: 1, pageSize: 50, total: 2, totalPages: 2 },
@@ -453,7 +518,7 @@ describe('LeaveReasonsSettingsPage', () => {
     api.list.mockResolvedValue([]);
     renderUi(<LeaveReasonsSettingsPage />, [PERMISSIONS.CLIENT_WORK_CONFIGURE]);
     expect(await screen.findByText('Справочник пока пуст')).toBeInTheDocument();
-    expect(screen.getByText(/ТЗ не задаёт список причин/)).toBeInTheDocument();
+    expect(screen.getByText(/Список причин не задан заранее/)).toBeInTheDocument();
   });
 
   it('новая причина: пустое название не отправляется', async () => {

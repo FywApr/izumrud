@@ -352,12 +352,61 @@ describe('Дашборды тренеров (integration, B13)', () => {
         },
       });
     const a = await mkChild('Занимается', a1);
-    await svc(a.id);
+    const aService = await svc(a.id);
     const b = await mkChild('Ушёл', a1, 'EXPELLED');
     await svc(b.id, shift(TODAY, -5));
 
     // Занятия тренера 1: проведённое (с отметкой), отменённое, предстоящее.
-    const lesson = async (date: string, st: 'SCHEDULED' | 'CANCELLED', hourUtc = 3) => {
+    // ПО1 (ADR-088): «проведено» — все дети состава отмечены; состав задаёт версия условий со слотом группы.
+    const heldDate = shift(TODAY, -3);
+    const heldDow = new Date(`${heldDate}T00:00:00Z`).getUTCDay() || 7;
+    const slot = await t.prisma.scheduleSlot.create({
+      data: {
+        groupId: group.id,
+        branchId: a1,
+        hallId: hall.id,
+        coachId: coach1.id,
+        dayOfWeek: heldDow,
+        startMinute: 660,
+        endMinute: 720,
+        effectiveFrom: d('2026-01-01'),
+      },
+    });
+    const priceVersion = await t.prisma.tariffPriceVersion.create({
+      data: {
+        tariffId: tariff.id,
+        amount: '30000',
+        effectiveFrom: d('2026-01-01'),
+        scope: 'NETWORK',
+      },
+    });
+    await t.prisma.childServiceCondition.create({
+      data: {
+        serviceId: aService.id,
+        version: 1,
+        kind: 'CREATED',
+        validFrom: d('2026-01-01'),
+        branchId: a1,
+        groupId: group.id,
+        coachId: coach1.id,
+        tariffId: tariff.id,
+        priceVersionId: priceVersion.id,
+        tariffSnapshot: {},
+        durationMonths: 1,
+        basePrice: '30000',
+        finalPrice: '30000',
+        parentAmount: '30000',
+        slots: {
+          create: [{ slotId: slot.id, dayOfWeek: heldDow, startMinute: 660, endMinute: 720 }],
+        },
+      },
+    });
+    const lesson = async (
+      date: string,
+      st: 'SCHEDULED' | 'CANCELLED',
+      hourUtc = 3,
+      slotId?: string,
+    ) => {
       const startsAt = new Date(`${date}T0${hourUtc}:00:00Z`);
       return t.prisma.lesson.create({
         data: {
@@ -368,6 +417,7 @@ describe('Дашборды тренеров (integration, B13)', () => {
           groupId: group.id,
           kind: 'REGULAR',
           status: st,
+          ...(slotId ? { slotId } : {}),
           date: d(date),
           startMinute: 480 + hourUtc * 60,
           endMinute: 540 + hourUtc * 60,
@@ -377,7 +427,7 @@ describe('Дашборды тренеров (integration, B13)', () => {
         },
       });
     };
-    const held = await lesson(shift(TODAY, -3), 'SCHEDULED');
+    const held = await lesson(heldDate, 'SCHEDULED', 3, slot.id);
     await lesson(shift(TODAY, -2), 'CANCELLED');
     await lesson(shift(TODAY, 3), 'SCHEDULED');
     await t.prisma.attendanceMark.create({

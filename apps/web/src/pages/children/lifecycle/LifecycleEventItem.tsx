@@ -20,6 +20,8 @@ import {
   Ban,
   CalendarCheck,
   CalendarClock,
+  Calculator,
+  PencilLine,
   CircleDollarSign,
   ClipboardCheck,
   FilePlus2,
@@ -68,6 +70,8 @@ const ICONS: Record<LifecycleEventType, { icon: LucideIcon; tone: string }> = {
   CONTACT: { icon: Phone, tone: 'bg-teal-100 text-teal-700' },
   RANK_ASSIGNED: { icon: Award, tone: 'bg-yellow-100 text-yellow-800' },
   CRM_ACTION: { icon: MessageCircle, tone: 'bg-slate-100 text-slate-700' },
+  RECALCULATION: { icon: Calculator, tone: 'bg-amber-100 text-amber-800' },
+  CARD_CHANGED: { icon: PencilLine, tone: 'bg-sky-100 text-sky-700' },
 };
 
 interface EventLink {
@@ -148,6 +152,7 @@ function useEventDetails(e: LifecycleEvent): ReactNode[] {
         ].join(' · '),
       );
       if (e.data.group) lines.push(fill(t.group, { name: e.data.group.name }));
+      if (e.data.coach) lines.push(fill(t.coach, { name: e.data.coach.name }));
       lines.push(fill(t.startDate, { date: formatDate(e.data.startDate) }));
       if (e.data.finalPrice !== null)
         lines.push(fill(t.price, { amount: formatMoney(e.data.finalPrice) }));
@@ -162,8 +167,36 @@ function useEventDetails(e: LifecycleEvent): ReactNode[] {
     case 'SERVICE_TRANSFER': {
       const from = [e.data.fromBranch?.name, e.data.fromGroup?.name].filter(Boolean).join(', ');
       const to = [e.data.toBranch?.name, e.data.toGroup?.name].filter(Boolean).join(', ');
-      if (from) lines.push(fill(t.transferFrom, { from }));
-      if (to) lines.push(fill(t.transferTo, { to }));
+      const side = (
+        group: string,
+        tariff: string | undefined,
+        coach: string | undefined,
+        price: string | null | undefined,
+      ) =>
+        [
+          group,
+          tariff,
+          coach ? fill(t.coach, { name: coach }) : null,
+          price ? formatMoney(price) : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+      const fromFull = side(
+        from,
+        e.data.fromTariff?.name,
+        e.data.fromCoach?.name,
+        e.data.fromPrice,
+      );
+      const toFull = side(to, e.data.toTariff?.name, e.data.toCoach?.name, e.data.toPrice);
+      if (fromFull) lines.push(fill(t.transferFrom, { from: fromFull }));
+      if (toFull) lines.push(fill(t.transferTo, { to: toFull }));
+      if (e.data.fromPeriod)
+        lines.push(
+          fill(t.transferPeriod, {
+            from: formatDate(e.data.fromPeriod.from, { timeZone: 'UTC' }),
+            to: e.data.fromPeriod.to ? formatDate(e.data.fromPeriod.to, { timeZone: 'UTC' }) : '…',
+          }),
+        );
       if (e.data.reason) lines.push(fill(t.reason, { text: e.data.reason }));
       break;
     }
@@ -237,6 +270,24 @@ function useEventDetails(e: LifecycleEvent): ReactNode[] {
       break;
     case 'RANK_ASSIGNED':
       lines.push(fill(t.rank, { rank: e.data.rank }));
+      break;
+    case 'RECALCULATION':
+      lines.push(`${e.data.kindLabel} · ${e.data.statusLabel}`);
+      lines.push(
+        fill(t.period, {
+          from: formatDate(e.data.periodFrom, { timeZone: 'UTC' }),
+          to: formatDate(e.data.periodTo, { timeZone: 'UTC' }),
+        }),
+      );
+      if (e.data.amount !== null)
+        lines.push(fill(t.amount, { amount: formatMoney(e.data.amount) }));
+      break;
+    case 'CARD_CHANGED':
+      lines.push(e.data.title);
+      for (const f of e.data.fields)
+        lines.push(
+          fill(t.fieldChange, { label: f.label, from: f.from ?? t.empty, to: f.to ?? t.empty }),
+        );
       break;
     case 'CRM_ACTION':
       lines.push(

@@ -1,16 +1,25 @@
 import type { ChildListItem } from '@izumrud/shared';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@/shared/api/errors';
 import { renderWithAuth, testUser } from '@/test/render';
+
+Element.prototype.hasPointerCapture ??= () => false;
+Element.prototype.setPointerCapture ??= () => undefined;
+Element.prototype.releasePointerCapture ??= () => undefined;
+Element.prototype.scrollIntoView ??= () => undefined;
 
 const listMock = vi.fn();
 const iinMock = vi.fn();
+const createMock = vi.fn();
 
 vi.mock('@/shared/api/children-api', () => ({
   childrenApi: {
     list: (...a: unknown[]) => listMock(...a),
     searchByIin: (...a: unknown[]) => iinMock(...a),
+    create: (...a: unknown[]) => createMock(...a),
+    uploadPhoto: vi.fn(),
   },
   parentsApi: {
     list: vi
@@ -108,6 +117,28 @@ describe('Реестр детей', () => {
     );
   });
 
+  it('Д4: «Не записаны» отправляет trialWithoutBooking и виден только с правом trials.manage', async () => {
+    const manager = {
+      ...user,
+      permissions: [...user.permissions, 'trials.manage'] as typeof testUser.permissions,
+    };
+    renderWithAuth('/children?trial=NOT_BOOKED', { status: 'authenticated', user: manager });
+    await waitFor(() =>
+      expect(listMock).toHaveBeenCalledWith(
+        expect.objectContaining({ trialWithoutBooking: true, trial: undefined }),
+      ),
+    );
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Пробное занятие' }));
+    expect(await screen.findByRole('option', { name: /Не записаны/ })).toBeInTheDocument();
+  });
+
+  it('Д4: без права trials.manage пункт «Не записаны» не предлагается', async () => {
+    renderWithAuth('/children', { status: 'authenticated', user });
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Пробное занятие' }));
+    await screen.findByRole('option', { name: 'Записан на пробное' });
+    expect(screen.queryByRole('option', { name: /Не записаны/ })).toBeNull();
+  });
+
   it('фильтр ответственного администратора из аналитики уходит на сервер и снимается', async () => {
     renderWithAuth('/children?responsibleAdminId=a1&status=ACTIVE', {
       status: 'authenticated',
@@ -155,14 +186,114 @@ describe('Реестр детей', () => {
 });
 
 describe('Создание ребёнка', () => {
-  it('кнопка сохранения неактивна, пока форма невалидна', async () => {
-    renderWithAuth('/children/new', { status: 'authenticated', user });
-    const submit = await screen.findByTestId('child-submit');
-    expect(submit).toBeDisabled();
-    await userEvent.type(screen.getByLabelText(/Фамилия/), 'Тестов');
-    await userEvent.type(screen.getByLabelText(/^Имя/), 'Тимур');
-    expect(submit).toBeDisabled();
-    await userEvent.type(screen.getByLabelText(/Дата рождения/), '14.05.2017');
-    await waitFor(() => expect(submit).toBeEnabled());
+  const creator = {
+    ...user,
+    permissions: [...user.permissions, 'parents.create'] as typeof testUser.permissions,
+  };
+
+  const field = (name: string) =>
+    document.querySelector(`input[name="${name}"]`) as HTMLInputElement;
+  async function fillChild() {
+    await waitFor(() => expect(field('lastName')).not.toBeNull(), { timeout: 10_000 });
+    fireEvent.change(field('lastName'), { target: { value: 'Тестов' } });
+    fireEvent.change(field('firstName'), { target: { value: 'Тимур' } });
+    fireEvent.change(screen.getByLabelText(/Дата рождения/), { target: { value: '14.05.2017' } });
+  }
+  function fillParent(phone: string) {
+    fireEvent.change(field('parent.lastName'), { target: { value: 'Родителев' } });
+    fireEvent.change(field('parent.firstName'), { target: { value: 'Пётр' } });
+    fireEvent.change(field('parent.phone'), { target: { value: phone } });
+  }
+
+  beforeEach(() => {
+    createMock.mockReset();
   });
+
+  it(
+    'родитель обязателен: варианта «Добавить позже» нет, кнопка активна только с родителем',
+    { timeout: 30_000 },
+    async () => {
+      renderWithAuth('/children/new', { status: 'authenticated', user: creator });
+      const submit = await screen.findByTestId('child-submit');
+      expect(submit).toBeDisabled();
+      expect(screen.queryByText('Добавить позже')).toBeNull();
+      await fillChild();
+      expect(submit).toBeDisabled();
+      fillParent('701123');
+      expect(submit).toBeDisabled();
+      fireEvent.change(field('parent.phone'), { target: { value: '7011234567' } });
+      await waitFor(() => expect(submit).toBeEnabled());
+      expect(field('parent.phone')).toHaveValue('+7 (701) 123-45-67');
+    },
+  );
+
+  it('статусы создания: пробное, холодная база, «Новый, оформляется»', async () => {
+    renderWithAuth('/children/new', { status: 'authenticated', user: creator });
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Статус' }));
+    expect(await screen.findByRole('option', { name: 'Новый, оформляется' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Холодная база' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Пробное занятие' })).toBeInTheDocument();
+  });
+
+  it(
+    'отправляет телефон как +7XXXXXXXXXX и открывает карточку с предложением следующего шага',
+    { timeout: 30_000 },
+    async () => {
+      createMock.mockResolvedValue({ id: 'new-child' });
+      const { router } = renderWithAuth('/children/new', {
+        status: 'authenticated',
+        user: creator,
+      });
+      await fillChild();
+      fillParent('7011234567');
+      await userEvent.click(await screen.findByTestId('child-submit'));
+      await waitFor(() => expect(createMock).toHaveBeenCalled());
+      const body = createMock.mock.calls[0]![0] as {
+        newParent: { parent: { phone: string } };
+        existingParent?: unknown;
+      };
+      expect(body.newParent.parent.phone).toBe('+77011234567');
+      expect(body.existingParent).toBeUndefined();
+      await waitFor(() => expect(router.state.location.pathname).toBe('/children/new-child'));
+      expect(router.state.location.search).toBe('?next=1');
+    },
+  );
+
+  it('ошибка сервера по телефону показывается у поля телефона', { timeout: 30_000 }, async () => {
+    createMock.mockRejectedValue(
+      new ApiError(400, 'VALIDATION_ERROR', 'Ошибка проверки данных', undefined, [
+        { field: 'phone', messages: ['Телефон должен быть в формате +7XXXXXXXXXX'] },
+      ]),
+    );
+    renderWithAuth('/children/new', { status: 'authenticated', user: creator });
+    await fillChild();
+    fillParent('7011234567');
+    await userEvent.click(await screen.findByTestId('child-submit'));
+    expect(
+      await screen.findAllByText('Телефон должен быть в формате +7XXXXXXXXXX'),
+    ).not.toHaveLength(0);
+  });
+
+  it(
+    'дубль ИИН: ссылка на существующую карточку, «в архиве», без кнопки «Всё равно создать»',
+    { timeout: 30_000 },
+    async () => {
+      createMock.mockRejectedValue(
+        new ApiError(409, 'CONFLICT', 'Ребёнок с таким ИИН уже есть', undefined, undefined, [
+          { id: 'old-child', label: 'Старов Сергей', description: 'C-000009, в архиве' },
+        ]),
+      );
+      renderWithAuth('/children/new', { status: 'authenticated', user: creator });
+      await fillChild();
+      fillParent('7011234567');
+      await userEvent.click(await screen.findByTestId('child-submit'));
+      const box = await screen.findByTestId('iin-conflict');
+      expect(within(box).getByRole('link', { name: 'Старов Сергей' })).toHaveAttribute(
+        'href',
+        '/children/old-child',
+      );
+      expect(box).toHaveTextContent('в архиве');
+      expect(screen.queryByText('Всё равно создать')).toBeNull();
+    },
+  );
 });

@@ -22,6 +22,7 @@ import {
   sanitizeFileName,
   type UploadedFileLike,
 } from '../shared/file-validation.js';
+import { historyTitle } from '../history/history-labels.js';
 import { dateOnly, parseDateOnly, todayIso } from '../shared/normalize.js';
 import { isRealDate } from '../shared/validation.js';
 import type {
@@ -147,6 +148,12 @@ export class ChildDocumentsService {
         throw AppException.validation([{ field, messages: ['Некорректная дата'] }]);
     }
     const { issuedAt, expiresAt, validFrom, exemptionFrom, exemptionTo } = dates;
+    // С3 (Доработки 17.12.2026): срок действия удостоверения многодетной семьи обязателен — от него зависят
+    // применение скидки и напоминание (С4).
+    if (type === 'LARGE_FAMILY_CERTIFICATE' && !expiresAt)
+      throw AppException.validation([
+        { field: 'expiresAt', messages: ['Укажите срок действия удостоверения многодетной семьи'] },
+      ]);
     if (issuedAt && issuedAt > todayIso())
       throw AppException.validation([
         { field: 'issuedAt', messages: ['Дата выдачи не может быть в будущем'] },
@@ -473,8 +480,11 @@ export class ChildDocumentsService {
     return rows.map((r) => ({
       id: r.id,
       action: r.action,
+      title: historyTitle(r.action),
       actor: r.actor,
       changes: r.diff,
+      // Документы (в том числе медицинские) читаемых полей не раскрывают.
+      fields: [],
       createdAt: r.createdAt.toISOString(),
     }));
   }

@@ -191,3 +191,14 @@ describe('«Выполнить из запроса» во вкладке фин�
     expect(screen.queryByLabelText(/Сумма, ₸/)).toBeNull();
   });
 });
+
+describe('ChildFinancePanel: четыре суммы', () => {
+  it('плитки идут в порядке «Задолженность · Начисление · Оплата · Переплата / аванс»', async () => {
+    renderPanel('', []);
+    await waitFor(() => expect(screen.getAllByTestId('child-finance-tile')).toHaveLength(4));
+    const labels = screen
+      .getAllByTestId('child-finance-tile')
+      .map((tile) => tile.querySelector('p')?.textContent);
+    expect(labels).toEqual(['Задолженность', 'Начисление', 'Оплата', 'Переплата / аванс']);
+  });
+});

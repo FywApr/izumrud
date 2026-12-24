@@ -1,8 +1,13 @@
 import type { ChildDetail } from '@izumrud/shared';
 import { useMutation } from '@tanstack/react-query';
 import {
+  Archive,
+  ArchiveRestore,
+  MoreHorizontal,
   Briefcase,
   CalendarDays,
+  CalendarPlus,
+  FilePlus2,
   ChevronRight,
   Clock,
   Eye,
@@ -22,6 +27,12 @@ import { toast } from 'sonner';
 import { ChildStatusBadge } from '@/components/children-parents/ChildStatusBadge';
 import { IntegrationValue } from '@/components/children-parents/NotConnected';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { childrenApi } from '@/shared/api/children-api';
 import { toApiError } from '@/shared/api/errors';
@@ -29,6 +40,7 @@ import { useMessages } from '@/shared/i18n';
 import { useClientWork } from './use-client-work';
 import { formatDate, formatDateTime, formatMoney } from '@/shared/lib/format';
 import { ChildAvatar } from './ChildAvatar';
+import { useChildMopAbilities } from './mop-hooks';
 import { ArchiveDialog, StatusChangeDialog } from './ChildStatusDialogs';
 
 function Field({
@@ -162,12 +174,37 @@ function ResponsibleValue({ childId }: { childId: string }) {
   return <>{list.length ? list.map((r) => r.user.fullName).join(', ') : '—'}</>;
 }
 
-export function ChildActions({ child, onEdit }: { child: ChildDetail; onEdit?: () => void }) {
+export function ChildActions({
+  child,
+  onEdit,
+  onBookTrial,
+  onEnroll,
+}: {
+  child: ChildDetail;
+  onEdit?: () => void;
+  onBookTrial?: () => void;
+  onEnroll?: () => void;
+}) {
   const m = useMessages();
+  const { canBookTrial, canEnroll } = useChildMopAbilities(child);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const isArchived = child.status === 'ARCHIVED';
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-2" role="group" aria-label={m.mop.actions.group}>
+      {canBookTrial && onBookTrial ? (
+        <Button onClick={onBookTrial} data-testid="child-book-trial">
+          <CalendarPlus aria-hidden />
+          {m.mop.actions.bookTrial}
+        </Button>
+      ) : null}
+      {canEnroll && onEnroll ? (
+        <Button onClick={onEnroll} data-testid="child-enroll">
+          <FilePlus2 aria-hidden />
+          {m.mop.actions.enroll}
+        </Button>
+      ) : null}
       {child.abilities.update && child.status !== 'ARCHIVED' && onEdit ? (
-        <Button onClick={onEdit}>
+        <Button variant="outline" onClick={onEdit}>
           <Pencil aria-hidden />
           {m.cp.detail.actions.edit}
         </Button>
@@ -175,7 +212,32 @@ export function ChildActions({ child, onEdit }: { child: ChildDetail; onEdit?: (
       {child.abilities.changeStatus && child.status !== 'ARCHIVED' ? (
         <StatusChangeDialog child={child} />
       ) : null}
-      {child.abilities.archive ? <ArchiveDialog child={child} /> : null}
+      {child.abilities.archive ? (
+        <>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label={m.cp.detail.actions.more}
+                data-testid="child-more-actions"
+              >
+                <MoreHorizontal aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                variant={isArchived ? 'default' : 'destructive'}
+                onSelect={() => setArchiveOpen(true)}
+              >
+                {isArchived ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
+                {isArchived ? m.cp.detail.actions.restore : m.cp.detail.actions.archive}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <ArchiveDialog child={child} open={archiveOpen} onOpenChange={setArchiveOpen} />
+        </>
+      ) : null}
     </div>
   );
 }
@@ -269,7 +331,20 @@ export function ChildSummary({
               <IntegrationValue
                 value={i.nextLesson}
                 render={(lesson) =>
-                  lesson ? `${formatDateTime(lesson.startsAt)} · ${lesson.title}` : '—'
+                  lesson ? (
+                    <span data-testid="next-lesson">
+                      <span className="text-muted-foreground">
+                        {lesson.kind === 'TRIAL' ? s.nextLessonTrial : s.nextLessonLesson}:{' '}
+                      </span>
+                      {formatDateTime(lesson.startsAt)}
+                      {lesson.group ? ` · ${lesson.group.name}` : ` · ${lesson.title}`}
+                      {lesson.coach ? ` · ${lesson.coach.fullName}` : ''}
+                    </span>
+                  ) : (
+                    <span className="font-normal text-muted-foreground" data-testid="next-lesson">
+                      {s.nextLessonNone}
+                    </span>
+                  )
                 }
               />
             </Field>

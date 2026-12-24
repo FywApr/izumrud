@@ -1,8 +1,10 @@
-import type { PayrollPeriodView } from '@izumrud/shared';
+import type { PayrollPeriodView, PayrollWarning } from '@izumrud/shared';
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Link } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { PERMISSIONS } from '@izumrud/shared';
+import { catalogApi } from '@/shared/api/enrollments-api';
 import { payrollCalcApi } from '@/shared/api/payroll-calc-api';
 import { useAuth } from '@/shared/auth/auth-context';
 import { formatMoney } from '@/shared/lib/format';
@@ -10,6 +12,16 @@ import { useMessages } from '@/shared/i18n';
 import { settingsHref } from './accruals-utils';
 
 const LIMIT = 20;
+const COLLAPSED = 5;
+
+interface WarningGroup {
+  key: string;
+  code: string;
+  message: string;
+  count: number;
+  coachIds: string[];
+  first: PayrollWarning;
+}
 
 /** Блокеры утверждения: предупреждения запуска и ведомости с нерешёнными строками, со ссылками на исправление. */
 export function Blockers({
@@ -34,6 +46,27 @@ export function Blockers({
       payrollCalcApi.statements(month, { organizationId, status: 'UNRESOLVED', pageSize: LIMIT }),
     enabled: hasUnresolved,
   });
+  // Одинаковые предупреждения (например, «тренер не связан с карточкой сотрудника») показываются
+  // одной строкой с числом и списком тренеров, а не повторяются десятки раз.
+  const groups: WarningGroup[] = [];
+  for (const w of warnings) {
+    const key = `${w.code}|${w.message}`;
+    let g = groups.find((x) => x.key === key);
+    if (!g) {
+      g = { key, code: w.code, message: w.message, count: 0, coachIds: [], first: w };
+      groups.push(g);
+    }
+    g.count += 1;
+    if (w.coachId && !g.coachIds.includes(w.coachId)) g.coachIds.push(w.coachId);
+  }
+  const needCoachNames = groups.some((g) => g.coachIds.length > 0);
+  const coaches = useQuery({
+    queryKey: ['catalog', 'coaches', 'all-for-blockers', organizationId],
+    queryFn: () => catalogApi.coaches({ includeArchived: true }),
+    enabled: needCoachNames,
+    staleTime: 60_000,
+  });
+  const coachName = new Map((coaches.data ?? []).map((c) => [c.id, c.fullName]));
   if (!hasUnresolved && warnings.length === 0) {
     return period.currentRunId ? (
       <p className="text-sm text-muted-foreground" data-testid="blockers-none">
@@ -64,21 +97,37 @@ export function Blockers({
           </Link>
         </p>
       ) : null}
-      {warnings.length > 0 ? (
-        <ul className="list-disc space-y-0.5 pl-5">
-          {warnings.map((w, i) => (
-            <li key={`${w.code}-${i}`} className="break-words">
-              {w.message}
-              {w.code === 'CORRECTION_STALE' && w.params?.oldValue && w.params.newValue ? (
+      {groups.length > 0 ? (
+        <ul className="list-disc space-y-1.5 pl-5" data-testid="blocker-groups">
+          {groups.map((g) => (
+            <li key={g.key} className="break-words">
+              {g.message}
+              {g.count > 1 ? (
+                <span className="text-muted-foreground" data-testid="blocker-count">
+                  {' '}
+                  · {m.blockers.times(g.count)}
+                </span>
+              ) : null}
+              {g.code === 'CORRECTION_STALE' &&
+              g.first.params?.oldValue &&
+              g.first.params.newValue ? (
                 <span className="text-muted-foreground" data-testid="stale-values">
                   {' '}
                   (
                   {m.blockers.staleValues(
-                    formatMoney(w.params.oldValue),
-                    formatMoney(w.params.newValue),
+                    formatMoney(g.first.params.oldValue),
+                    formatMoney(g.first.params.newValue),
                   )}
                   )
                 </span>
+              ) : null}
+              {g.coachIds.length > 0 ? (
+                <CoachList
+                  ids={g.coachIds}
+                  names={coachName}
+                  loading={coaches.isPending}
+                  canOpenEmployees={can(PERMISSIONS.EMPLOYEES_READ)}
+                />
               ) : null}
             </li>
           ))}
@@ -116,6 +165,58 @@ export function Blockers({
             <p className="text-muted-foreground">{m.blockers.moreStatements(LIMIT)}</p>
           ) : null}
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+function CoachList({
+  ids,
+  names,
+  loading,
+  canOpenEmployees,
+}: {
+  ids: string[];
+  names: Map<string, string>;
+  loading: boolean;
+  canOpenEmployees: boolean;
+}) {
+  const m = useMessages().pay.acc;
+  const [all, setAll] = useState(false);
+  const shown = all ? ids : ids.slice(0, COLLAPSED);
+  return (
+    <div className="mt-1" data-testid="blocker-coaches">
+      <ul className="list-none space-y-0.5 pl-0">
+        {shown.map((id) => {
+          const name = names.get(id);
+          return (
+            <li key={id} className="flex flex-wrap items-center gap-x-2">
+              <span className="font-medium">
+                {name ?? (loading ? '…' : m.blockers.coachUnknown)}
+              </span>
+              {canOpenEmployees && name ? (
+                <Link
+                  className="text-primary underline-offset-2 hover:underline"
+                  to={`/employees?search=${encodeURIComponent(name)}`}
+                  aria-label={m.blockers.fixCoachFor(name)}
+                >
+                  {m.blockers.fixCoach}
+                </Link>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {ids.length > COLLAPSED ? (
+        <Button
+          size="sm"
+          variant="link"
+          className="h-auto p-0"
+          aria-expanded={all}
+          onClick={() => setAll((v) => !v)}
+        >
+          {all ? m.blockers.collapse : m.blockers.showAll(ids.length)}
+        </Button>
       ) : null}
     </div>
   );

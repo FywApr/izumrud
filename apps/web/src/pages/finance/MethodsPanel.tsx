@@ -8,7 +8,9 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { Field } from '@/components/finance/finance-ui';
 import { useFinanceBranches, useFinanceMessages } from '@/components/finance/finance-utils';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import { useMessages } from '@/shared/i18n';
 import { useAuth } from '@/shared/auth/auth-context';
 import { toApiError } from '@/shared/api/errors';
 import { financeApi } from '@/shared/api/finance-api';
@@ -17,6 +19,7 @@ import { formatDateTime } from '@/shared/lib/format';
 /** Справочник способов оплаты (ТЗ 2.2.7): без разработчика, архив без потери истории. */
 export function MethodsPanel() {
   const t = useFinanceMessages();
+  const sp = useMessages().sp.methodRef;
   const { can } = useAuth();
   const qc = useQueryClient();
   const manage = can(PERMISSIONS.FINANCE_PAYMENT_METHODS_MANAGE);
@@ -24,6 +27,7 @@ export function MethodsPanel() {
   const [orgId, setOrgId] = useState('');
   const [name, setName] = useState('');
   const [channel, setChannel] = useState('');
+  const [requiresReference, setRequiresReference] = useState(false);
   const list = useQuery({ queryKey: ['finance', 'methods'], queryFn: () => financeApi.methods() });
   const invalidate = () => void qc.invalidateQueries({ queryKey: ['finance'] });
   const create = useMutation({
@@ -32,11 +36,13 @@ export function MethodsPanel() {
         organizationId: orgId || orgs[0]!.id,
         name,
         channel: channel || null,
+        requiresReference,
       }),
     onSuccess: () => {
       toast.success(t.methods.saved);
       setName('');
       setChannel('');
+      setRequiresReference(false);
       invalidate();
     },
     onError: (e) => toast.error(toApiError(e).message),
@@ -45,6 +51,15 @@ export function MethodsPanel() {
     mutationFn: (m: PaymentMethodView) =>
       financeApi.updateMethod(m.id, { status: m.status === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE' }),
     onSuccess: invalidate,
+    onError: (e) => toast.error(toApiError(e).message),
+  });
+  const setRef = useMutation({
+    mutationFn: (v: { m: PaymentMethodView; value: boolean }) =>
+      financeApi.updateMethod(v.m.id, { requiresReference: v.value }),
+    onSuccess: () => {
+      toast.success(sp.saved);
+      invalidate();
+    },
     onError: (e) => toast.error(toApiError(e).message),
   });
   const columns = useMemo<DataTableColumn<PaymentMethodView>[]>(
@@ -64,6 +79,26 @@ export function MethodsPanel() {
             tone={row.original.status === 'ACTIVE' ? 'success' : 'neutral'}
           />
         ),
+      },
+      {
+        id: 'reference',
+        header: sp.column,
+        cell: ({ row }) =>
+          manage ? (
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={Boolean(row.original.requiresReference)}
+                disabled={setRef.isPending}
+                onCheckedChange={(v) => setRef.mutate({ m: row.original, value: v === true })}
+                aria-label={`${sp.toggle}: ${row.original.name}`}
+              />
+              <span className="whitespace-nowrap">{sp.toggle}</span>
+            </label>
+          ) : row.original.requiresReference ? (
+            sp.required
+          ) : (
+            sp.notRequired
+          ),
       },
       { id: 'count', header: t.methods.count, cell: ({ row }) => row.original.paymentsCount },
       {
@@ -88,7 +123,7 @@ export function MethodsPanel() {
           ) : null,
       },
     ],
-    [t, manage, toggle],
+    [t, sp, manage, toggle, setRef],
   );
   return (
     <div className="space-y-3 pt-3">
@@ -119,10 +154,23 @@ export function MethodsPanel() {
               onChange={(e) => setChannel(e.target.value)}
             />
           </Field>
+          <label className="flex items-center gap-2 pb-2 text-sm">
+            <Checkbox
+              checked={requiresReference}
+              onCheckedChange={(v) => setRequiresReference(v === true)}
+              aria-describedby="m-ref-hint"
+            />
+            <span>{sp.create}</span>
+          </label>
           <Button disabled={!name.trim() || create.isPending} onClick={() => create.mutate()}>
             {t.methods.add}
           </Button>
         </div>
+      ) : null}
+      {manage && orgs.length ? (
+        <p id="m-ref-hint" className="text-xs text-muted-foreground">
+          {sp.toggleHint}
+        </p>
       ) : null}
       <DataTable
         columns={columns}

@@ -20,12 +20,14 @@ import { ruDay, useFinanceMessages } from '@/components/finance/finance-utils';
 import { Label } from '@/components/ui/label';
 import { toApiError } from '@/shared/api/errors';
 import { financeApi } from '@/shared/api/finance-api';
+import { useMessages } from '@/shared/i18n';
 
 const ALL = '__all__';
 
 /** Реестр начислений (ТЗ 2.2.6): статусы выводятся из операций, строка открывает карточку. */
 export function ChargesPanel({ branchId, childId }: { branchId?: string; childId?: string }) {
   const t = useFinanceMessages();
+  const sp = useMessages().sp;
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState(ALL);
   const [category, setCategory] = useState(ALL);
@@ -100,7 +102,19 @@ export function ChargesPanel({ branchId, childId }: { branchId?: string; childId
       {
         id: 'amount',
         header: t.charges.amount,
-        cell: ({ row }) => <Money value={row.original.amount} />,
+        cell: ({ row }) =>
+          Number(row.original.voucherFundingAmount ?? 0) > 0 ? (
+            <span className="block text-right" data-testid="charge-components">
+              <span className="block text-xs text-muted-foreground">
+                {sp.charge.parent}: <Money value={row.original.amount} />
+              </span>
+              <span className="block text-xs text-muted-foreground">
+                {sp.charge.voucher}: <Money value={row.original.voucherFundingAmount} />
+              </span>
+            </span>
+          ) : (
+            <Money value={row.original.amount} />
+          ),
       },
       {
         id: 'net',
@@ -128,7 +142,7 @@ export function ChargesPanel({ branchId, childId }: { branchId?: string; childId
         cell: ({ row }) => <span className="tabular-nums">{ruDay(row.original.accrualDate)}</span>,
       },
     ],
-    [t, childId],
+    [t, sp, childId],
   );
   return (
     <div className="space-y-3 pt-3">

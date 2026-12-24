@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { fillNewParent, finishChildCreation } from './helpers';
 import { openSection } from './sections';
 
 /**
@@ -61,11 +62,13 @@ test('Вход → Дети → Добавить ребёнка с новым р
   await expect(submit).toBeEnabled();
   await submit.click();
 
-  await expect(page).toHaveURL(/\/children\/[0-9a-f-]{36}$/);
+  await finishChildCreation(page);
   await expect(page.getByRole('heading', { name: `${lastName} Арман` })).toBeVisible();
   await expect(page.getByText('Пробное занятие').first()).toBeVisible();
-  // Данные неподключённых модулей — «Нет данных», а не ноль; задолженность — реальная из «Финансов».
-  await expect(page.getByText('Нет данных').first()).toBeVisible();
+  // Все модули подключены: «Нет данных» не показывается, пустые значения — реальные состояния
+  // («Ближайших занятий нет»), задолженность — реальная из «Финансов».
+  await expect(page.getByTestId('next-lesson').first()).toHaveText('Ближайших занятий нет');
+  await expect(page.getByText('Нет данных')).toHaveCount(0);
   await expect(page.getByText(/0\s?₸/).first()).toBeVisible();
   await openSection(page, 'Родители');
   await expect(page.getByRole('link', { name: `${lastName} Алия`, exact: true })).toBeVisible();
@@ -83,8 +86,9 @@ test('Вход → Родители → Добавить родителя → П
   await page.getByLabel('Фамилия').first().fill(childName);
   await page.getByLabel(/^Имя/).first().fill('Данияр');
   await page.getByLabel('Дата рождения').fill('02.02.2017');
+  await fillNewParent(page, childName);
   await page.getByTestId('child-submit').click();
-  await expect(page).toHaveURL(/\/children\/[0-9a-f-]{36}$/);
+  await finishChildCreation(page);
 
   await page.goto('/parents');
   await page.getByRole('link', { name: 'Добавить родителя' }).click();
@@ -115,8 +119,9 @@ test('Поиск и фильтры синхронизируются с URL', asy
   await page.getByLabel('Фамилия').first().fill(lastName);
   await page.getByLabel(/^Имя/).first().fill('Ерлан');
   await page.getByLabel('Дата рождения').fill('09.09.2016');
+  await fillNewParent(page, lastName);
   await page.getByTestId('child-submit').click();
-  await expect(page).toHaveURL(/\/children\/[0-9a-f-]{36}$/);
+  await finishChildCreation(page);
 
   await page.goto('/children');
   await page.getByRole('searchbox').fill(lastName);

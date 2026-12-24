@@ -1,3 +1,4 @@
+import { myCoachIds, myServiceWhere } from '../../tasks/accounting-scope.js';
 import { Injectable } from '@nestjs/common';
 import {
   ENROLLABLE_CATEGORIES,
@@ -6,20 +7,27 @@ import {
   type CalendarMismatchItem,
   type ChangeRequestView,
   type ChildServicesView,
+  type CreateEnrollmentResult,
+  type SalePaymentResult,
   type EnrollmentOptions,
+  type OpenTrialRef,
+  type ServiceListItem,
+  type ServiceRegistryPage,
+  type ServiceTransferRegistryPage,
   type QuoteResult,
   type ServiceDetail,
 } from '@izumrud/shared';
 import { AppException } from '../../../common/errors/app.exception.js';
 import type { ClientInfo, RequestUser } from '../../../common/http/request-context.js';
 import { PrismaService } from '../../../database/prisma.service.js';
-import type { Prisma } from '../../../generated/prisma/client.js';
+import { Prisma } from '../../../generated/prisma/client.js';
 import type { AccessContext } from '../../access-control/access-context.js';
 import { AuditService } from '../../audit/audit.service.js';
 import { ChildrenAccessPolicy } from '../../children-parents/shared/access.policy.js';
 import {
   dateOnly,
   fullName,
+  normalizeSearch,
   parseDateOnly,
   todayIso,
 } from '../../children-parents/shared/normalize.js';
@@ -47,6 +55,7 @@ import {
   conditionData,
   toQuote,
   type BuildInput,
+  type BuiltCondition,
   type Db,
 } from './condition-builder.js';
 import {
@@ -54,12 +63,21 @@ import {
   SERVICE_LIST_INCLUDE,
   SERVICE_LIST_INCLUDE_ANY,
   ServiceSupport,
+  buildServiceSegments,
   proposedOf,
   toConditionView,
   toServiceListItem,
 } from './service-support.js';
+import { DiscountBasesService } from '../discounts/discount-bases.service.js';
 import { ExpulsionsService } from './expulsions.service.js';
-import type { CreateEnrollmentDto, OptionsQueryDto, QuoteDto } from './services.dto.js';
+import { NOT_PAID_RESULT, SalePaymentRegistry } from './sale-payment.registry.js';
+import type {
+  CreateEnrollmentDto,
+  OptionsQueryDto,
+  QuoteDto,
+  ServiceRegistryQueryDto,
+  ServiceTransfersQueryDto,
+} from './services.dto.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -76,6 +94,8 @@ export class EnrollmentsService {
     private readonly builder: ConditionBuilder,
     private readonly support: ServiceSupport,
     private readonly expulsions: ExpulsionsService,
+    private readonly salePayments: SalePaymentRegistry,
+    private readonly discountBases: DiscountBasesService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -235,9 +255,74 @@ export class EnrollmentsService {
       }),
     );
     const quote = toQuote(built);
+    quote.iin = await this.iinState(this.prisma, child.id, built);
+    quote.openTrials = await this.openTrials(ctx, child.id);
     const trialNote = await this.trialStartWarning(this.prisma, child.id, dto.startDate);
     if (trialNote) quote.notes.push(trialNote);
+    // С1–С4: предложения скидок. Ваучерные оплаты скидок не допускают — предложений нет.
+    const discountsAllowed =
+      built.paymentType === 'REGULAR' && !VOUCHER_CATEGORIES.includes(built.tariff.category);
+    const suggestions = discountsAllowed
+      ? await this.discountBases.suggest(ctx, child, {
+          startDate: dto.startDate,
+          canGrantSpecial: ctx.canAccess(PERMISSIONS.SERVICES_DISCOUNT_SPECIAL, {
+            organizationId: child.organizationId,
+            branchId: dto.branchId,
+          }),
+        })
+      : { suggested: [], unavailable: [] };
+    quote.suggestedDiscounts = suggestions.suggested;
+    quote.unavailableDiscounts = suggestions.unavailable;
     return quote;
+  }
+
+  /**
+   * К2 (Доработки 17.12.2026): ИИН обязателен при НОВОМ оформлении абонемента и ваучерной услуги.
+   * Продление (saleType RENEWAL) и разовая услуга обычной оплаты не блокируются — действующие
+   * клиенты без ИИН продолжают обслуживаться (Q-FB17-06).
+   */
+  private async iinState(db: Db, childId: string, built: BuiltCondition) {
+    const row = await db.child.findUniqueOrThrow({
+      where: { id: childId },
+      select: { iinHash: true },
+    });
+    const voucher =
+      built.paymentType !== 'REGULAR' || VOUCHER_CATEGORIES.includes(built.tariff.category);
+    const required =
+      built.sale.saleType !== 'RENEWAL' && (built.tariff.category !== 'SINGLE' || voucher);
+    return { required, present: row.iinHash !== null };
+  }
+
+  /** Открытые записи на пробное: форма оформления предлагает их отменить (К3), сама ничего не закрывает. */
+  private async openTrials(ctx: AccessContext, childId: string): Promise<OpenTrialRef[]> {
+    const rows = await this.prisma.trialBooking.findMany({
+      where: { childId, status: 'BOOKED', lesson: { status: 'SCHEDULED' } },
+      orderBy: { lesson: { startsAt: 'asc' } },
+      select: {
+        id: true,
+        organizationId: true,
+        branchId: true,
+        lesson: { select: { date: true, startsAt: true } },
+        group: { select: { id: true, name: true } },
+        coach: { select: { id: true, fullName: true } },
+        branch: { select: { id: true, name: true } },
+      },
+    });
+    return rows
+      .filter((r) =>
+        ctx.canAccess(PERMISSIONS.TRIALS_READ, {
+          organizationId: r.organizationId,
+          branchId: r.branchId,
+        }),
+      )
+      .map((r) => ({
+        bookingId: r.id,
+        date: dateOnly(r.lesson.date),
+        startsAt: r.lesson.startsAt.toISOString(),
+        group: r.group,
+        coach: r.coach,
+        branch: r.branch,
+      }));
   }
 
   /**
@@ -262,17 +347,108 @@ export class EnrollmentsService {
     user: RequestUser,
     dto: CreateEnrollmentDto,
     client: ClientInfo,
-  ): Promise<ServiceDetail> {
+  ): Promise<CreateEnrollmentResult> {
     const child = await this.enrollContext(ctx, dto.childId, dto.branchId);
     const input = this.buildInput(ctx, child, dto, {
       organizationId: child.organizationId,
       branchId: dto.branchId,
     });
+    const requestKey = dto.requestKey ?? null;
+    // А1: блок оплаты проверяется до сохранения услуги — ошибка ввода (сумма, способ, номер чека)
+    // не должна оставлять половину действия. Сбой самой оплаты потом услугу не откатывает.
+    if (dto.payment) {
+      const handler = this.salePayments.handler;
+      if (!handler)
+        throw AppException.conflict(
+          'Финансовый модуль не подключён — оплата при оформлении недоступна',
+        );
+      await handler.preflight(ctx, {
+        childId: child.id,
+        branchId: dto.branchId,
+        payment: dto.payment,
+      });
+    }
+    if (requestKey) {
+      const prior = await this.prisma.childService.findUnique({
+        where: { childId_requestKey: { childId: child.id, requestKey } },
+        select: { id: true },
+      });
+      if (prior) return this.finishEnrollment(ctx, user, prior.id, true, dto, client);
+    }
 
-    const serviceId = await this.prisma.$transaction(async (tx: Tx) => {
+    let created: { id: string; duplicate: boolean };
+    try {
+      created = await this.createInTransaction(user, dto, client, child, input, requestKey);
+    } catch (error) {
+      // Гонка двух одинаковых отправок: второй получает уникальный индекс (child_id, request_key).
+      if (
+        requestKey &&
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        const prior = await this.prisma.childService.findUnique({
+          where: { childId_requestKey: { childId: child.id, requestKey } },
+          select: { id: true },
+        });
+        if (prior) return this.finishEnrollment(ctx, user, prior.id, true, dto, client);
+      }
+      throw error;
+    }
+    return this.finishEnrollment(ctx, user, created.id, created.duplicate, dto, client);
+  }
+
+  /** А1: после сохранения услуги — оплата (если блок передан) и итоговое представление услуги. */
+  private async finishEnrollment(
+    ctx: AccessContext,
+    user: RequestUser,
+    serviceId: string,
+    duplicate: boolean,
+    dto: CreateEnrollmentDto,
+    client: ClientInfo,
+  ): Promise<CreateEnrollmentResult> {
+    const handler = this.salePayments.handler;
+    let paymentResult: SalePaymentResult = NOT_PAID_RESULT;
+    if (handler && dto.payment)
+      paymentResult = await handler.payForService(
+        ctx,
+        user,
+        { serviceId, payment: dto.payment },
+        client,
+      );
+    else if (handler && duplicate) paymentResult = await handler.existingResult(ctx, { serviceId });
+    const detail = await this.get(ctx, serviceId);
+    return { ...detail, duplicate, paymentResult };
+  }
+
+  private async createInTransaction(
+    user: RequestUser,
+    dto: CreateEnrollmentDto,
+    client: ClientInfo,
+    child: Awaited<ReturnType<EnrollmentsService['enrollContext']>>,
+    input: BuildInput,
+    requestKey: string | null,
+  ): Promise<{ id: string; duplicate: boolean }> {
+    return this.prisma.$transaction(async (tx: Tx) => {
       // Сериализация по ребёнку: классификация продажи и статус считаются без гонок.
       await this.support.lockChild(tx, child.id);
+      if (requestKey) {
+        const prior = await tx.childService.findUnique({
+          where: { childId_requestKey: { childId: child.id, requestKey } },
+          select: { id: true },
+        });
+        if (prior) return { id: prior.id, duplicate: true };
+      }
       const built = await this.builder.build(tx, input);
+      const iin = await this.iinState(tx, child.id, built);
+      if (iin.required && !iin.present)
+        throw AppException.validation([
+          {
+            field: 'iin',
+            messages: [
+              'Укажите ИИН ребёнка: для оформления абонемента или ваучера он обязателен (карточка ребёнка → «Изменить»)',
+            ],
+          },
+        ]);
       const voucher =
         built.paymentType !== 'REGULAR' || VOUCHER_CATEGORIES.includes(built.tariff.category);
       if (voucher && !dto.voucherApplicationNumber)
@@ -303,6 +479,7 @@ export class EnrollmentsService {
           voucherApplicationNumber: dto.voucherApplicationNumber ?? null,
           paymentType: built.paymentType,
           comment: dto.comment ?? null,
+          requestKey,
           createdById: user.id,
           conditions: {
             create: {
@@ -375,6 +552,10 @@ export class EnrollmentsService {
                 : null,
             finalPrice: built.price.finalPrice.toFixed(2),
             discountType: built.discount.type,
+            discountPercent: built.discount.percent.toFixed(2),
+            discountValidUntil: built.discount.validUntil,
+            discountRelativeChildId: built.discount.relativeChildId,
+            discountBasisId: dto.discount.basisId ?? null,
             paymentType: built.paymentType,
             surchargeOptionId: built.surchargeOption?.id ?? null,
             plannedEndDate: built.plannedEndDate,
@@ -383,9 +564,8 @@ export class EnrollmentsService {
         },
         tx,
       );
-      return service.id;
+      return { id: service.id, duplicate: false };
     });
-    return this.get(ctx, serviceId);
   }
 
   // ---------------------------------------------------------------------------
@@ -415,13 +595,264 @@ export class EnrollmentsService {
       }),
       this.expulsions.listForChild(ctx, childId),
     ]);
+    // ПР2 (ADR-086): у услуг с переводами прежние периоды — отдельные строки «завершённых».
+    const transferred = [...active, ...ended].map((r) => r.id);
+    const [transfers, conditions] = transferred.length
+      ? await Promise.all([
+          this.prisma.serviceTransfer.findMany({
+            where: { serviceId: { in: transferred } },
+            select: { id: true, serviceId: true, toConditionId: true },
+          }),
+          this.prisma.childServiceCondition.findMany({
+            where: { serviceId: { in: transferred }, service: { transfers: { some: {} } } },
+            orderBy: { version: 'asc' },
+            include: CONDITION_INCLUDE,
+          }),
+        ])
+      : [[], []];
+    const closedSegments: ServiceListItem[] = [];
+    const present = (row: (typeof active)[number]): ServiceListItem => {
+      const item = toServiceListItem(row);
+      const segments = buildServiceSegments(
+        row,
+        conditions.filter((c) => c.serviceId === row.id),
+        transfers.filter((t) => t.serviceId === row.id),
+      );
+      if (!segments) return item;
+      closedSegments.push(...segments.closed);
+      return { ...item, segment: segments.current };
+    };
+    const activeItems = active.map(present);
+    const endedItems = ended.map(present);
+    const endedAll = [...endedItems, ...closedSegments].sort(
+      (a, b) =>
+        (b.endedOn ?? '').localeCompare(a.endedOn ?? '') || b.startDate.localeCompare(a.startDate),
+    );
+    const states = await this.paymentStates(ctx, [...activeItems.map((i) => i.id)]);
     return {
-      active: active.map(toServiceListItem),
-      ended: ended.map(toServiceListItem),
+      active: activeItems.map((i) => ({ ...i, ...states.get(i.id) })),
+      ended: endedAll,
       expulsions,
       abilities: {
         enroll: ctx.has(PERMISSIONS.SERVICES_ENROLL),
         expel: this.policy.canAccessChild(ctx, PERMISSIONS.SERVICES_EXPEL, child),
+      },
+    };
+  }
+
+  /**
+   * «Без оплаты» (ADR-087): вычисляется модулем «Финансы» из журнала; без права `finance.read`
+   * или без подключённого модуля поля не заполняются.
+   */
+  private async paymentStates(ctx: AccessContext, ids: readonly string[]) {
+    const handler = this.salePayments.handler;
+    if (!handler || ids.length === 0 || !ctx.has(PERMISSIONS.FINANCE_READ))
+      return new Map<
+        string,
+        { unpaid?: boolean; payableAmount?: string | null; awaitingStatus?: null }
+      >();
+    return handler.serviceStates(ctx, ids);
+  }
+
+  /**
+   * Реестр выданных абонементов (Р3). Область — `services.read` и `children.read` (имя ребёнка не
+   * раскрывается вне области карточек); фильтры по филиалу, группе, тренеру, типу оплаты, месяцу
+   * окончания; пагинация.
+   */
+  async registry(ctx: AccessContext, q: ServiceRegistryQueryDto): Promise<ServiceRegistryPage> {
+    const scope = ctx.scopeFilter(PERMISSIONS.SERVICES_READ);
+    const childScope = this.policy.childScopeWhere(ctx, PERMISSIONS.CHILDREN_READ);
+    if (scope.kind === 'none' || !childScope) throw AppException.forbidden();
+    const and: Prisma.ChildServiceWhereInput[] = [{ child: childScope }];
+    if (scope.kind === 'scoped')
+      and.push({
+        OR: [
+          ...(scope.organizationIds.length
+            ? [{ organizationId: { in: scope.organizationIds } }]
+            : []),
+          ...(scope.branchIds.length ? [{ branchId: { in: scope.branchIds } }] : []),
+        ],
+      });
+    const status = q.status ?? 'ACTIVE';
+    if (status !== 'ALL') and.push({ status });
+    if (q.branchId) and.push({ branchId: q.branchId });
+    if (q.groupId) and.push({ groupId: q.groupId });
+    if (q.coachId) and.push({ coachId: q.coachId });
+    // У1: только сужение по закреплениям отдела учёта (область прав применена выше).
+    if (q.mine) and.push(myServiceWhere(await myCoachIds(this.prisma, ctx.userId)));
+    if (q.paymentType) and.push({ paymentType: q.paymentType });
+    const month = q.endingMonth ?? (q.endingThisMonth ? todayIso().slice(0, 7) : null);
+    if (month) {
+      and.push({
+        plannedEndDate: {
+          gte: parseDateOnly(`${month}-01`),
+          lte: parseDateOnly(monthEnd(`${month}-01`)),
+        },
+      });
+    }
+    if (q.search) {
+      const tokens = normalizeSearch(q.search).split(' ').filter(Boolean).slice(0, 5);
+      for (const token of tokens)
+        and.push({
+          child: {
+            OR: [{ searchName: { contains: token } }, { code: { contains: token.toUpperCase() } }],
+          },
+        });
+    }
+    const where: Prisma.ChildServiceWhereInput = { AND: and };
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.childService.count({ where }),
+      this.prisma.childService.findMany({
+        where,
+        orderBy: [{ plannedEndDate: 'asc' }, { startDate: 'desc' }, { id: 'asc' }],
+        skip: (q.page - 1) * q.pageSize,
+        take: q.pageSize,
+        include: {
+          child: {
+            select: { id: true, code: true, lastName: true, firstName: true, middleName: true },
+          },
+          tariff: { select: { id: true, name: true } },
+          branch: { select: { id: true, name: true } },
+          group: { select: { id: true, name: true } },
+          coach: { select: { id: true, fullName: true } },
+          conditions: {
+            orderBy: { version: 'desc' },
+            take: 1,
+            select: { finalPrice: true, parentAmount: true, voucherFundingAmount: true },
+          },
+        },
+      }),
+    ]);
+    return {
+      items: rows.map((r) => ({
+        serviceId: r.id,
+        status: r.status,
+        child: { id: r.child.id, fullName: fullName(r.child), code: r.child.code },
+        branch: r.branch,
+        group: r.group,
+        coach: r.coach,
+        tariff: r.tariff,
+        category: r.category,
+        paymentType: r.paymentType,
+        saleType: r.saleType,
+        startDate: dateOnly(r.startDate),
+        plannedEndDate: r.plannedEndDate ? dateOnly(r.plannedEndDate) : null,
+        endedOn: r.endedOn ? dateOnly(r.endedOn) : null,
+        finalPrice: r.conditions[0]?.finalPrice.toFixed(2) ?? null,
+        parentAmount: r.conditions[0]?.parentAmount.toFixed(2) ?? null,
+        voucherFundingAmount: r.conditions[0]?.voucherFundingAmount.toFixed(2) ?? null,
+      })),
+      meta: {
+        page: q.page,
+        pageSize: q.pageSize,
+        total,
+        totalPages: Math.ceil(total / q.pageSize),
+      },
+    };
+  }
+
+  /**
+   * Реестр переводов между группами (У1). Область — как у реестра абонементов (`services.read` и
+   * `children.read`); `mine` только сужает выборку до переводов моих тренеров (закрепления отдела учёта).
+   */
+  async transfersRegistry(
+    ctx: AccessContext,
+    q: ServiceTransfersQueryDto,
+  ): Promise<ServiceTransferRegistryPage> {
+    const scope = ctx.scopeFilter(PERMISSIONS.SERVICES_READ);
+    const childScope = this.policy.childScopeWhere(ctx, PERMISSIONS.CHILDREN_READ);
+    if (scope.kind === 'none' || !childScope) throw AppException.forbidden();
+    const serviceAnd: Prisma.ChildServiceWhereInput[] = [{ child: childScope }];
+    if (scope.kind === 'scoped')
+      serviceAnd.push({
+        OR: [
+          ...(scope.organizationIds.length
+            ? [{ organizationId: { in: scope.organizationIds } }]
+            : []),
+          ...(scope.branchIds.length ? [{ branchId: { in: scope.branchIds } }] : []),
+        ],
+      });
+    const and: Prisma.ServiceTransferWhereInput[] = [{ service: { AND: serviceAnd } }];
+    if (q.branchId) and.push({ OR: [{ fromBranchId: q.branchId }, { toBranchId: q.branchId }] });
+    if (q.from) and.push({ transferDate: { gte: parseDateOnly(q.from) } });
+    if (q.to) and.push({ transferDate: { lte: parseDateOnly(q.to) } });
+    if (q.mine) {
+      const coachIds = await myCoachIds(this.prisma, ctx.userId);
+      and.push({
+        OR: [
+          { fromCoachId: { in: coachIds } },
+          { toCoachId: { in: coachIds } },
+          { service: myServiceWhere(coachIds) },
+        ],
+      });
+    }
+    const where: Prisma.ServiceTransferWhereInput = { AND: and };
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.serviceTransfer.count({ where }),
+      this.prisma.serviceTransfer.findMany({
+        where,
+        orderBy: [{ transferDate: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
+        skip: (q.page - 1) * q.pageSize,
+        take: q.pageSize,
+        include: {
+          service: {
+            select: {
+              paymentType: true,
+              child: {
+                select: { id: true, code: true, lastName: true, firstName: true, middleName: true },
+              },
+            },
+          },
+        },
+      }),
+    ]);
+    // Названия справочников — одним запросом на страницу.
+    const ids = (f: (r: (typeof rows)[number]) => (string | null)[]) => [
+      ...new Set(rows.flatMap(f).filter((v): v is string => !!v)),
+    ];
+    const [branches, groups, coaches] = await Promise.all([
+      this.prisma.branch.findMany({
+        where: { id: { in: ids((r) => [r.fromBranchId, r.toBranchId]) } },
+        select: { id: true, name: true },
+      }),
+      this.prisma.group.findMany({
+        where: { id: { in: ids((r) => [r.fromGroupId, r.toGroupId]) } },
+        select: { id: true, name: true },
+      }),
+      this.prisma.coach.findMany({
+        where: { id: { in: ids((r) => [r.fromCoachId, r.toCoachId]) } },
+        select: { id: true, fullName: true },
+      }),
+    ]);
+    const b = new Map(branches.map((x) => [x.id, x]));
+    const g = new Map(groups.map((x) => [x.id, x]));
+    const c = new Map(coaches.map((x) => [x.id, x]));
+    const side = (branchId: string, groupId: string | null, coachId: string | null) => ({
+      branch: b.get(branchId) ?? { id: branchId, name: '' },
+      group: groupId ? (g.get(groupId) ?? null) : null,
+      coach: coachId ? (c.get(coachId) ?? null) : null,
+    });
+    return {
+      items: rows.map((r) => ({
+        transferId: r.id,
+        serviceId: r.serviceId,
+        transferDate: dateOnly(r.transferDate),
+        child: {
+          id: r.service.child.id,
+          fullName: fullName(r.service.child),
+          code: r.service.child.code,
+        },
+        paymentType: r.service.paymentType,
+        from: side(r.fromBranchId, r.fromGroupId, r.fromCoachId),
+        to: side(r.toBranchId, r.toGroupId, r.toCoachId),
+        reason: r.reason,
+        createdAt: r.createdAt.toISOString(),
+      })),
+      meta: {
+        page: q.page,
+        pageSize: q.pageSize,
+        total,
+        totalPages: Math.ceil(total / q.pageSize),
       },
     };
   }
@@ -475,6 +906,8 @@ export class EnrollmentsService {
         organizationId: service.organizationId,
         branchId: current.branchId,
       }),
+      // С3: действующая «Многодетная» при правке условий не пересматривается.
+      skipLargeFamilyDocument: current.discountType === 'LARGE_FAMILY',
     };
   }
 
@@ -523,12 +956,16 @@ export class EnrollmentsService {
     const can = (p: Parameters<AccessContext['canAccess']>[0]) =>
       this.support.canOnService(ctx, p, scope);
     const active = row.status === 'ACTIVE';
-    const listItem = toServiceListItem({
-      ...row,
-      changeRequests: row.changeRequests.filter((r) =>
-        ['CREATED', 'CHECKED', 'APPROVED'].includes(r.status),
-      ),
-    });
+    const state = (await this.paymentStates(ctx, [id])).get(id);
+    const listItem = {
+      ...toServiceListItem({
+        ...row,
+        changeRequests: row.changeRequests.filter((r) =>
+          ['CREATED', 'CHECKED', 'APPROVED'].includes(r.status),
+        ),
+      }),
+      ...state,
+    };
 
     const parentEvents = await this.prisma.notification.findMany({
       where: {

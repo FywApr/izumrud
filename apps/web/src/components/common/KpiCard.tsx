@@ -48,14 +48,18 @@ export function KpiCard({
   const t = TONES[tone];
   return (
     <section
-      className={cn('surface relative overflow-hidden p-3.5 sm:p-5', t.card, className)}
+      className={cn(
+        'surface @container relative min-w-0 overflow-hidden p-3.5 sm:p-5',
+        t.card,
+        className,
+      )}
       aria-label={title}
     >
       <Icon
         className={cn('pointer-events-none absolute -right-2 -bottom-3 size-20', t.watermark)}
         aria-hidden
       />
-      <div className="relative flex flex-col items-start gap-2.5 sm:flex-row sm:gap-3.5">
+      <div className="relative flex min-w-0 flex-col items-start gap-2.5 @[22rem]:flex-row @[22rem]:gap-3.5">
         <span
           className={cn(
             'flex size-11 shrink-0 items-center justify-center rounded-xl shadow-sm sm:size-12',
@@ -64,12 +68,12 @@ export function KpiCard({
         >
           <Icon className="size-5.5" aria-hidden />
         </span>
-        <div className="min-w-0">
+        <div className="min-w-0 max-w-full flex-1">
           <p className="text-sm font-medium text-foreground/80">{title}</p>
           {loading ? (
             <Skeleton className="mt-1.5 h-8 w-16" />
           ) : (
-            <p className="mt-0.5 text-2xl font-bold tracking-tight tabular-nums sm:text-[28px]">
+            <p className="mt-0.5 text-[clamp(1rem,11cqw,1.75rem)] font-bold tracking-tight whitespace-nowrap tabular-nums">
               {value}
             </p>
           )}

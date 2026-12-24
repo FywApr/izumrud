@@ -38,6 +38,14 @@ const TariffDetailPage = lazyPage(
   'TariffDetailPage',
 );
 const TariffsPage = lazyPage(() => import('@/pages/enrollments/TariffsPage'), 'TariffsPage');
+const ServiceRegistryPage = lazyPage(
+  () => import('@/pages/enrollments/ServiceRegistryPage'),
+  'ServiceRegistryPage',
+);
+const ServiceTransfersPage = lazyPage(
+  () => import('@/pages/enrollments/ServiceTransfersPage'),
+  'ServiceTransfersPage',
+);
 const GroupsPage = lazyPage(() => import('@/pages/groups/GroupsPage'), 'GroupsPage');
 const GroupDetailPage = lazyPage(() => import('@/pages/groups/GroupDetailPage'), 'GroupDetailPage');
 const HallPage = lazyPage(() => import('@/pages/groups/HallPage'), 'HallPage');
@@ -170,6 +178,10 @@ const SettingsLayout = lazyPage(() => import('@/pages/settings/SettingsLayout'),
 const ApiClientsPage = lazyPage(
   () => import('@/pages/settings/integrations/ApiClientsPage'),
   'ApiClientsPage',
+);
+const Bitrix24Page = lazyPage(
+  () => import('@/pages/settings/integrations/bitrix24/Bitrix24Page'),
+  'Bitrix24Page',
 );
 const QueuesPage = lazyPage(() => import('@/pages/settings/integrations/QueuesPage'), 'QueuesPage');
 const RegistryPage = lazyPage(
@@ -418,6 +430,28 @@ export const routes: RouteObject[] = [
                   </RequirePermission>
                 ),
                 handle: crumb((m) => m.en.form.title),
+              },
+              {
+                path: 'registry',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.SERVICES_READ}>
+                    <RequirePermission permission={PERMISSIONS.CHILDREN_READ}>
+                      <ServiceRegistryPage />
+                    </RequirePermission>
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.mop.registry.title),
+              },
+              {
+                path: 'transfers',
+                element: (
+                  <RequirePermission permission={PERMISSIONS.SERVICES_READ}>
+                    <RequirePermission permission={PERMISSIONS.CHILDREN_READ}>
+                      <ServiceTransfersPage />
+                    </RequirePermission>
+                  </RequirePermission>
+                ),
+                handle: crumb((m) => m.home.transfers.title),
               },
               {
                 path: 'tariffs',
@@ -1155,6 +1189,15 @@ export const routes: RouteObject[] = [
                       </RequirePermission>
                     ),
                     handle: crumb((m) => m.crm.nav.journal),
+                  },
+                  {
+                    path: 'bitrix24',
+                    element: (
+                      <RequirePermission permission={PERMISSIONS.INTEGRATIONS_CRM_CONFIGURE}>
+                        <Bitrix24Page />
+                      </RequirePermission>
+                    ),
+                    handle: crumb((m) => m.bx.crumb),
                   },
                   {
                     path: 'bulk',

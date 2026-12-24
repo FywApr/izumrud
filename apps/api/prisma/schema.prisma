@@ -51,23 +51,25 @@ model Organization {
   createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  branches           Branch[]
-  assignments        AccessAssignment[]
-  children           Child[]
-  parents            Parent[]
-  files              StoredFile[]
-  coaches            Coach[]
-  equipment          EquipmentItem[]
-  holidays           SchoolHoliday[]
-  financeSettings    OrganizationFinanceSettings?
-  financePeriods     FinancePeriod[]
-  paymentMethods     PaymentMethod[]
-  reportTemplates    ReportTemplate[]
-  reportExports      ReportExport[]
-  expenseCategories  ExpenseCategory[]
-  expenses           Expense[]
-  analyticsSnapshots AnalyticsPeriodSnapshot[]
-  expenseAllocation  ExpenseAllocationSetting?
+  branches                 Branch[]
+  assignments              AccessAssignment[]
+  children                 Child[]
+  parents                  Parent[]
+  files                    StoredFile[]
+  coaches                  Coach[]
+  equipment                EquipmentItem[]
+  holidays                 SchoolHoliday[]
+  financeSettings          OrganizationFinanceSettings?
+  financePeriods           FinancePeriod[]
+  paymentMethods           PaymentMethod[]
+  reportTemplates          ReportTemplate[]
+  reportExports            ReportExport[]
+  expenseCategories        ExpenseCategory[]
+  expenses                 Expense[]
+  analyticsSnapshots       AnalyticsPeriodSnapshot[]
+  expenseAllocation        ExpenseAllocationSetting?
+  integrationSettings      OrganizationIntegrationSettings?
+  integrationExternalLinks IntegrationExternalLink[]
 
   franchiseProfile              FranchiseProfile?
   franchiseRegistration         FranchiseRegistration?
@@ -270,6 +272,7 @@ model User {
   salesSold                    ServiceSale[]                 @relation("SaleSoldBy")
   transfersCreated             ServiceTransfer[]             @relation("TransferCreatedBy")
   changeRequestsCreated        ServiceChangeRequest[]        @relation("ChangeRequestCreatedBy")
+  discountBasesCreated         ChildDiscountBasis[]          @relation("DiscountBasisCreatedBy")
   changeRequestEvents          ServiceChangeRequestEvent[]   @relation("ChangeRequestEventActor")
   documentsVerified            ChildDocument[]               @relation("DocumentVerifiedBy")
   suspensionsCreated           ChildMedicalSuspension[]      @relation("SuspensionCreatedBy")
@@ -542,6 +545,8 @@ enum ChildStatus {
   ACTIVE
   EXPELLED
   ARCHIVED
+  /// Новый, оформляется: покупка без пробного (Доработки 17.12.2026, К3)
+  ONBOARDING
 
   @@map("child_status")
 }
@@ -567,6 +572,8 @@ enum ChildDocumentType {
   CONTRACT
   CONSENT
   OTHER
+  /// Удостоверение многодетной семьи (С3, Доработки 17.12.2026): основание скидки «Многодетная»; срок обязателен.
+  LARGE_FAMILY_CERTIFICATE
 
   @@map("child_document_type")
 }
@@ -690,10 +697,10 @@ model Child {
   updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
   archivedAt     DateTime?   @map("archived_at") @db.Timestamptz(3)
 
-  organization       Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  photo              StoredFile?              @relation(fields: [photoFileId], references: [id], onDelete: SetNull)
-  createdBy          User?                    @relation("ChildCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  updatedBy          User?                    @relation("ChildUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  organization       Organization              @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  photo              StoredFile?               @relation(fields: [photoFileId], references: [id], onDelete: SetNull)
+  createdBy          User?                     @relation("ChildCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy          User?                     @relation("ChildUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
   branches           ChildBranch[]
   parents            ChildParentRelation[]
   statusHistory      ChildStatusHistory[]
@@ -702,7 +709,7 @@ model Child {
   services           ChildService[]
   rankItems          RankApplicationItem[]
   rankRecords        ChildRankRecord[]
-  discountFor        ChildServiceCondition[]  @relation("ConditionRelativeChild")
+  discountFor        ChildServiceCondition[]   @relation("ConditionRelativeChild")
   suspensions        ChildMedicalSuspension[]
   tasks              Task[]
   generatedDocuments GeneratedDocument[]
@@ -713,7 +720,7 @@ model Child {
   lessons            Lesson[]
   attendanceMarks    AttendanceMark[]
   trialBookings      TrialBooking[]
-  trialOffsets       TrialOffset[]            @relation("TrialOffsetChild")
+  trialOffsets       TrialOffset[]             @relation("TrialOffsetChild")
   charges            Charge[]
   chargeAdjustments  ChargeAdjustment[]
   payments           Payment[]
@@ -723,12 +730,14 @@ model Child {
   recalculations     RecalculationRequest[]
   debtSnapshots      DebtSnapshot[]
   invoices           PaymentInvoice[]
-  bankSuggested      BankOperation[]          @relation("BankOperationSuggested")
-  bankOperations     BankOperation[]          @relation("BankOperationChild")
+  bankSuggested      BankOperation[]           @relation("BankOperationSuggested")
+  bankOperations     BankOperation[]           @relation("BankOperationChild")
   riskSnapshots      ChildRiskSnapshot[]
   leaveReasons       ChildLeaveReason[]
   clientWorkEvents   ClientWorkEvent[]
   npsResponses       NpsResponse[]
+  discountBases      ChildDiscountBasis[]
+  integrationLinks   IntegrationExternalLink[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, iinHash])
@@ -880,6 +889,7 @@ model ChildDocument {
   verifiedBy     User?                  @relation("DocumentVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
   attachments    TaskAttachment[]
   recalculations RecalculationRequest[]
+  discountBases  ChildDiscountBasis[]
 
   @@index([childId, documentType])
   @@index([documentType, status, expiresAt])
@@ -1376,6 +1386,8 @@ model ChildService {
   /// Тип оплаты (Замечания 30.11, 1.6). Для прежних ваучерных категорий заполнен миграцией.
   paymentType              ServicePaymentType @default(REGULAR) @map("payment_type")
   comment                  String?
+  /// Ключ повтора формы оформления (Доработки 17.12.2026, А1): повторная отправка возвращает ту же услугу.
+  requestKey               String?            @map("request_key") @db.VarChar(64)
   createdById              String?            @map("created_by_id") @db.Uuid
   endedById                String?            @map("ended_by_id") @db.Uuid
   /// Отчисление, которым закрыта услуга (ТЗ 2.1.8).
@@ -1401,6 +1413,7 @@ model ChildService {
   recalculations RecalculationRequest[]
   trialOffsets   TrialOffset[]
 
+  @@unique([childId, requestKey])
   @@index([childId, status])
   @@index([branchId, status])
   @@index([groupId, status])
@@ -1571,6 +1584,43 @@ model ServiceChangeRequest {
 
   @@index([serviceId, status])
   @@map("service_change_requests")
+}
+
+/// Основание скидки в профиле ребёнка (С1, Доработки 17.12.2026; Q-FB17-20: хранится у ребёнка, семья
+/// выводится через общего родителя). Версионируется: изменение и архивирование — новая строка
+/// (root_id тот же, version +1), прежние строки не правятся (триггер). Процент вводится вручную, ставки
+/// не заданы (Q-E3). Применённая скидка фиксируется в условиях услуги (`child_service_conditions`),
+/// поэтому правка основания существующие условия и начисления не меняет.
+model ChildDiscountBasis {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  /// Идентификатор основания (id первой версии); все версии одного основания имеют один root_id.
+  rootId         String       @map("root_id") @db.Uuid
+  version        Int
+  childId        String       @map("child_id") @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  discountType   DiscountType @map("discount_type")
+  /// NULL — процент не введён (подставляется пустым, вводит сотрудник).
+  percent        Decimal?     @db.Decimal(5, 2)
+  validFrom      DateTime     @map("valid_from") @db.Date
+  validUntil     DateTime?    @map("valid_until") @db.Date
+  /// Подтверждающий документ из «Документов» ребёнка.
+  documentId     String?      @map("document_id") @db.Uuid
+  reason         String?
+  comment        String?
+  /// Версия-архивация: основание больше не предлагается.
+  archivedAt     DateTime?    @map("archived_at") @db.Timestamptz(3)
+  changeReason   String?      @map("change_reason")
+  createdById    String?      @map("created_by_id") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  child     Child          @relation(fields: [childId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  document  ChildDocument? @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  createdBy User?          @relation("DiscountBasisCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([rootId, version])
+  @@index([childId, rootId, version])
+  @@index([discountType, validUntil])
+  @@map("child_discount_bases")
 }
 
 model ServiceChangeRequestEvent {
@@ -2785,6 +2835,8 @@ model TrialBooking {
   tariffId          String?     @map("tariff_id") @db.Uuid
   priceVersionId    String?     @map("price_version_id") @db.Uuid
   price             Decimal?    @db.Decimal(14, 2)
+  /// Ключ повтора формы записи (Доработки 17.12.2026, П2): повторная отправка возвращает ту же запись.
+  requestKey        String?     @map("request_key") @db.VarChar(64)
   createdById       String?     @map("created_by_id") @db.Uuid
   createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -2802,6 +2854,7 @@ model TrialBooking {
   charge       Charge?
   offset       TrialOffset?
 
+  @@unique([childId, requestKey])
   @@index([childId, createdAt])
   @@index([branchId, createdAt])
   @@index([lessonId])
@@ -2933,6 +2986,8 @@ enum AdjustmentKind {
   TRIAL_OFFSET
   /// Отмена записи на пробное: неоплаченное начисление обнуляется (Q-CF-06).
   TRIAL_CANCEL
+  /// Неполный первый месяц при режиме FULL_THEN_RECALC (Доработки 17.12.2026, Ф2, ADR-085).
+  RECALC_PARTIAL_FIRST_MONTH
 
   @@map("adjustment_kind")
 }
@@ -3013,15 +3068,39 @@ enum MatchBasis {
   @@map("match_basis")
 }
 
+/// Режим первого неполного месяца (Доработки 17.12.2026, Ф2, ADR-085). PRORATE — ТЗ 2.2.5.
+enum PartialFirstMonthMode {
+  PRORATE
+  FULL_THEN_RECALC
+
+  @@map("partial_first_month_mode")
+}
+
+/// Момент перерасчёта неполного первого месяца в режиме FULL_THEN_RECALC.
+enum PartialFirstMonthTrigger {
+  AFTER_PAYMENT
+  AFTER_FIRST_LESSON
+
+  @@map("partial_first_month_trigger")
+}
+
 /// Технические настройки финансов организации. Автоначисление стартует с явно заданного месяца,
 /// чтобы перенос остатков из «Зеро» (Q-D2) не получил двойных начислений.
 model OrganizationFinanceSettings {
-  organizationId      String    @id @map("organization_id") @db.Uuid
-  accrualStartMonth   DateTime? @map("accrual_start_month") @db.Date
+  organizationId           String                    @id @map("organization_id") @db.Uuid
+  accrualStartMonth        DateTime?                 @map("accrual_start_month") @db.Date
   /// Автозачёт доступного остатка в ежемесячное начисление (Замечания 30.11, 1.1; Q-CF-02).
-  autoOffsetOnAccrual Boolean   @default(true) @map("auto_offset_on_accrual")
-  updatedById         String?   @map("updated_by_id") @db.Uuid
-  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  autoOffsetOnAccrual      Boolean                   @default(true) @map("auto_offset_on_accrual")
+  /// Ф2: режим первого неполного месяца; действует только для услуг, созданных после `partial_first_month_since`.
+  partialFirstMonthMode    PartialFirstMonthMode     @default(PRORATE) @map("partial_first_month_mode")
+  partialFirstMonthTrigger PartialFirstMonthTrigger? @map("partial_first_month_trigger")
+  partialFirstMonthSince   DateTime?                 @map("partial_first_month_since") @db.Timestamptz(3)
+  /// А1 (Q-FB17-09): напоминание продавцу в конце дня о неоплаченных абонементах. По умолчанию выключено.
+  awaitingReminderEnabled  Boolean                   @default(false) @map("awaiting_reminder_enabled")
+  /// Время сети (Asia/Almaty, HH:MM), с которого отправляется напоминание.
+  awaitingReminderTime     String                    @default("18:00") @map("awaiting_reminder_time") @db.VarChar(5)
+  updatedById              String?                   @map("updated_by_id") @db.Uuid
+  updatedAt                DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   updatedBy    User?        @relation("FinanceSettingsUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
@@ -3048,14 +3127,16 @@ model FinancePeriod {
 
 /// Справочник способов оплаты (ТЗ 2.2.7). Архив не удаляет историю платежей.
 model PaymentMethod {
-  id             String       @id @default(uuid(7)) @db.Uuid
-  organizationId String       @map("organization_id") @db.Uuid
-  name           String       @db.VarChar(120)
-  channel        String?      @db.VarChar(200)
-  status         RecordStatus @default(ACTIVE)
-  createdById    String?      @map("created_by_id") @db.Uuid
-  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                String       @id @default(uuid(7)) @db.Uuid
+  organizationId    String       @map("organization_id") @db.Uuid
+  name              String       @db.VarChar(120)
+  channel           String?      @db.VarChar(200)
+  status            RecordStatus @default(ACTIVE)
+  /// Ф8: для способа обязателен номер чека/перевода (Kaspi, терминал). Уникальность не требуется (Q-FB17-13).
+  requiresReference Boolean      @default(false) @map("requires_reference")
+  createdById       String?      @map("created_by_id") @db.Uuid
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   createdBy      User?           @relation("PaymentMethodCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
@@ -3159,25 +3240,30 @@ model ChargeAdjustment {
 
 /// Платёж (ТЗ 2.2.8–2.2.9). Неизменяем: сумму нельзя исправить без истории; автор — вошедший пользователь.
 model Payment {
-  id              String        @id @default(uuid(7)) @db.Uuid
-  number          String        @unique @default(dbgenerated("('PM-'::text || lpad((nextval('payment_number_seq'::regclass))::text, 6, '0'::text))")) @db.VarChar(20)
-  organizationId  String        @map("organization_id") @db.Uuid
-  branchId        String        @map("branch_id") @db.Uuid
-  childId         String        @map("child_id") @db.Uuid
-  methodId        String        @map("method_id") @db.Uuid
-  amount          Decimal       @db.Decimal(14, 2)
-  currency        String        @default("KZT") @db.Char(3)
-  paidOn          DateTime      @map("paid_on") @db.Date
-  purpose         String?
-  comment         String?
-  source          PaymentSource @default(MANUAL)
-  receiptFileId   String?       @unique @map("receipt_file_id") @db.Uuid
-  sellerId        String?       @map("seller_id") @db.Uuid
-  bankOperationId String?       @unique @map("bank_operation_id") @db.Uuid
+  id                String        @id @default(uuid(7)) @db.Uuid
+  number            String        @unique @default(dbgenerated("('PM-'::text || lpad((nextval('payment_number_seq'::regclass))::text, 6, '0'::text))")) @db.VarChar(20)
+  organizationId    String        @map("organization_id") @db.Uuid
+  branchId          String        @map("branch_id") @db.Uuid
+  childId           String        @map("child_id") @db.Uuid
+  methodId          String        @map("method_id") @db.Uuid
+  amount            Decimal       @db.Decimal(14, 2)
+  currency          String        @default("KZT") @db.Char(3)
+  paidOn            DateTime      @map("paid_on") @db.Date
+  purpose           String?
+  comment           String?
+  source            PaymentSource @default(MANUAL)
+  receiptFileId     String?       @unique @map("receipt_file_id") @db.Uuid
+  sellerId          String?       @map("seller_id") @db.Uuid
+  bankOperationId   String?       @unique @map("bank_operation_id") @db.Uuid
   /// Ключ повтора формы: повторная отправка не создаёт второй платёж.
-  requestKey      String?       @unique @map("request_key") @db.VarChar(80)
-  createdById     String?       @map("created_by_id") @db.Uuid
-  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  requestKey        String?       @unique @map("request_key") @db.VarChar(80)
+  /// SHA-256 отпечаток запроса (ребёнок, сумма, способ, начисления): тот же ключ с другими
+  /// параметрами — 409 IDEMPOTENCY_KEY_REUSED. NULL у прежних записей: проверка не выполняется.
+  requestFingerprint String?      @map("request_fingerprint") @db.VarChar(64)
+  /// Ф8: номер чека или перевода (Kaspi, терминал). Не уникален; это не сверка с банком.
+  externalReference String?       @map("external_reference") @db.VarChar(100)
+  createdById       String?       @map("created_by_id") @db.Uuid
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
   child         Child               @relation(fields: [childId, organizationId], references: [id, organizationId], onDelete: Restrict)
   branch        Branch              @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
@@ -3193,6 +3279,7 @@ model Payment {
   @@index([branchId, paidOn])
   @@index([organizationId, paidOn])
   @@index([methodId])
+  @@index([organizationId, methodId, externalReference])
   @@map("payments")
 }
 
@@ -4764,11 +4851,65 @@ model IntegrationInboundEvent {
   receivedAt      DateTime            @default(now()) @map("received_at") @db.Timestamptz(3)
   processedAt     DateTime?           @map("processed_at") @db.Timestamptz(3)
 
+  /// Б2 (Bitrix24): тип сущности CRM (LEAD / DEAL / CONTACT) и её ID во внешнем событии.
+  entityType    String?   @map("entity_type") @db.VarChar(20)
+  /// Число попыток обработки (Б2). Статусы Б2: RECEIVED (в очереди) / PROCESSING / PROCESSED / IGNORED / FAILED_RETRY / FAILED.
+  attempts      Int       @default(0)
+  /// Итог обработки (Б2): CREATED / UPDATED / LINKED / SKIPPED.
+  resultAction  String?   @map("result_action") @db.VarChar(20)
+  childId       String?   @map("child_id") @db.Uuid
+  lastAttemptAt DateTime? @map("last_attempt_at") @db.Timestamptz(3)
+
   connection IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Restrict)
 
   @@unique([connectionId, externalEventId])
   @@index([organizationId, receivedAt])
+  @@index([organizationId, status])
   @@map("integration_inbound_events")
+}
+
+/// Основной CRM-провайдер организации (Б1, доработки 17.12.2026). Нет строки = AMOCRM (поведение до Б1).
+enum PrimaryCrmProvider {
+  AMOCRM
+  BITRIX24
+  /// Основной CRM нет: исходящие события не передаются.
+  NONE
+
+  @@map("primary_crm_provider")
+}
+
+model OrganizationIntegrationSettings {
+  organizationId     String             @id @map("organization_id") @db.Uuid
+  primaryCrmProvider PrimaryCrmProvider @default(AMOCRM) @map("primary_crm_provider")
+  updatedById        String?            @map("updated_by_id") @db.Uuid
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@map("organization_integration_settings")
+}
+
+/// Связь сущности внешней CRM с карточкой ребёнка/родителя (Б2). Уникальна в рамках
+/// организация + провайдер + тип сущности + внешний ID: повторное событие находит карточку, а не создаёт новую.
+model IntegrationExternalLink {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  provider       IntegrationProvider
+  /// LEAD / DEAL / CONTACT.
+  entityType     String              @map("entity_type") @db.VarChar(20)
+  externalId     String              @map("external_id") @db.VarChar(100)
+  childId        String              @map("child_id") @db.Uuid
+  parentId       String?             @map("parent_id") @db.Uuid
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  child        Child        @relation(fields: [childId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, provider, entityType, externalId])
+  @@index([childId])
+  @@map("integration_external_links")
 }
 
 /// Журнал интеграции (ТЗ 2.4.5): организация, действие, внешний ID, дата, статус, ошибка. Append-only.
@@ -6922,8 +7063,8 @@ model AuditRatingMethodology {
   approvedById String?   @map("approved_by_id") @db.Uuid
   approvedAt   DateTime? @map("approved_at") @db.Timestamptz(3)
 
-  createdBy  User  @relation("AuditMethodologyCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  approvedBy User? @relation("AuditMethodologyApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  createdBy  User           @relation("AuditMethodologyCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy User?          @relation("AuditMethodologyApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
   runs       ChecklistRun[]
 
   @@map("audit_rating_methodologies")

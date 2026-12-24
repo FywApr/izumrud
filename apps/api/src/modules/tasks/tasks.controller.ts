@@ -80,6 +80,15 @@ export class TasksController {
     return this.tasks.stats(await this.ctx(req), branchId || undefined);
   }
 
+  @Get('tasks/accounting/summary')
+  @ApiOperation({
+    summary:
+      'Счётчики сотрудника учёта: мои задачи, перерасчёты на согласовании, переводы, ваучерные дети (по закреплениям тренеров; область прав применяется)',
+  })
+  async accountingSummary(@Req() req: Request) {
+    return this.tasks.accountingSummary(await this.ctx(req));
+  }
+
   @Get('tasks/assignees')
   @RequirePermissions(PERMISSIONS.TASKS_CREATE)
   @ApiOperation({ summary: 'Кому можно назначить задачу в филиале' })

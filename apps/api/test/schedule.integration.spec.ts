@@ -34,6 +34,7 @@ import {
   type TestApp,
   createFranchiseOrganization,
 } from './support/test-app.js';
+import { giveIin } from './support/iin.js';
 
 /** Модуль «Группы и залы»: расписание, конфликты, посещаемость, пробные (ТЗ 2.1.18–2.1.27). */
 const P = PERMISSIONS;
@@ -125,7 +126,7 @@ describe('Группы, расписание, посещаемость, проб
     ok<ScheduleResponse>(as(who).get('/api/v1/schedule/lessons').query(query));
 
   async function createChild(lastName: string, branchId = f.a1) {
-    return ok<{ id: string }>(
+    const created = await ok<{ id: string }>(
       as('admin')
         .post('/api/v1/children')
         .send({
@@ -145,6 +146,8 @@ describe('Группы, расписание, посещаемость, проб
         }),
       201,
     );
+    await giveIin(t, created.id);
+    return created;
   }
 
   async function enroll(childId: string, slotIds: string[], tariffId = f.tariff1) {

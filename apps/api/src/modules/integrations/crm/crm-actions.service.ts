@@ -20,7 +20,7 @@ import { Prisma, type IntegrationOutboxEvent } from '../../../generated/prisma/c
 import type { AccessContext } from '../../access-control/access-context.js';
 import { AuditService } from '../../audit/audit.service.js';
 import { ChildrenAccessPolicy } from '../../children-parents/shared/access.policy.js';
-import { CrmAdapterRegistry } from './crm-adapter.registry.js';
+import { CrmAdapterRegistry, primaryProviderOf } from './crm-adapter.registry.js';
 import { CRM_REF_ENTITY_CHILD, CRM_REF_SOURCE, CrmOutboxService } from './crm-outbox.service.js';
 import { toEventView } from './crm-views.js';
 import type { CrmActionDto, CrmBulkPreviewDto, CrmBulkSendDto } from './crm.dto.js';
@@ -54,8 +54,10 @@ export class CrmActionsService {
   ) {}
 
   private async connectionStatus(organizationId: string): Promise<CrmConnectionStatus> {
+    const primary = await primaryProviderOf(this.prisma, organizationId);
+    if (primary === 'NONE') return 'NOT_CONNECTED';
     const c = await this.prisma.integrationConnection.findUnique({
-      where: { organizationId_provider: { organizationId, provider: 'AMOCRM' } },
+      where: { organizationId_provider: { organizationId, provider: primary } },
       select: { status: true },
     });
     return c?.status ?? 'NOT_CONNECTED';
@@ -346,7 +348,7 @@ export class CrmActionsService {
     const res = await adapter.fetchLead(externalId);
     await this.outbox.log(this.prisma, {
       organizationId,
-      provider: 'AMOCRM',
+      provider: adapter.provider ?? 'AMOCRM',
       action: 'LEAD_LOOKUP',
       externalId,
       status: res.outcome,

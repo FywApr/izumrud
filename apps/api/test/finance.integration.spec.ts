@@ -45,6 +45,7 @@ import {
   type TestApp,
   createFranchiseOrganization,
 } from './support/test-app.js';
+import { giveIin } from './support/iin.js';
 
 /**
  * Модуль «Тарифы, финансы и клиентский сервис» (ТЗ 2.2.1–2.2.21) на реальной PostgreSQL (`*_test`).
@@ -123,7 +124,7 @@ describe('Финансы и оплаты (integration, PostgreSQL)', () => {
     extra: Record<string, unknown> = {},
     branchId = f.a1,
   ) {
-    return ok<{ id: string; code: string }>(
+    const created = await ok<{ id: string; code: string }>(
       as('admin')
         .post('/api/v1/children')
         .send({
@@ -144,6 +145,8 @@ describe('Финансы и оплаты (integration, PostgreSQL)', () => {
         }),
       201,
     );
+    await giveIin(t, created.id);
+    return created;
   }
 
   async function enroll(

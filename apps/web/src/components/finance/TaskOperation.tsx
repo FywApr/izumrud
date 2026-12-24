@@ -17,7 +17,7 @@ import { tasksApi } from '@/shared/api/care-api';
 import { toApiError } from '@/shared/api/errors';
 import { financeApi, newRequestKey } from '@/shared/api/finance-api';
 import { Field, Money, MoneyInput } from './finance-ui';
-import { isMoney, useFinanceMessages } from './finance-utils';
+import { humanizeDescription, isMoney, useFinanceMessages } from './finance-utils';
 import type { TaskOperationParams } from './task-operation-utils';
 
 /** Баннер «Операция по запросу Z-…» со ссылкой на карточку запроса. */
@@ -149,7 +149,7 @@ function AdjustByTaskForm({
           }}
           options={options.map((c) => ({
             value: c.id,
-            label: `${c.number} · ${c.period} · ${c.tariff.name}`,
+            label: `${c.number} · ${humanizeDescription(c.period)} · ${c.tariff.name}`,
           }))}
           placeholder={options.length || charges.isLoading ? undefined : t.taskOp.noCharges}
         />

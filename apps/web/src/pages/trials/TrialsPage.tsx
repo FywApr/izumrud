@@ -205,7 +205,11 @@ function BookingsPanel({ initialBooking }: { initialBooking: string | null }) {
             </Button>
           ) : row.original.status === 'ATTENDED' && can(PERMISSIONS.SERVICES_ENROLL) ? (
             <Button asChild size="sm" variant="ghost">
-              <Link to={`/enrollments/new?childId=${row.original.child.id}`}>{t.enroll}</Link>
+              <Link
+                to={`/enrollments/new?childId=${row.original.child.id}&trialId=${row.original.id}`}
+              >
+                {t.enroll}
+              </Link>
             </Button>
           ) : null,
       },

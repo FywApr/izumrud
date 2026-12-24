@@ -16,12 +16,17 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { toApiError } from '@/shared/api/errors';
+import { useMessages } from '@/shared/i18n';
 import { financeApi, newRequestKey } from '@/shared/api/finance-api';
 import { todayInAlmaty } from '@/shared/lib/files';
+import { formatMoney } from '@/shared/lib/format';
+import { PaymentWarnings } from './AcceptPaymentFields';
+import { mapPaymentFieldErrors, readLastMethod, rememberLastMethod } from './accept-payment';
 import { Field, Money, MoneyInput } from './finance-ui';
-import { isMoney, useFinanceMessages } from './finance-utils';
+import { humanizeDescription, isMoney, useFinanceMessages } from './finance-utils';
 
 /**
  * «Добавить ручную оплату» (ТЗ 2.2.8–2.2.10). Автор не выбирается — им становится вошедший
@@ -33,6 +38,7 @@ export function AddPaymentDialog({
   child,
   presetAmount,
   presetTaskId,
+  presetChargeIds,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -41,6 +47,8 @@ export function AddPaymentDialog({
   presetAmount?: string;
   /** Запрос «Проверить оплату» из отдела учёта. */
   presetTaskId?: string;
+  /** Из «Ожидают оплаты»: оплата сразу привязывается к начислениям строки. */
+  presetChargeIds?: string[];
 }) {
   const t = useFinanceMessages();
   return (
@@ -55,6 +63,7 @@ export function AddPaymentDialog({
             presetChild={child ?? null}
             presetAmount={presetAmount}
             presetTaskId={presetTaskId}
+            presetChargeIds={presetChargeIds}
             onDone={() => onOpenChange(false)}
           />
         ) : null}
@@ -67,14 +76,17 @@ function PaymentForm({
   presetChild,
   presetAmount,
   presetTaskId,
+  presetChargeIds,
   onDone,
 }: {
   presetChild: { id: string; fullName: string } | null;
   presetAmount?: string;
   presetTaskId?: string;
+  presetChargeIds?: string[];
   onDone: () => void;
 }) {
   const t = useFinanceMessages();
+  const sp = useMessages().sp;
   const qc = useQueryClient();
   const today = todayInAlmaty();
   const [requestKey] = useState(newRequestKey);
@@ -82,12 +94,16 @@ function PaymentForm({
     presetChild ? { id: presetChild.id, label: presetChild.fullName } : null,
   );
   const [amount, setAmount] = useState(presetAmount ?? '');
-  const [methodId, setMethodId] = useState('');
+  const [pickedMethodId, setMethodId] = useState('');
   const [paidOn, setPaidOn] = useState(today);
   const [purpose, setPurpose] = useState('');
   const [comment, setComment] = useState('');
   const [receipt, setReceipt] = useState<File | null>(null);
-  const [explicit, setExplicit] = useState<string[]>([]);
+  const [explicit, setExplicit] = useState<string[]>(presetChargeIds ?? []);
+  const [reference, setReference] = useState('');
+  const [refTouched, setRefTouched] = useState(false);
+  const [serverErrors, setServerErrors] = useState<{ externalReference?: string }>({});
+  const [warnings, setWarnings] = useState<{ code: string; message: string }[] | null>(null);
   const childId = picked?.id ?? null;
 
   const account = useQuery({
@@ -119,22 +135,70 @@ function PaymentForm({
           comment: comment.trim() || undefined,
           chargeIds: explicit.length ? explicit : undefined,
           taskId: presetTaskId,
+          externalReference: reference.trim() || undefined,
           requestKey,
         },
         receipt,
       ),
     onSuccess: (p) => {
+      rememberLastMethod(orgId, methodId);
       toast.success(p.duplicate ? t.payments.duplicate : t.payments.saved);
       void qc.invalidateQueries({ queryKey: ['finance'] });
       void qc.invalidateQueries({ queryKey: ['children'] });
-      onDone();
+      void qc.invalidateQueries({ queryKey: ['child-services'] });
+      // Ф8: дубль номера не блокирует оплату, но предупреждение должно быть замечено.
+      if (p.warnings?.length) setWarnings(p.warnings);
+      else onDone();
     },
-    onError: (e) => toast.error(toApiError(e).message),
+    onError: (e) => {
+      setServerErrors(mapPaymentFieldErrors(e));
+      toast.error(toApiError(e).message);
+    },
   });
   const activeMethods = (methods.data ?? []).filter((m) => m.status === 'ACTIVE');
+  // Как в форме продажи: если способ не выбран, подставляется последний использованный.
+  const lastMethodId = readLastMethod(orgId);
+  const methodId =
+    pickedMethodId ||
+    (activeMethods.some((m) => m.id === lastMethodId) ? (lastMethodId ?? '') : '');
   const open = account.data?.openCharges ?? [];
   const methodOk = activeMethods.some((m) => m.id === methodId);
-  const valid = Boolean(childId) && isMoney(amount) && methodOk && paidOn !== '' && paidOn <= today;
+  const method = activeMethods.find((m) => m.id === methodId);
+  const needsReference = Boolean(method?.requiresReference);
+  const referenceMissing = needsReference && reference.trim() === '';
+  const refError =
+    serverErrors.externalReference ??
+    (referenceMissing && refTouched ? sp.accept.errors.reference : undefined);
+  const valid =
+    Boolean(childId) &&
+    isMoney(amount) &&
+    methodOk &&
+    !referenceMissing &&
+    paidOn !== '' &&
+    paidOn <= today;
+  const missing = [
+    !childId ? t.payments.missing.child : null,
+    !isMoney(amount) ? t.payments.missing.amount : null,
+    paidOn === '' || paidOn > today ? t.payments.missing.date : null,
+    !methodOk ? t.payments.missing.method : null,
+    methodOk && referenceMissing ? t.payments.missing.reference : null,
+  ].filter((x): x is string => x !== null);
+
+  if (warnings) {
+    return (
+      <>
+        <div className="space-y-3" data-testid="payment-saved-warning">
+          <p role="status" className="text-sm font-medium">
+            {t.payments.saved}
+          </p>
+          <PaymentWarnings warnings={warnings} />
+        </div>
+        <DialogFooter>
+          <Button onClick={onDone}>{sp.result.close}</Button>
+        </DialogFooter>
+      </>
+    );
+  }
 
   return (
     <>
@@ -144,7 +208,7 @@ function PaymentForm({
             {t.common.child}: <span className="font-medium">{presetChild.fullName}</span>
           </p>
         ) : (
-          <Field label={t.payments.childPick} hint={t.payments.childSearch}>
+          <Field required label={t.payments.childPick} hint={t.payments.childSearch}>
             <ChildPicker
               value={picked}
               onChange={(v) => {
@@ -155,23 +219,58 @@ function PaymentForm({
           </Field>
         )}
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field id="pay-amount" label={`${t.common.amount}, ₸`}>
+          <Field required id="pay-amount" label={`${t.common.amount}, ₸`}>
             <MoneyInput id="pay-amount" value={amount} onChange={setAmount} />
           </Field>
-          <Field id="pay-date" label={t.payments.paidOnLabel}>
+          <Field required id="pay-date" label={t.payments.paidOnLabel}>
             <DateField clearable id="pay-date" max={today} value={paidOn} onChange={setPaidOn} />
           </Field>
         </div>
         <FieldSelect
+          required
           label={t.common.method}
           value={methodId}
-          onChange={setMethodId}
+          onChange={(v) => {
+            setMethodId(v);
+            setServerErrors({});
+          }}
           placeholder={t.common.method}
           options={activeMethods.map((m) => ({
             value: m.id,
             label: m.channel ? `${m.name} · ${m.channel}` : m.name,
           }))}
         />
+        <div className="space-y-1.5">
+          <Label htmlFor="pay-reference">
+            {needsReference ? sp.accept.referenceRequired : sp.payment.optional}
+            {needsReference ? (
+              <span className="text-destructive" aria-hidden>
+                {' '}
+                *
+              </span>
+            ) : null}
+          </Label>
+          <Input
+            id="pay-reference"
+            value={reference}
+            maxLength={100}
+            autoComplete="off"
+            required={needsReference}
+            aria-required={needsReference}
+            aria-invalid={Boolean(refError)}
+            aria-describedby={refError ? 'pay-reference-error' : undefined}
+            onChange={(e) => {
+              setReference(e.target.value);
+              setServerErrors({});
+            }}
+            onBlur={() => setRefTouched(true)}
+          />
+          {refError ? (
+            <p id="pay-reference-error" role="alert" className="text-xs text-destructive">
+              {refError}
+            </p>
+          ) : null}
+        </div>
         <Field id="pay-purpose" label={t.common.purpose}>
           <Input
             id="pay-purpose"
@@ -192,7 +291,7 @@ function PaymentForm({
                   }
                 />
                 <span className="min-w-0 flex-1 truncate">
-                  {c.number} · {c.title} · {c.period}
+                  {c.number} · {humanizeDescription(c.title)} · {humanizeDescription(c.period)}
                 </span>
                 <Money value={c.remaining} />
               </label>
@@ -234,8 +333,11 @@ function PaymentForm({
               ))}
             </ul>
             <p className="mt-2 text-xs text-muted-foreground">
-              {t.payments.previewDebt(preview.data.debtBefore, preview.data.debtAfter)} ·{' '}
-              {t.payments.previewBalance(preview.data.toBalance)}
+              {t.payments.previewDebt(
+                formatMoney(preview.data.debtBefore),
+                formatMoney(preview.data.debtAfter),
+              )}{' '}
+              · {t.payments.previewBalance(formatMoney(preview.data.toBalance))}
             </p>
           </section>
         ) : null}
@@ -244,6 +346,15 @@ function PaymentForm({
         <Button variant="outline" onClick={onDone}>
           {t.common.cancel}
         </Button>
+        {!valid && missing.length ? (
+          <p
+            className="text-xs text-muted-foreground sm:mr-auto sm:self-center"
+            role="status"
+            data-testid="payment-missing"
+          >
+            {t.payments.missingHint(missing)}
+          </p>
+        ) : null}
         <Button
           disabled={!valid || save.isPending}
           onClick={() => save.mutate()}

@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { fillNewParent, finishChildCreation } from './helpers';
+
 /**
  * E2E доработки «Дети и родители» (ТЗ 2.1.28–2.1.30): меддопуск, запрос в отдел учёта,
  * документ по шаблону. Изолированный стенд с pnpm e2e:seed; данные синтетические.
@@ -44,9 +46,9 @@ test('Меддопуск → проверка → запрос в отдел у�
     .first()
     .click();
   await page.getByRole('option', { name: 'Демо-филиал Центральный' }).click();
+  await fillNewParent(page, lastName);
   await page.getByTestId('child-submit').click();
-  await expect(page).toHaveURL(/\/children\/[0-9a-f-]{36}$/);
-  const childUrl = page.url();
+  const childUrl = await finishChildCreation(page);
 
   // Меддопуск на 10 дней → «Истекает» (предупреждение, ничего не блокирует).
   await page.goto(`${childUrl}?tab=documents`);

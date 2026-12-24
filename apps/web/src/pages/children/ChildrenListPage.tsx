@@ -48,6 +48,7 @@ import type { ApiError } from '@/shared/api/errors';
 import { useAuth } from '@/shared/auth/auth-context';
 import { useMessages } from '@/shared/i18n';
 import { formatDate, initials } from '@/shared/lib/format';
+import { MyGroupsToggle } from '@/components/accounting/MyGroupsToggle';
 import { ChildrenFilters, type ChildrenFilterState } from './ChildrenFilters';
 
 const IIN_PATTERN = /^\d{12}$/;
@@ -116,6 +117,8 @@ export function ChildrenListPage() {
   const statusParam = params.get('status');
   /** Переход из аналитики клиентской работы: дети ответственного администратора (ТЗ 2.4.3). */
   const responsibleAdminId = params.get('responsibleAdminId') || undefined;
+  /** У1: «Мои группы» — только дети моих тренеров (закрепления отдела учёта). */
+  const mineGroups = params.get('mine') === '1';
   const medicalParam = params.get('medical');
   const sortParam = params.get('sortBy');
 
@@ -127,8 +130,10 @@ export function ChildrenListPage() {
     ageTo: intParam(params.get('ageTo')),
     medical: parseMedicalFilter(medicalParam),
     trial:
-      params.get('trial') === 'UPCOMING' || params.get('trial') === 'ANY'
-        ? (params.get('trial') as 'UPCOMING' | 'ANY')
+      params.get('trial') === 'UPCOMING' ||
+      params.get('trial') === 'ANY' ||
+      params.get('trial') === 'NOT_BOOKED'
+        ? (params.get('trial') as 'UPCOMING' | 'ANY' | 'NOT_BOOKED')
         : undefined,
     debt: params.get('debt') === 'WITH_DEBT' ? 'WITH_DEBT' : undefined,
     workStatusId: params.get('workStatus') ?? undefined,
@@ -204,7 +209,7 @@ export function ChildrenListPage() {
   };
 
   const list = useQuery<Paginated<ChildListItem>, ApiError>({
-    queryKey: ['children', 'list', { ...filters, responsibleAdminId, page, pageSize }],
+    queryKey: ['children', 'list', { ...filters, responsibleAdminId, mineGroups, page, pageSize }],
     queryFn: () =>
       childrenApi.list({
         page,
@@ -215,10 +220,12 @@ export function ChildrenListPage() {
         ageFrom: filters.ageFrom,
         ageTo: filters.ageTo,
         medical: filters.medical,
-        trial: filters.trial,
+        trial: filters.trial === 'NOT_BOOKED' ? undefined : filters.trial,
+        trialWithoutBooking: filters.trial === 'NOT_BOOKED' ? true : undefined,
         debt: filters.debt,
         workStatusId: filters.workStatusId,
         responsibleAdminId,
+        mine: mineGroups || undefined,
         sortBy: filters.sortBy,
         sortOrder: filters.sortOrder,
       }),
@@ -555,6 +562,10 @@ export function ChildrenListPage() {
         )
       ) : (
         <>
+          <MyGroupsToggle
+            value={mineGroups}
+            onChange={(v) => update({ mine: v ? '1' : undefined, page: undefined })}
+          />
           <ChildrenFilters
             value={{ ...filters, search: iinTerm ?? filters.search }}
             onChange={onFilterChange}

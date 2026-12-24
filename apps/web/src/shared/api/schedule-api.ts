@@ -1,6 +1,9 @@
 import type {
   AttendanceChangeView,
   AttendanceMarkInput,
+  ChildTrialItem,
+  GroupNextLesson,
+  TrialSlot,
   CancelLessonInput,
   ConflictCheckResult,
   GroupChildRow,
@@ -20,6 +23,8 @@ import type {
   ScheduleResponse,
   SlotImpact,
   TimesheetQuery,
+  VoucherReport,
+  VoucherReportQuery,
   TimesheetResponse,
   TransferRequestInput,
   TransferRequestStatus,
@@ -27,6 +32,7 @@ import type {
   TrialAnalyticsQuery,
   TrialAnalyticsResponse,
   TrialBookingInput,
+  TrialBookingResult,
   TrialBookingView,
   TrialFeedbackInput,
   TrialFeedbackView,
@@ -46,7 +52,7 @@ export interface GroupTariffs {
 
 /** Реестр и карточка группы (ТЗ 2.1.18, 2.1.19). */
 export const groupsRegistryApi = {
-  async list(query: GroupListQuery) {
+  async list(query: GroupListQuery & { mine?: boolean }) {
     return (await http.get<GroupListResponse>('/group-registry', { params: clean(query) })).data;
   },
   async card(id: string) {
@@ -87,6 +93,15 @@ export const groupsRegistryApi = {
 };
 
 /** Календарь, исключения, заявки на перенос, праздники, карточка зала (ТЗ 2.1.20–2.1.23). */
+export const groupLessonsApi = {
+  /** Ближайшее подходящее занятие группы — дата начала абонемента по умолчанию. */
+  async nextLesson(groupId: string, from?: string) {
+    return (
+      await http.get<GroupNextLesson>(`/groups/${groupId}/next-lesson`, { params: clean({ from }) })
+    ).data;
+  },
+};
+
 export const scheduleApi = {
   async lessons(query: ScheduleQuery) {
     return (await http.get<ScheduleResponse>('/schedule/lessons', { params: clean(query) })).data;
@@ -184,6 +199,19 @@ export const attendanceApi = {
     return (await http.get<TimesheetResponse>('/attendance/timesheet', { params: clean(query) }))
       .data;
   },
+  /** В1-б: отчёт по ваучерам за месяц (JSON-предпросмотр). */
+  async voucherReport(query: VoucherReportQuery) {
+    return (await http.get<VoucherReport>('/attendance/voucher-report', { params: clean(query) }))
+      .data;
+  },
+  async exportVoucherReport(query: VoucherReportQuery) {
+    return (
+      await http.get<Blob>('/attendance/voucher-report/export', {
+        params: clean(query),
+        responseType: 'blob',
+      })
+    ).data;
+  },
   async exportTimesheet(query: TimesheetQuery) {
     return (
       await http.get<Blob>('/attendance/timesheet/export', {
@@ -206,8 +234,16 @@ export const trialsApi = {
   }) {
     return (await http.get<TrialBookingView[]>('/trials', { params: clean(query) })).data;
   },
+  /** Занятия, доступные для записи на пробное (праздничные дни исключены сервером). */
+  async slots(query: { branchId: string; from: string; to: string; groupId?: string }) {
+    return (await http.get<{ items: TrialSlot[] }>('/trials/slots', { params: clean(query) })).data
+      .items;
+  },
+  async forChild(childId: string) {
+    return (await http.get<{ items: ChildTrialItem[] }>(`/children/${childId}/trials`)).data.items;
+  },
   async book(body: TrialBookingInput) {
-    return (await http.post<TrialBookingView>('/trials', body)).data;
+    return (await http.post<TrialBookingResult>('/trials', body)).data;
   },
   async cancel(id: string, reason: string) {
     return (await http.post<TrialBookingView>(`/trials/${id}/cancel`, { reason })).data;

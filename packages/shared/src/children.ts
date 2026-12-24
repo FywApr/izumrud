@@ -5,7 +5,14 @@
 // ---------------------------------------------------------------------------
 // Статусы ребёнка (ТЗ 2.1.9)
 // ---------------------------------------------------------------------------
-export const CHILD_STATUSES = ['TRIAL', 'COLD', 'ACTIVE', 'EXPELLED', 'ARCHIVED'] as const;
+export const CHILD_STATUSES = [
+  'TRIAL',
+  'COLD',
+  'ACTIVE',
+  'EXPELLED',
+  'ARCHIVED',
+  'ONBOARDING',
+] as const;
 export type ChildStatus = (typeof CHILD_STATUSES)[number];
 
 export const CHILD_STATUS_LABELS: Record<ChildStatus, string> = {
@@ -14,6 +21,7 @@ export const CHILD_STATUS_LABELS: Record<ChildStatus, string> = {
   ACTIVE: 'Действующий клиент',
   EXPELLED: 'Отчислен',
   ARCHIVED: 'Архив',
+  ONBOARDING: 'Новый, оформляется',
 };
 
 export function isChildStatus(value: string): value is ChildStatus {
@@ -21,7 +29,11 @@ export function isChildStatus(value: string): value is ChildStatus {
 }
 
 /** Статусы, допустимые при ручном создании ребёнка. ACTIVE появляется только при оформлении услуги (модуль 2). */
-export const CHILD_CREATE_STATUSES = ['TRIAL', 'COLD'] as const satisfies readonly ChildStatus[];
+export const CHILD_CREATE_STATUSES = [
+  'TRIAL',
+  'COLD',
+  'ONBOARDING',
+] as const satisfies readonly ChildStatus[];
 
 /**
  * Ручные переходы статуса (до реализации автоматических переходов ТЗ 2.1.9 в модуле 2).
@@ -34,10 +46,17 @@ export const CHILD_MANUAL_STATUS_TRANSITIONS: Record<ChildStatus, readonly Child
   ACTIVE: [],
   EXPELLED: [],
   ARCHIVED: [],
+  // «Новый, оформляется» → «Действующий» — только оформлением абонемента (ТЗ 2.1.9, без изменений).
+  ONBOARDING: ['COLD'],
 };
 
 /** Из каких статусов допускается архивация (активный ребёнок сначала отчисляется в модуле 2). */
-export const CHILD_ARCHIVABLE_STATUSES: readonly ChildStatus[] = ['TRIAL', 'COLD', 'EXPELLED'];
+export const CHILD_ARCHIVABLE_STATUSES: readonly ChildStatus[] = [
+  'TRIAL',
+  'COLD',
+  'EXPELLED',
+  'ONBOARDING',
+];
 /** Статус после восстановления из архива. */
 export const CHILD_RESTORE_STATUS: ChildStatus = 'COLD';
 
@@ -73,6 +92,8 @@ export const CHILD_DOCUMENT_TYPES = [
   'CONTRACT',
   'CONSENT',
   'OTHER',
+  /** С3: удостоверение многодетной семьи; срок действия обязателен. */
+  'LARGE_FAMILY_CERTIFICATE',
 ] as const;
 export type ChildDocumentType = (typeof CHILD_DOCUMENT_TYPES)[number];
 
@@ -85,6 +106,7 @@ export const CHILD_DOCUMENT_TYPE_LABELS: Record<ChildDocumentType, string> = {
   CONTRACT: 'Договор',
   CONSENT: 'Согласие',
   OTHER: 'Другое',
+  LARGE_FAMILY_CERTIFICATE: 'Удостоверение многодетной семьи',
 };
 
 /** Медицинские документы требуют разрешения documents.medical.read (ТЗ 2.1.11). */
@@ -191,13 +213,24 @@ export interface ChildFinanceSummary {
   amountDue: string;
 }
 
+/** Ближайшее занятие ребёнка (Доработки 17.12.2026, К5): пробное или занятие группы по услуге. */
+export interface ChildNextLesson {
+  startsAt: string;
+  title: string;
+  kind: 'TRIAL' | 'LESSON';
+  lessonId: string;
+  group: { id: string; name: string } | null;
+  coach: { id: string; fullName: string } | null;
+  branch: { id: string; name: string };
+}
+
 export interface ChildIntegrations {
   services: IntegrationData<ChildServiceSummary[]>;
   groups: IntegrationData<{ id: string; name: string }[]>;
   coaches: IntegrationData<{ id: string; fullName: string }[]>;
   finance: IntegrationData<ChildFinanceSummary>;
   attendance: IntegrationData<{ attendanceRate: string | null }>;
-  nextLesson: IntegrationData<{ startsAt: string; title: string } | null>;
+  nextLesson: IntegrationData<ChildNextLesson | null>;
 }
 
 // ---------------------------------------------------------------------------
@@ -416,11 +449,24 @@ export interface ChildCommentView {
   canEdit: boolean;
 }
 
+/** Читаемое изменение поля (подписи и значения подготовлены сервером, без технических токенов). */
+export interface HistoryField {
+  field: string;
+  label: string;
+  from: string | null;
+  to: string | null;
+}
+
 export interface HistoryEntry {
   id: string;
   action: string;
+  /** Читаемое название действия (русский текст). */
+  title: string;
   actor: { id: string; fullName: string } | null;
+  /** Сырой diff аудита — для обратной совместимости; для отображения используйте `fields`. */
   changes: unknown;
+  /** Читаемые изменения полей; служебные ключи и идентификаторы не включаются. */
+  fields: HistoryField[];
   createdAt: string;
 }
 

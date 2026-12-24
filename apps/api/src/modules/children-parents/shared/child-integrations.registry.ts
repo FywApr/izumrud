@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import type { ChildFinanceSummary, ChildIntegrations, ChildServiceSummary } from '@izumrud/shared';
+import type {
+  ChildFinanceSummary,
+  ChildIntegrations,
+  ChildNextLesson,
+  ChildServiceSummary,
+} from '@izumrud/shared';
 import type { AccessContext } from '../../access-control/access-context.js';
 
 export interface ChildServicesData {
@@ -28,6 +33,15 @@ export interface ChildFinanceProvider {
   debtorIds(ctx: AccessContext): Promise<string[] | null>;
 }
 
+/** Провайдер модуля «Расписание»: ближайшее занятие ребёнка (Доработки 17.12.2026, К5). */
+export interface ChildScheduleProvider {
+  /** null — у пользователя нет права просмотра расписания и пробных (данные не раскрываются). */
+  nextLessons(
+    ctx: AccessContext,
+    childIds: string[],
+  ): Promise<Map<string, ChildNextLesson | null> | null>;
+}
+
 /**
  * Реестр интеграций (ADR-016): модуль «Дети и родители» не зависит от модулей следующих этапов.
  * Модуль-провайдер регистрируется при старте; пока его нет, данные остаются NOT_CONNECTED.
@@ -36,6 +50,7 @@ export interface ChildFinanceProvider {
 export class ChildIntegrationsRegistry {
   private servicesProvider: ChildServicesProvider | null = null;
   private financeProvider: ChildFinanceProvider | null = null;
+  private scheduleProvider: ChildScheduleProvider | null = null;
 
   registerServices(provider: ChildServicesProvider) {
     this.servicesProvider = provider;
@@ -43,6 +58,10 @@ export class ChildIntegrationsRegistry {
 
   registerFinance(provider: ChildFinanceProvider) {
     this.financeProvider = provider;
+  }
+
+  registerSchedule(provider: ChildScheduleProvider) {
+    this.scheduleProvider = provider;
   }
 
   get finance(): ChildFinanceProvider | null {
@@ -66,6 +85,18 @@ export class ChildIntegrationsRegistry {
           if (f)
             item.integrations = { ...item.integrations, finance: { status: 'AVAILABLE', data: f } };
         }
+    }
+    if (this.scheduleProvider) {
+      const next = await this.scheduleProvider.nextLessons(
+        ctx,
+        items.map((i) => i.id),
+      );
+      if (next)
+        for (const item of items)
+          item.integrations = {
+            ...item.integrations,
+            nextLesson: { status: 'AVAILABLE', data: next.get(item.id) ?? null },
+          };
     }
     if (!this.servicesProvider) return items;
     const data = await this.servicesProvider.forChildren(

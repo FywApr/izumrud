@@ -13,7 +13,7 @@ export function ModulePlaceholderPage({ module }: { module: ModuleKey }) {
   const info = PLANNED_MODULES[module];
   return (
     <div className="space-y-6">
-      <PageHeader title={m.nav[module]} description={`${m.modules.tzReference} ${info.tz}`} />
+      <PageHeader title={m.nav[module]} />
       <EmptyState
         icon={Hammer}
         title={m.modules.preparingTitle}

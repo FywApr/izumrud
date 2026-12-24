@@ -321,8 +321,16 @@ export class ChildCommentDto implements ChildCommentView {
 class HistoryEntryDto implements HistoryEntry {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty({ example: 'child.status_changed' }) action: string;
+  @ApiProperty({ example: 'Изменён статус', description: 'Читаемое название действия' })
+  title: string;
   @ApiPropertyOptional({ type: PersonRefDto, nullable: true }) actor: PersonRefDto | null;
   @ApiPropertyOptional({ type: Object, nullable: true }) changes: unknown;
+  @ApiProperty({
+    type: Object,
+    isArray: true,
+    description: 'Читаемые изменения полей: { field, label, from, to }',
+  })
+  fields: HistoryEntry['fields'];
   @ApiProperty({ format: 'date-time' }) createdAt: string;
 }
 

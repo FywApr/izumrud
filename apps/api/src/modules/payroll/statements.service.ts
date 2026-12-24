@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import {
   PERMISSIONS,
+  PAYROLL_AUDIT_ACTIONS,
   PAYROLL_LESSON_KIND_BLOCKS,
   PAYROLL_RUN_AUDIT_ACTIONS,
+  VOUCHER_ADJUSTMENT_ITEM_TYPE_NAME,
   type KpiCode,
   type PayrollLessonKindBlock,
   type PayType,
@@ -766,6 +768,7 @@ export class StatementsService {
       amount: string;
       reason: string;
       itemTypeId?: string;
+      voucherAdjustment?: boolean;
       requestKey: string;
     },
     client: ClientInfo,
@@ -780,6 +783,13 @@ export class StatementsService {
     const reason = dto.reason.trim();
     if (!reason)
       throw AppException.validation([{ field: 'reason', messages: ['Укажите основание'] }]);
+    if (dto.voucherAdjustment && dto.itemTypeId)
+      throw AppException.validation([
+        {
+          field: 'itemTypeId',
+          messages: ['Вид «Корректировка ваучера» нельзя сочетать с другим типом'],
+        },
+      ]);
     const existing = await this.prisma.payrollOneOffItem.findUnique({
       where: { requestKey: dto.requestKey },
       include: { itemType: { select: { name: true } } },
@@ -804,6 +814,55 @@ export class StatementsService {
           select: { id: true },
         });
         if (!emp) throw AppException.notFound('Сотрудник не найден');
+        let itemTypeId = dto.itemTypeId ?? null;
+        if (dto.voucherAdjustment) {
+          // З4: ручная корректировка по ваучеру. Тип — метка без суммы (valueMode NONE): денежного правила
+          // нет, сумму вводит сотрудник; автоматического расчёта по ожидаемому ваучеру нет.
+          const found = await tx.payrollItemType.findFirst({
+            where: {
+              organizationId: dto.organizationId,
+              kind: dto.kind,
+              name: VOUCHER_ADJUSTMENT_ITEM_TYPE_NAME,
+            },
+          });
+          const type =
+            found ??
+            (await tx.payrollItemType.create({
+              data: {
+                organizationId: dto.organizationId,
+                kind: dto.kind,
+                name: VOUCHER_ADJUSTMENT_ITEM_TYPE_NAME,
+                valueMode: 'NONE',
+                approvedAt: new Date(),
+                approvedById: user.id,
+                createdById: user.id,
+              },
+            }));
+          if (!found)
+            await this.audit.record(
+              {
+                actorUserId: user.id,
+                action: PAYROLL_AUDIT_ACTIONS.ITEM_TYPE_CREATED,
+                entityType: 'PayrollItemType',
+                entityId: type.id,
+                organizationId: dto.organizationId,
+                after: {
+                  kind: type.kind,
+                  name: type.name,
+                  valueMode: 'NONE',
+                  approved: true,
+                  source: 'voucher_adjustment',
+                },
+                client,
+              },
+              tx,
+            );
+          if (type.status !== 'ACTIVE')
+            throw AppException.conflict(
+              'Вид «Корректировка ваучера за месяц» в справочнике отключён',
+            );
+          itemTypeId = type.id;
+        }
         if (dto.itemTypeId) {
           const t = await tx.payrollItemType.findFirst({
             where: { id: dto.itemTypeId, organizationId: dto.organizationId },
@@ -823,7 +882,7 @@ export class StatementsService {
             amount,
             reason,
             authorId: user.id,
-            itemTypeId: dto.itemTypeId ?? null,
+            itemTypeId,
             requestKey: dto.requestKey,
           },
           include: { itemType: { select: { name: true } } },
@@ -840,7 +899,8 @@ export class StatementsService {
               month: dto.month,
               kind: dto.kind,
               amount,
-              itemTypeId: dto.itemTypeId ?? null,
+              itemTypeId,
+              voucherAdjustment: dto.voucherAdjustment === true,
               reason,
             },
             client,

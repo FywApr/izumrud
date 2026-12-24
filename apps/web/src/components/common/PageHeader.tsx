@@ -21,7 +21,7 @@ export function PageHeader({ title, description, actions, className }: PageHeade
         {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
       </div>
       {actions ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-2 lg:max-w-[60%] lg:justify-end">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 lg:max-w-[72%] lg:justify-end">
           {actions}
         </div>
       ) : null}

@@ -20,7 +20,7 @@ export const ruAnalyticsDashboard = {
     listButton: 'Снимки показателей',
     listTitle: 'Снимки показателей',
     listDescription:
-      'Зафиксированные значения KPI организации за месяц (ТЗ 2.5.8). Снимок неизменяем: повторная фиксация создаёт новую версию.',
+      'Зафиксированные значения KPI организации за месяц. Снимок неизменяем: повторная фиксация создаёт новую версию.',
     fixTitle: 'Зафиксировать показатели за месяц',
     fixConfirmNote:
       'Снимок нельзя изменить или удалить: значения не пересчитываются и не зависят от текущих данных.',
@@ -103,7 +103,7 @@ export const ruAnalyticsDashboard = {
     } as Record<string, string>,
     sourceTitle: 'Источник и методика',
     basis: {
-      TZ: 'По ТЗ',
+      TZ: 'По техническому заданию',
       EXISTING_DEFINITION: 'Существующее определение',
       PENDING: 'Не утверждена',
     },
@@ -117,7 +117,7 @@ export const ruAnalyticsDashboard = {
   },
   status: {
     NO_DATA: 'Нет данных',
-    METHODOLOGY_PENDING: 'Методика не утверждена',
+    METHODOLOGY_PENDING: 'Показатель пока не рассчитывается',
     NO_ACCESS: 'Нет доступа',
     NOT_CONNECTED: 'Источник не подключён',
     withQuestion: '{label} ({q})',

@@ -51,6 +51,11 @@ export const SALARY_FOR_TAX_MODES = ['NONE', 'FIXED', 'PERCENT'] as const;
 export type SalaryForTaxMode = (typeof SALARY_FOR_TAX_MODES)[number];
 
 export const PAYROLL_ITEM_KINDS = ['BONUS', 'DEDUCTION'] as const;
+/**
+ * З4 (Доработки 17.12.2026): вид ручной корректировки зарплаты «Корректировка ваучера за месяц». Расчёт по
+ * ожидаемому ваучеру НЕ ведётся — сумму вводит сотрудник вручную (разовая доплата/удержание этого вида).
+ */
+export const VOUCHER_ADJUSTMENT_ITEM_TYPE_NAME = 'Корректировка ваучера за месяц';
 export type PayrollItemKind = (typeof PAYROLL_ITEM_KINDS)[number];
 export const PAYROLL_ITEM_KIND_LABELS: Record<PayrollItemKind, string> = {
   BONUS: 'Бонус',

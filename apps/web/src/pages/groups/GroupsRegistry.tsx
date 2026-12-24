@@ -14,6 +14,7 @@ import { FilterSelect } from '@/components/common/FilterSelect';
 import { Pagination } from '@/components/common/Pagination';
 import { SearchInput } from '@/components/common/SearchInput';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { MyGroupsToggle } from '@/components/accounting/MyGroupsToggle';
 import { SlotsSummary } from '@/components/schedule/schedule-ui';
 import { Button } from '@/components/ui/button';
 import { accessBranchesApi } from '@/shared/api/children-api';
@@ -34,7 +35,8 @@ export function GroupsRegistry() {
   const c = r.columns;
   const [params, setParams] = useSearchParams();
   const get = (k: string) => params.get(k) ?? undefined;
-  const query: GroupListQuery = {
+  const query: GroupListQuery & { mine?: boolean } = {
+    mine: get('mine') === '1' ? true : undefined,
     search: get('search'),
     branchId: get('branchId'),
     coachId: get('coachId'),
@@ -209,6 +211,10 @@ export function GroupsRegistry() {
   return (
     <div className="space-y-3">
       <section className="surface space-y-3 p-3" aria-label="Фильтры">
+        <MyGroupsToggle
+          value={query.mine === true}
+          onChange={(v) => set({ mine: v ? '1' : undefined })}
+        />
         <SearchInput
           value={query.search ?? ''}
           onChange={(v) => set({ search: v })}

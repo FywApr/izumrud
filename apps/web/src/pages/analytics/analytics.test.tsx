@@ -150,7 +150,7 @@ describe('client work analytics', () => {
     renderWithAuth('/analytics/client-work', auth(['client_work.analytics.read']));
     const kpis = await screen.findByTestId('client-work-kpis');
     expect(within(kpis).getAllByText('Нет данных').length).toBeGreaterThanOrEqual(2);
-    expect(within(kpis).getAllByText('Методика не утверждена')).toHaveLength(2);
+    expect(within(kpis).getAllByText('Показатель пока не рассчитывается')).toHaveLength(2);
     expect(within(kpis).queryByText('0 %')).toBeNull();
     expect(within(kpis).getByText('цель 95.0 %', { exact: false })).toBeTruthy();
   });
@@ -271,7 +271,7 @@ describe('coaches analytics summary', () => {
     expect(screen.getByRole('columnheader', { name: /^Оборот/ })).toBeTruthy();
     // Testing Library нормализует пробелы в тексте узла (в т. ч. неразрывные), но не в строке-образце.
     expect(screen.getByText(`2 · ${formatMoney('1500.00')}`.replace(/\s+/g, ' '))).toBeTruthy();
-    expect(screen.getByText('Методика не утверждена')).toBeTruthy();
+    expect(screen.getByText('Показатель пока не рассчитывается')).toBeTruthy();
   });
 
   it('renders attention reasons from the server only', async () => {

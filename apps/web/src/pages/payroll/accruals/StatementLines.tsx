@@ -66,7 +66,9 @@ export function StatementLines({
 }
 
 function LineRow({ line, own }: { line: PayrollStatementLineView; own: boolean }) {
-  const acc = useMessages().pay.acc;
+  const all = useMessages();
+  const acc = all.pay.acc;
+  const home = all.home;
   const m = acc.panel;
   const { can } = useAuth();
   const [open, setOpen] = useState(false);
@@ -87,6 +89,14 @@ function LineRow({ line, own }: { line: PayrollStatementLineView; own: boolean }
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-2">
+        {line.lineKey.includes('DEDUCTION') ? (
+          <span
+            className="rounded-md bg-rose-50 px-1.5 py-0.5 text-xs font-medium text-rose-700"
+            data-testid="deduction-badge"
+          >
+            {home.payroll.deductionLine}
+          </span>
+        ) : null}
         {line.status !== 'OK' ? <LineStatusBadge status={line.status} /> : null}
         {section && can(PERMISSIONS.PAYROLL_SETTINGS_READ) ? (
           <Link

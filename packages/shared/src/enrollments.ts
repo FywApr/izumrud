@@ -3,7 +3,13 @@
  * минимальные справочники групп (ТЗ 2.1.18–2.1.20): константы и контракты API.
  * Денежные суммы передаются строками NUMERIC(14,2); расчёт выполняет только сервер.
  */
+import type { Paginated } from './api.js';
 import type { ChildStatus, MedicalStatus } from './children.js';
+import type {
+  AwaitingStatus,
+  SalePaymentInput,
+  SalePaymentResult,
+} from './finance-sale-payment.js';
 
 // ---------------------------------------------------------------------------
 // Группы, залы, расписание
@@ -411,6 +417,12 @@ export interface DiscountInput {
   validUntil?: string;
   relativeChildId?: string;
   reason?: string;
+  /**
+   * С1: основание профиля (`rootId`), из которого подставлена скидка — только для трассировки и проверки
+   * (основание должно быть действующим основанием этого ребёнка того же вида). Параметры скидки
+   * берутся из остальных полей: в условиях услуги сохраняется снимок, а не ссылка на профиль.
+   */
+  basisId?: string;
 }
 
 export interface QuoteRequest {
@@ -438,6 +450,15 @@ export interface ChildSlotTimeInput {
   slotId: string;
   /** Минуты от полуночи в зоне филиала. */
   childStartMinute: number;
+}
+
+export interface OpenTrialRef {
+  bookingId: string;
+  date: string;
+  startsAt: string;
+  group: { id: string; name: string } | null;
+  coach: { id: string; fullName: string };
+  branch: { id: string; name: string };
 }
 
 export interface QuoteResult {
@@ -469,8 +490,61 @@ export interface QuoteResult {
    */
   coachCategory: { id: string; name: string } | null;
   paymentType: ServicePaymentType;
+  /**
+   * Только в ответе `POST /enrollments/quote`. ИИН (Доработки 17.12.2026, К2): `required` — для этого нового оформления (абонемент или ваучер,
+   * не продление) ИИН обязателен; `present` — в карточке ребёнка он указан. Если required и не
+   * present, `POST /enrollments` вернёт 400 (поле iin); ИИН вводится через `PATCH /children/:id`.
+   */
+  iin?: { required: boolean; present: boolean };
+  /**
+   * Открытые записи на пробное (К3): форма может предложить их отменить (`POST /trials/:id/cancel`).
+   * Автоматически не закрываются и не отмечаются посещёнными. Пусто без права trials.read.
+   */
+  openTrials?: OpenTrialRef[];
+  /**
+   * С1–С4: предложенные скидки (действующие основания профиля на дату начала + «Семейная» при брате/сестре с
+   * действующей услугой). Только подсказка для подстановки: суммирование не определено (Q-FB17-21) — при
+   * нескольких предложениях ничего не выбирается и не складывается, действует правило «одна скидка».
+   */
+  suggestedDiscounts?: SuggestedDiscount[];
+  /** Основания, которые не предложены (просрочены, нет документа, нет прав) — для подсказок в форме. */
+  unavailableDiscounts?: UnavailableDiscount[];
   /** Время ребёнка по дням (после применения шага и длительности тарифа). */
   slots: ConditionSlotView[];
+}
+
+/** Предложенная скидка для подстановки в форму оформления (С1, С2). */
+export interface SuggestedDiscount {
+  source: 'PROFILE_BASIS' | 'FAMILY_AUTO';
+  /** `rootId` основания профиля; null для автоматической «Семейной». */
+  basisId: string | null;
+  type: DiscountType;
+  /** Процент как введён в профиле; null — не введён (поле подсвечивается, вводит сотрудник). */
+  percent: string | null;
+  validUntil: string | null;
+  relativeChild: { id: string; fullName: string } | null;
+  /** Все подходящие брат/сестра с действующей услугой (подставлен первый — `relativeChild`); только «Семейная». */
+  relativeCandidates?: { id: string; fullName: string }[];
+  reason: string | null;
+  /** Подтверждающий документ (метаданные; сам файл — только по правам документов). */
+  document: { id: string; expiresAt: string | null } | null;
+  /** Незаполненные для оформления поля формы скидки (`percent`, `validUntil`, `relativeChildId`, `reason`). */
+  missingFields: DiscountField[];
+}
+
+export type DiscountField = 'percent' | 'validUntil' | 'relativeChildId' | 'reason';
+
+export interface UnavailableDiscount {
+  basisId: string | null;
+  type: DiscountType;
+  /** Код причины и готовый текст. */
+  code:
+    | 'DOCUMENT_MISSING'
+    | 'DOCUMENT_EXPIRED'
+    | 'BASIS_EXPIRED'
+    | 'BASIS_NOT_STARTED'
+    | 'SPECIAL_FORBIDDEN';
+  message: string;
 }
 
 export interface ConditionSlotView {
@@ -531,6 +605,30 @@ export interface ServiceConditionView {
   createdAt: string;
 }
 
+/**
+ * Сегмент услуги по версиям условий при переводе (ADR-086; Доработки 17.12.2026, ПР2). Услуга и её
+ * деньги не разделяются: сегменты — только отображение. Интервалы не пересекаются: прежний сегмент
+ * закрыт днём перед переводом, новый начинается в день перевода.
+ */
+export interface ServiceSegmentInfo {
+  conditionId: string;
+  version: number;
+  /** Начало периода сегмента: у прежней группы — начало услуги, у новой — дата перевода. */
+  validFrom: string;
+  /** Конец (включительно): день перед переводом; null — сегмент продолжается. */
+  validTo: string | null;
+  /** true — действующий (последний) сегмент услуги. */
+  isCurrent: boolean;
+  /** Чем закрыт сегмент: переводом; null — не закрыт переводом (действует или услуга завершена). */
+  endedBy: 'TRANSFER' | null;
+  /** Перевод, который закрыл этот сегмент (для endedBy = TRANSFER). */
+  endedByTransferId: string | null;
+  /** Перевод, с которого начинается сегмент (у первого сегмента — null). */
+  startedByTransferId: string | null;
+  /** Исходная дата начала услуги (`startDate` строки в сегментных элементах — начало сегмента). */
+  serviceStartDate: string;
+}
+
 export interface ServiceListItem {
   id: string;
   childId: string;
@@ -554,6 +652,21 @@ export interface ServiceListItem {
     'slots' | 'finalPrice' | 'parentAmount' | 'voucherFundingAmount' | 'discountType' | 'validFrom'
   >;
   openChangeRequestId: string | null;
+  /**
+   * А1/ADR-087: «Без оплаты» вычисляется из журнала: у услуги есть неоплаченное первое начисление.
+   * Только при праве `finance.read`, иначе поля отсутствуют/null.
+   */
+  unpaid?: boolean;
+  /** Остаток к оплате по начислениям услуги (строка NUMERIC); null — нет права finance.read или нет начислений. */
+  payableAmount?: string | null;
+  awaitingStatus?: AwaitingStatus | null;
+  /**
+   * null — услуга без переводов. Иначе — сегмент, который представляет эта строка: у услуги с
+   * переводами в `ended` попадают закрытые сегменты (та же `id` услуги, прежние группа и тренер,
+   * `startDate`/`endedOn` — границы сегмента, `status` = ENDED, `endReason` = null), а в `active`
+   * действующая строка получает `segment.validFrom` = дата перевода.
+   */
+  segment: ServiceSegmentInfo | null;
 }
 
 /** Часть расчётного месяца при переводе (ТЗ 2.1.13). Суммы не рассчитываются — правило Q-E10. */
@@ -718,6 +831,24 @@ export interface ExpelResult extends ChildServicesView {
 export interface CreateEnrollmentInput extends Omit<QuoteRequest, 'serviceId'> {
   voucherApplicationNumber?: string;
   comment?: string;
+  /**
+   * А1: ключ повтора формы (до 64 символов, уникален в паре с ребёнком). Повторная отправка с тем же
+   * ключом возвращает ту же услугу и не создаёт второй.
+   */
+  requestKey?: string;
+  /**
+   * А1: «Принять оплату сейчас» — обрабатывается после оформления и начисления первого месяца.
+   * Если блок передан, сумма и способ обязательны (400). Ошибка оплаты не откатывает услугу.
+   */
+  payment?: SalePaymentInput;
+}
+
+/** Ответ POST /enrollments: услуга + результат оплаты (А1). */
+export interface CreateEnrollmentResult extends ServiceDetail {
+  /** true — повторная отправка с тем же `requestKey`: возвращена прежняя услуга. */
+  duplicate: boolean;
+  /** NOT_PAID, если блок оплаты не передан. Никогда не PAID, если оплата не сохранена. */
+  paymentResult: SalePaymentResult;
 }
 
 /** Предлагаемые новые условия (ТЗ 2.1.12). Группа и филиал меняются переводом (ТЗ 2.1.13). */
@@ -755,3 +886,123 @@ export interface EnrollmentOptions {
   /** Доплаты для типа оплаты «Ваучер с доплатой» (активные). */
   surchargeOptions: VoucherSurchargeOptionView[];
 }
+
+// ---------------------------------------------------------------------------
+// Предпросмотр перевода (Доработки 17.12.2026, ПР3, ПР4): только чтение, ничего не сохраняется
+// ---------------------------------------------------------------------------
+export interface TransferPreviewInput {
+  branchId: string;
+  groupId?: string;
+  coachId?: string;
+  /** Не указан — подставляется текущий тариф, если совместим, иначе первый совместимый. */
+  tariffId?: string;
+  /** Не указаны — подставляются все дни группы (или первые N по тарифу). */
+  slotIds?: string[];
+  childTimes?: { slotId: string; childStartMinute: number }[];
+  transferDate: string;
+}
+
+/** Часть месяца перевода: прежняя группа до даты перевода или новая с даты перевода. */
+export interface TransferPreviewPart {
+  /** Период части, включительно. */
+  from: string;
+  to: string;
+  days: number;
+  /** Занятия части и всех занятий месяца по расписанию части. */
+  lessons: number;
+  lessonsInMonth: number;
+  group: { id: string; name: string } | null;
+  coach: { id: string; fullName: string } | null;
+  tariff: { id: string; name: string };
+  /** Месячная цена условий части. Только при finance.read, иначе null. */
+  monthlyPrice: string | null;
+  /** Сумма части (части дают итог месяца). Только при finance.read, иначе null. */
+  amount: string | null;
+}
+
+export interface TransferPreviewDefaults {
+  /** Совместимые с группой назначения тарифы той же категории (по порядку справочника). */
+  compatibleTariffs: { id: string; name: string; lessonsPerWeek: number | null }[];
+  tariffId: string;
+  tariffName: string;
+  /** Дни группы назначения (слоты расписания) и подставленный выбор. */
+  groupSlots: { slotId: string; dayOfWeek: number; startMinute: number; endMinute: number }[];
+  slotIds: string[];
+  /** true — выбраны все дни группы (число дней группы = занятий в неделю по тарифу). */
+  allGroupDaysSelected: boolean;
+  /** Тариф/дни в расчёте взяты по умолчанию, а не из запроса. */
+  usedDefaultTariff: boolean;
+  usedDefaultSlots: boolean;
+}
+
+export interface TransferPreview {
+  serviceId: string;
+  transferDate: string;
+  month: string;
+  daysInMonth: number;
+  /** Условия до перевода (группа, тариф, цена исходного абонемента). */
+  from: {
+    branch: { id: string; name: string };
+    group: { id: string; name: string } | null;
+    coach: { id: string; fullName: string } | null;
+    tariff: { id: string; name: string };
+    validFrom: string;
+    /** Цена исходного абонемента (после скидки) / часть родителя. Только при finance.read. */
+    finalPrice: string | null;
+    parentAmount: string | null;
+  };
+  /** Условия после перевода. */
+  to: {
+    branch: { id: string; name: string };
+    group: { id: string; name: string } | null;
+    coach: { id: string; fullName: string } | null;
+    tariff: { id: string; name: string };
+    validFrom: string;
+    finalPrice: string | null;
+    parentAmount: string | null;
+  };
+  /** Период до перевода и сумма за прежнюю группу; null — перевод с 1-го числа / не в месяце условий. */
+  before: TransferPreviewPart | null;
+  /** Период с даты перевода и сумма за новую группу. */
+  after: TransferPreviewPart;
+  sameTariff: boolean;
+  /** Итого за месяц по правилу перевода. Только при finance.read. */
+  total: string | null;
+  /** Начисление месяца перевода (если уже сформировано). Только при finance.read. */
+  charged: { chargeId: string; number: string; net: string } | null;
+  /** total − начисление: > 0 — доплата, < 0 — остаток на лицевом счёте. null — нет начисления. */
+  difference: string | null;
+  /** К доплате (max(difference, 0)) и остаток (max(−difference, 0)). */
+  toPay: string | null;
+  remainder: string | null;
+  /** Проведение разницы — как сейчас: заявление и согласование (Q-FB17-15). */
+  ruleNotice: string;
+  /** Расчёт денег виден (есть право finance.read). */
+  moneyVisible: boolean;
+  defaults: TransferPreviewDefaults;
+}
+
+// ---------------------------------------------------------------------------
+// Реестр выданных абонементов (Доработки 17.12.2026, Р3)
+// ---------------------------------------------------------------------------
+export interface ServiceRegistryItem {
+  serviceId: string;
+  status: ServiceStatus;
+  child: { id: string; fullName: string; code: string };
+  branch: { id: string; name: string };
+  group: { id: string; name: string } | null;
+  coach: { id: string; fullName: string } | null;
+  tariff: { id: string; name: string };
+  category: TariffCategory;
+  paymentType: ServicePaymentType;
+  saleType: SaleType | null;
+  startDate: string;
+  plannedEndDate: string | null;
+  endedOn: string | null;
+  /** Условия: цена после скидки, часть родителя и ваучерное финансирование (строки NUMERIC). */
+  finalPrice: string | null;
+  parentAmount: string | null;
+  voucherFundingAmount: string | null;
+}
+
+export type ServiceRegistryPage = Paginated<ServiceRegistryItem>;

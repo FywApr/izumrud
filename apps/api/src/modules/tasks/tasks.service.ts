@@ -1,3 +1,5 @@
+import { recalcScopeWhere } from '../finance/recalc-scope.js';
+import { myChildWhere, myCoachIds, myServiceWhere } from './accounting-scope.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import {
@@ -13,6 +15,7 @@ import {
   TASK_ACTIONS,
   MEDICAL_DOCUMENT_TYPES,
   taskEventLabel,
+  type AccountingSummary,
   type SuggestedAssignee,
   type TaskAttachmentKind,
   type TaskOperationHint,
@@ -668,6 +671,7 @@ export class TasksService {
         query.status ? { status: query.status } : {},
         query.assigneeId ? { assigneeId: query.assigneeId } : {},
         query.mine ? { OR: [{ authorId: ctx.userId }, { assigneeId: ctx.userId }] } : {},
+        query.myGroups ? { child: myChildWhere(await myCoachIds(this.prisma, ctx.userId)) } : {},
         query.overdue ? { status: { in: [...SLA_RUNNING_STATUSES] }, dueAt: { lt: now } } : {},
         // Черновики видит только автор.
         { OR: [{ status: { not: 'DRAFT' } }, { authorId: ctx.userId }] },
@@ -712,6 +716,109 @@ export class TasksService {
       this.prisma.task.count({ where: { AND: [base, { status: 'DONE' }] } }),
     ]);
     return { total, active, overdue, onApproval, done };
+  }
+
+  /**
+   * Счётчики сотрудника учёта (У1): мои задачи, перерасчёты «на согласовании», переводы за 30 дней,
+   * ваучерные дети. «Мои» — по закреплениям тренеров (ADR-089); область прав применяется всегда.
+   */
+  async accountingSummary(ctx: AccessContext): Promise<AccountingSummary> {
+    const now = new Date();
+    const coachIds = await myCoachIds(this.prisma, ctx.userId, now);
+    const assignedCoaches = coachIds.length
+      ? await this.prisma.coach.findMany({
+          where: { id: { in: coachIds } },
+          select: { id: true, fullName: true },
+          orderBy: { fullName: 'asc' },
+        })
+      : [];
+    const mineTasks: Prisma.TaskWhereInput = {
+      AND: [this.scopeWhere(ctx), { assigneeId: ctx.userId }, { status: { not: 'DRAFT' } }],
+    };
+    const [open, overdue] = await this.prisma.$transaction([
+      this.prisma.task.count({
+        where: { AND: [mineTasks, { status: { in: [...OPEN_TASK_STATUSES] } }] },
+      }),
+      this.prisma.task.count({
+        where: {
+          AND: [mineTasks, { status: { in: [...SLA_RUNNING_STATUSES] }, dueAt: { lt: now } }],
+        },
+      }),
+    ]);
+    const mine = myServiceWhere(coachIds);
+
+    let recalculations: AccountingSummary['recalculations'] = null;
+    const recalcScope = recalcScopeWhere(ctx);
+    if (recalcScope) {
+      recalculations = {
+        pending: await this.prisma.recalculationRequest.count({
+          where: { status: 'PENDING', service: mine, ...recalcScope },
+        }),
+      };
+    }
+
+    let transfers: AccountingSummary['transfers'] = null;
+    let voucherChildren: number | null = null;
+    const servicesScope = ctx.scopeFilter(PERMISSIONS.SERVICES_READ);
+    const childScope = this.policy.childScopeWhere(ctx, PERMISSIONS.CHILDREN_READ);
+    if (servicesScope.kind !== 'none' && childScope) {
+      const serviceScope: Prisma.ChildServiceWhereInput[] = [{ child: childScope }];
+      if (servicesScope.kind === 'scoped')
+        serviceScope.push({
+          OR: [
+            ...(servicesScope.organizationIds.length
+              ? [{ organizationId: { in: servicesScope.organizationIds } }]
+              : []),
+            ...(servicesScope.branchIds.length
+              ? [{ branchId: { in: servicesScope.branchIds } }]
+              : []),
+          ],
+        });
+      const since = new Date(now.getTime() - 30 * 86_400_000);
+      transfers = {
+        last30Days: await this.prisma.serviceTransfer.count({
+          where: {
+            // Оформлены (createdAt) за последние 30 дней — в т.ч. переводы с датой в будущем.
+            createdAt: { gte: since },
+            OR: [
+              { fromCoachId: { in: coachIds } },
+              { toCoachId: { in: coachIds } },
+              { service: mine },
+            ],
+            service: { AND: serviceScope },
+          },
+        }),
+      };
+      // Ответственный по ваучерам организации видит всех ваучерных детей своей области.
+      const voucherOrgs = (
+        await this.prisma.organizationTaskSettings.findMany({
+          where: { voucherAccountantUserId: ctx.userId },
+          select: { organizationId: true },
+        })
+      ).map((r) => r.organizationId);
+      const voucherRows = await this.prisma.childService.findMany({
+        where: {
+          AND: [
+            ...serviceScope,
+            { status: 'ACTIVE', paymentType: { not: 'REGULAR' } },
+            {
+              OR: [mine, ...(voucherOrgs.length ? [{ organizationId: { in: voucherOrgs } }] : [])],
+            },
+          ],
+        },
+        select: { childId: true },
+        distinct: ['childId'],
+      });
+      voucherChildren = voucherRows.length;
+    }
+    return {
+      assignedCoaches,
+      hasAssignments: assignedCoaches.length > 0,
+      tasks: { open, overdue },
+      recalculations,
+      transfers,
+      voucherChildren,
+    };
   }
 
   // ---------------------------------------------------------------------------
@@ -1059,7 +1166,7 @@ export class TasksService {
    * ответственный по ваучерам; иначе тренеры действующих услуг → их закрепления; ровно один
    * сотрудник — подставляется; иначе null с причиной.
    */
-  private async resolveAssignee(
+  async resolveAssignee(
     childId: string,
     branch: { id: string; organizationId: string },
     serviceId?: string,

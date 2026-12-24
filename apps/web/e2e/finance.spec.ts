@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { syntheticIin } from './helpers';
 
 /**
  * E2E модуля «Тарифы, финансы и клиентский сервис» (ТЗ 2.2.1–2.2.21) на изолированном стенде.
@@ -108,6 +109,7 @@ test('Начисление → ручная оплата → долг → кар
     lastName: childName,
     firstName: 'Тест',
     birthDate: '2018-05-05',
+    iin: syntheticIin(), // К1: абонемент требует ИИН
     status: 'TRIAL',
     branchId: branch.id,
     newParent: {
@@ -145,6 +147,9 @@ test('Начисление → ручная оплата → долг → кар
   await dialog.getByLabel('Сумма, ₸').fill('15000');
   await dialog.getByRole('combobox', { name: 'Способ оплаты' }).click();
   await page.getByRole('option').first().click();
+  // Первый способ на стенде может требовать номер чека / перевода (Ф8): тогда заполняем его.
+  const reference = dialog.getByLabel(/Номер чека \/ перевода/);
+  if (await reference.isVisible()) await reference.fill(`E2E-${tag}`);
   await expect(dialog.getByTestId('payment-preview')).toContainText('15 000');
   await dialog.getByTestId('payment-submit').click();
   await expect(page.getByText('Оплата проведена')).toBeVisible();

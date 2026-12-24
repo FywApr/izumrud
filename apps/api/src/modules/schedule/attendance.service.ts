@@ -9,6 +9,7 @@ import {
   type AttendanceStatus,
   type LessonKind,
   type LessonRoster,
+  type LessonStatus,
   type RosterRow,
   type TimesheetCellStatus,
   type TimesheetResponse,
@@ -42,6 +43,7 @@ import {
   attendanceDueAt,
   clock,
   daysBetween,
+  displayStatus,
   feedbackIndicator,
   todayIn,
 } from './schedule-time.js';
@@ -423,6 +425,19 @@ export class AttendanceService {
   // Табель (ТЗ 2.1.24): по ребёнку, группе, тренеру, филиалу и периоду; выгрузка в Excel
   // ---------------------------------------------------------------------------
   private async timesheetRows(ctx: AccessContext, q: TimesheetQueryDto): Promise<TimesheetRow[]> {
+    return (await this.timesheetRowsDetailed(ctx, q)).map(
+      ({ held: _held, groupId: _groupId, ...row }) => row,
+    );
+  }
+
+  /**
+   * Строки табеля + признак «занятие проведено» (ПО1: прошло, не отменено, есть ожидаемые дети и
+   * отмечены все — `displayStatus` = HELD). Один источник для табеля и отчёта по ваучерам (В1-б).
+   */
+  async timesheetRowsDetailed(
+    ctx: AccessContext,
+    q: TimesheetQueryDto,
+  ): Promise<(TimesheetRow & { held: boolean; groupId: string | null })[]> {
     if (q.from > q.to) throw AppException.badRequest('Начало периода позже окончания');
     if (daysBetween(q.from, q.to) > MAX_RANGE_DAYS)
       throw AppException.badRequest(`Период табеля — не более ${MAX_RANGE_DAYS} дней`);
@@ -461,8 +476,14 @@ export class AttendanceService {
     });
     const names = new Map(children.map((c) => [c.id, fullName(c)]));
     const now = new Date();
-    const rows: TimesheetRow[] = [];
+    const rows: (TimesheetRow & { held: boolean; groupId: string | null })[] = [];
     for (const l of lessons) {
+      const markedCount = marks.filter((m) => m.lessonId === l.id).length;
+      const held =
+        displayStatus(l.status as LessonStatus, l.endsAt, now, {
+          marked: markedCount,
+          expected: (expected.get(l.id) ?? []).length,
+        }) === 'HELD';
       const ids = new Set((expected.get(l.id) ?? []).map((e) => e.childId));
       for (const m of marks) if (m.lessonId === l.id) ids.add(m.childId);
       for (const childId of ids) {
@@ -486,6 +507,8 @@ export class AttendanceService {
           child: { id: childId, fullName: names.get(childId) ?? '—' },
           status,
           comment: mark?.comment ?? null,
+          held,
+          groupId: l.groupId,
         });
       }
     }

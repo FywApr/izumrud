@@ -98,11 +98,23 @@ describe('регулярный шаблон → занятия (ТЗ 2.1.20)', (
 });
 
 describe('статусы и сроки', () => {
-  it('«Проведено» — прошедшее запланированное занятие', () => {
+  it('«Проведено» — только при полной отметке ожидаемых детей (ADR-088)', () => {
     const end = new Date('2026-12-07T12:30:00Z');
-    expect(displayStatus('SCHEDULED', end, new Date('2026-12-07T13:00:00Z'))).toBe('HELD');
+    const after = new Date('2026-12-07T13:00:00Z');
     expect(displayStatus('SCHEDULED', end, new Date('2026-12-07T12:00:00Z'))).toBe('SCHEDULED');
     expect(displayStatus('CANCELLED', end, new Date('2026-12-08T00:00:00Z'))).toBe('CANCELLED');
+    expect(displayStatus('HOLIDAY', end, after, { marked: 0, expected: 0 })).toBe('HOLIDAY');
+    // 5 из 5 — проведено; 0 из 5 и 3 из 5 — ждёт отметки; 0 из 0 — не «Проведено».
+    expect(displayStatus('SCHEDULED', end, after, { marked: 5, expected: 5 })).toBe('HELD');
+    expect(displayStatus('SCHEDULED', end, after, { marked: 0, expected: 5 })).toBe(
+      'AWAITING_MARKS',
+    );
+    expect(displayStatus('SCHEDULED', end, after, { marked: 3, expected: 5 })).toBe(
+      'AWAITING_MARKS',
+    );
+    expect(displayStatus('SCHEDULED', end, after, { marked: 0, expected: 0 })).toBe('NO_ROSTER');
+    // Счётчики не получены — факт проведения не подтверждён.
+    expect(displayStatus('SCHEDULED', end, after)).toBe('AWAITING_MARKS');
   });
 
   it('индикатор обратной связи: прочерк, галочка, просрочено через 24 ч', () => {

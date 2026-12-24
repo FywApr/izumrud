@@ -7,6 +7,7 @@ import {
   VOUCHER_CATEGORIES,
   type DiscountInput,
   type QuoteRequest,
+  type SalePaymentResult,
   type ServicePaymentType,
 } from '@izumrud/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -15,6 +16,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { ChildPicker, type PickedEntity } from '@/components/children-parents/EntityPicker';
+import { SearchInput } from '@/components/common/SearchInput';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ChildTimePicker } from '@/components/enrollments/ChildTimePicker';
 import { DiscountFields } from '@/components/enrollments/DiscountFields';
@@ -26,10 +28,27 @@ import {
   resolveChildTimes,
   type ChildTimeState,
 } from '@/components/enrollments/child-time';
-import { discountComplete } from '@/components/enrollments/discount';
+import {
+  discountComplete,
+  discountMissing,
+  discountServerErrors,
+  mergeDiscountErrors,
+  optionToInput,
+  suggestionOptions,
+} from '@/components/enrollments/discount';
+import { DiscountSuggestions } from '@/components/enrollments/DiscountSuggestions';
 import { todayAlmaty } from '@/components/enrollments/schedule';
+import { IinGate, OpenTrialsNotice } from '@/components/enrollments/EnrollmentChecks';
 import { EnrollmentPayableSummary } from '@/components/finance/EnrollmentPayableSummary';
 import { TrialOffsetBlock } from '@/components/finance/TrialOffsetBlock';
+import { AcceptPaymentFields, SalePaymentNotice } from '@/components/finance/AcceptPaymentFields';
+import {
+  mapPaymentFieldErrors,
+  organizationOfBranch,
+  useAcceptPayment,
+  useActiveMethods,
+  validateAcceptPayment,
+} from '@/components/finance/accept-payment';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -47,8 +66,9 @@ import { financeApi } from '@/shared/api/finance-api';
 import { useAuth } from '@/shared/auth/auth-context';
 import { enrollmentsApi } from '@/shared/api/enrollments-api';
 import { toApiError } from '@/shared/api/errors';
+import { groupLessonsApi, trialsApi } from '@/shared/api/schedule-api';
 import { useMessages } from '@/shared/i18n';
-import { formatDate, formatMoney } from '@/shared/lib/format';
+import { formatDate, formatDateTime, formatMoney } from '@/shared/lib/format';
 
 /** Значение «без группы» для индивидуальных занятий и постановки программ. */
 const NO_GROUP = '__none__';
@@ -154,20 +174,26 @@ export function EnrollmentCreatePage() {
   const { can } = useAuth();
   const m = useMessages().en;
   const cf = m.cf;
+  const mop = useMessages().mop.enroll;
+  const discMsg = useMessages().disc;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [params] = useSearchParams();
   const presetChildId = params.get('childId');
+  // П3: абонемент из пробного — группа и день подставляются как подсказка, их можно изменить.
+  const presetTrialId = params.get('trialId');
 
   const [child, setChild] = useState<PickedEntity | null>(null);
   const [branchId, setBranchId] = useState('');
   const [coachId, setCoachId] = useState(ALL_COACHES);
   const [groupId, setGroupId] = useState('');
   const [tariffId, setTariffId] = useState('');
+  const [tariffSearch, setTariffSearch] = useState('');
   const [slotIds, setSlotIds] = useState<string[]>([]);
   const [discount, setDiscount] = useState<DiscountInput>({ type: 'NONE' });
   const [durationMonths, setDurationMonths] = useState(1);
-  const [startDate, setStartDate] = useState(todayAlmaty());
+  // Дата начала: выбор пользователя, иначе ближайшее занятие группы (П3), иначе сегодня.
+  const [startOverride, setStartOverride] = useState<string | null>(null);
   const [comment, setComment] = useState('');
   const [voucherNumber, setVoucherNumber] = useState('');
   const [voucherTouched, setVoucherTouched] = useState(false);
@@ -188,6 +214,20 @@ export function EnrollmentCreatePage() {
     (presetChild
       ? { id: presetChild.id, label: presetChild.fullName, description: presetChild.code }
       : null);
+
+  const childTrials = useQuery({
+    queryKey: ['children', presetChildId, 'trials'],
+    queryFn: () => trialsApi.forChild(presetChildId as string),
+    enabled: Boolean(presetChildId && presetTrialId),
+  });
+  const presetTrial = childTrials.data?.find((t) => t.bookingId === presetTrialId) ?? null;
+  // Подстановка выполняется один раз: филиал и группа, затем день недели пробного.
+  const [trialStage, setTrialStage] = useState<'none' | 'group' | 'days'>('none');
+  if (presetTrial && trialStage === 'none') {
+    setTrialStage('group');
+    setBranchId(presetTrial.branch.id);
+    if (presetTrial.group) setGroupId(presetTrial.group.id);
+  }
 
   const branches = useQuery({
     queryKey: ['access-branches', PERMISSIONS.SERVICES_ENROLL],
@@ -214,6 +254,20 @@ export function EnrollmentCreatePage() {
     placeholderData: keepPreviousData,
   });
   const group = options.data?.groups.find((g) => g.id === groupId) ?? null;
+  if (trialStage === 'group' && presetTrial && group && !options.isPlaceholderData) {
+    setTrialStage('days');
+    const weekday = new Date(`${presetTrial.date}T00:00:00Z`).getUTCDay() || 7;
+    const slot = group.slots.find((x) => x.dayOfWeek === weekday);
+    if (slot) setSlotIds([slot.id]);
+  }
+  const nextLesson = useQuery({
+    queryKey: ['group-next-lesson', groupId, todayAlmaty()],
+    queryFn: () => groupLessonsApi.nextLesson(groupId, todayAlmaty()),
+    enabled: Boolean(groupId && groupId !== NO_GROUP),
+    retry: false,
+  });
+  const suggestedStart = groupId && groupId !== NO_GROUP ? nextLesson.data?.lesson?.date : null;
+  const startDate = startOverride ?? suggestedStart ?? todayAlmaty();
   // Тариф выбирается после дней; несовместимый с текущими днями тариф не сохраняется.
   const tariff = (() => {
     const found = options.data?.tariffs.find((t) => t.id === tariffId) ?? null;
@@ -223,6 +277,14 @@ export function EnrollmentCreatePage() {
     groupId === NO_GROUP || (Boolean(group) && slotIds.length > 0 && !options.isPlaceholderData);
   const compatibleTariffs = (options.data?.tariffs ?? []).filter((t) => t.compatible);
   const incompatibleTariffs = (options.data?.tariffs ?? []).filter((t) => !t.compatible);
+  // Длинный список тарифов фильтруется по названию; выбранный тариф остаётся в списке.
+  const tariffQuery = tariffSearch.trim().toLowerCase();
+  const shownTariffs = tariffQuery
+    ? compatibleTariffs.filter(
+        (t) => t.id === tariffId || t.name.toLowerCase().includes(tariffQuery),
+      )
+    : compatibleTariffs;
+  const tariffSearchVisible = compatibleTariffs.length > 6;
   const surchargeOptions = options.data?.surchargeOptions ?? [];
   const isGroupTariff = tariff?.category === 'GROUP';
   const effectivePaymentType: ServicePaymentType = isGroupTariff ? paymentType : 'REGULAR';
@@ -236,7 +298,7 @@ export function EnrollmentCreatePage() {
       ? []
       : resolveChildTimes(selectedSlots, tariff?.lessonDurationMinutes ?? null, childTime);
 
-  const ready =
+  const readyBase =
     Boolean(selectedChild && effectiveBranch && tariff && startDate) &&
     (!needsSurcharge || Boolean(surchargeOptionId)) &&
     (groupId === NO_GROUP ? Boolean(effectiveCoach) : Boolean(group)) &&
@@ -244,12 +306,11 @@ export function EnrollmentCreatePage() {
       (slotIds.length > 0 &&
         (tariff?.lessonsPerWeek === null ||
           tariff?.lessonsPerWeek === undefined ||
-          slotIds.length === tariff.lessonsPerWeek))) &&
-    discountComplete(discount);
+          slotIds.length === tariff.lessonsPerWeek)));
 
   // Ключ запроса сравнивается TanStack Query по значению — мемоизация не нужна.
-  const request: QuoteRequest | null =
-    ready && selectedChild
+  const buildRequest = (discountInput: DiscountInput): QuoteRequest | null =>
+    readyBase && selectedChild
       ? {
           childId: selectedChild.id,
           branchId: effectiveBranch,
@@ -260,11 +321,49 @@ export function EnrollmentCreatePage() {
           ...(childTimes.length ? { childTimes } : {}),
           startDate,
           durationMonths,
-          discount,
+          discount: discountInput,
           ...(isGroupTariff ? { paymentType: effectivePaymentType } : {}),
           ...(needsSurcharge ? { surchargeOptionId } : {}),
         }
       : null;
+  const request = discountComplete(discount) ? buildRequest(discount) : null;
+  // С1–С3: предложения профиля приходят из расчёта без скидки (применённая скидка отражает только
+  // то, что отправил клиент). При скидке «Нет» это тот же запрос, что и основной расчёт.
+  const baseRequest = buildRequest({ type: 'NONE' });
+  // С5: если всё готово, а не хватает данных скидки — называем поля вместо пустого блока.
+  const discountGap = baseRequest !== null && request === null ? discountMissing(discount) : [];
+
+  const suggestQuote = useQuery({
+    queryKey: ['enrollment-quote', baseRequest],
+    queryFn: () => enrollmentsApi.quote(baseRequest as QuoteRequest),
+    enabled: baseRequest !== null,
+    retry: false,
+    placeholderData: keepPreviousData,
+  });
+  const discountOptions = voucher
+    ? []
+    : suggestionOptions(suggestQuote.data?.suggestedDiscounts ?? []);
+  const unavailableDiscounts = voucher ? [] : (suggestQuote.data?.unavailableDiscounts ?? []);
+
+  // Профиль ребёнка подставляется один раз; дальше выбор и правки — за сотрудником.
+  const [discountMeta, setDiscountMeta] = useState<{
+    childId: string | null;
+    touched: boolean;
+    auto: boolean;
+  }>({ childId: null, touched: false, auto: false });
+  const currentChildId = selectedChild?.id ?? null;
+  if (discountMeta.childId !== currentChildId) {
+    setDiscountMeta({ childId: currentChildId, touched: false, auto: false });
+    setDiscount({ type: 'NONE' });
+  } else if (
+    !discountMeta.touched &&
+    !discountMeta.auto &&
+    discountOptions.length === 1 &&
+    discount.type === 'NONE'
+  ) {
+    setDiscountMeta({ ...discountMeta, auto: true });
+    setDiscount(optionToInput(discountOptions[0]!));
+  }
 
   const quote = useQuery({
     queryKey: ['enrollment-quote', request],
@@ -278,7 +377,24 @@ export function EnrollmentCreatePage() {
     serviceId: string;
     childId: string;
     offer: boolean;
+    paymentResult: SalePaymentResult;
+    duplicate: boolean;
   } | null>(null);
+  // А1: оплата последним шагом. Ключ повтора живёт, пока жива форма: повторная отправка безопасна.
+  const pay = useAcceptPayment();
+  const [payTouched, setPayTouched] = useState(false);
+  const spMsg = useMessages().sp;
+  const organizationId = organizationOfBranch(branches.data, effectiveBranch);
+  const payMethods = useActiveMethods(organizationId, pay.value.enabled);
+  const canPay = can(PERMISSIONS.FINANCE_PAYMENTS_CREATE);
+  // Подсказка суммы: часть родителя из расчёта — полная цена, которую платит родитель (замечания 30.11, 1.1).
+  const suggestedAmount = quote.data?.parentAmount ?? '';
+  const payCheck = validateAcceptPayment(pay.value, suggestedAmount, payMethods.methods, {
+    ...spMsg.accept.errors,
+    reference: spMsg.accept.errors.reference,
+  });
+  const payErrors = { ...payCheck.errors, ...pay.serverErrors };
+  const payInvalid = pay.value.enabled && (payCheck.input === null || !quote.data);
   // Замечания 30.11 (1.5): зачёт оплаты пробного показывается отдельной строкой до оформления.
   const trialCandidate = useQuery({
     queryKey: ['finance', 'trial-candidate', selectedChild?.id],
@@ -294,6 +410,8 @@ export function EnrollmentCreatePage() {
         ...(request as QuoteRequest),
         ...(voucherNumber.trim() ? { voucherApplicationNumber: voucherNumber.trim() } : {}),
         ...(comment.trim() ? { comment: comment.trim() } : {}),
+        requestKey: pay.requestKey,
+        ...(canPay && payCheck.input ? { payment: payCheck.input } : {}),
       }),
     onSuccess: async (service) => {
       toast.success(m.form.success);
@@ -316,10 +434,21 @@ export function EnrollmentCreatePage() {
         }
       }
       // Замечания 30.11 (1.1, 1.5): итог оформления — «К оплате» и зачёт оплаты пробного.
-      if (finance) setCreated({ serviceId: service.id, childId: service.childId, offer });
+      // Результат оплаты показываем всегда, когда она запрашивалась, даже без права просмотра финансов.
+      if (finance || service.paymentResult.status !== 'NOT_PAID')
+        setCreated({
+          serviceId: service.id,
+          childId: service.childId,
+          offer,
+          paymentResult: service.paymentResult,
+          duplicate: service.duplicate,
+        });
       else void navigate(`/children/${service.childId}?tab=services`);
     },
-    onError: (error) => toast.error(toApiError(error).message),
+    onError: (error) => {
+      pay.setServerErrors(mapPaymentFieldErrors(error));
+      toast.error(toApiError(error).message);
+    },
   });
 
   const resetFrom = (level: 'branch' | 'coach' | 'group') => {
@@ -341,11 +470,15 @@ export function EnrollmentCreatePage() {
     setPaymentType('REGULAR');
   };
 
+  const iinMissing = Boolean(quote.data?.iin?.required && !quote.data.iin.present);
+  const openTrials = quote.data?.openTrials ?? [];
   const canSubmit =
     request !== null &&
     quote.isSuccess &&
     !quote.isFetching &&
+    !iinMissing &&
     (!voucher || voucherNumber.trim()) &&
+    !payInvalid &&
     !create.isPending;
   const voucherMissing = voucher && !voucherNumber.trim();
   const showVoucherError = voucherMissing && voucherTouched;
@@ -353,20 +486,45 @@ export function EnrollmentCreatePage() {
   const missingLabels = [
     voucherMissing ? cf.submitMissingVoucher : null,
     surchargeMissing ? cf.submitMissingSurcharge : null,
+    iinMissing ? mop.iinBlocked : null,
+    payInvalid ? spMsg.enroll.payBlocked : null,
   ].filter((v): v is string => v !== null);
   const blockedReason =
     !canSubmit && !create.isPending && request !== null && missingLabels.length > 0
       ? `${cf.submitBlockedTitle} ${missingLabels.join(', ')}`
       : null;
   const quoteError = quote.isError ? toApiError(quote.error).message : null;
+  // 400 discount.* → в поля формы скидки (С5); сообщение об отправке сбрасывается при правке.
+  const discountErrors = mergeDiscountErrors(
+    quote.isError ? discountServerErrors(toApiError(quote.error)) : {},
+    create.isError ? discountServerErrors(toApiError(create.error)) : {},
+  );
+  const changeDiscount = (input: DiscountInput) => {
+    setDiscountMeta((meta) => ({ ...meta, touched: true }));
+    setDiscount(input);
+    if (create.isError) create.reset();
+  };
 
   if (created)
     return (
       <div className="space-y-5">
-        <PageHeader title={cf.createdTitle} description={cf.createdHint} />
+        <PageHeader
+          title={cf.createdTitle}
+          description={created.paymentResult.status === 'PAID' ? undefined : cf.createdHint}
+        />
         <div className="grid max-w-2xl gap-4" data-testid="enrollment-created">
-          <EnrollmentPayableSummary serviceId={created.serviceId} />
-          <TrialOffsetBlock childId={created.childId} serviceId={created.serviceId} />
+          <SalePaymentNotice
+            result={created.paymentResult}
+            subject="enrollment"
+            duplicate={created.duplicate}
+            canOpenAwaiting={can(PERMISSIONS.FINANCE_READ)}
+          />
+          {can(PERMISSIONS.FINANCE_READ) ? (
+            <>
+              <EnrollmentPayableSummary serviceId={created.serviceId} />
+              <TrialOffsetBlock childId={created.childId} serviceId={created.serviceId} />
+            </>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => void navigate(`/children/${created.childId}?tab=services`)}>
               {cf.openChild}
@@ -550,12 +708,29 @@ export function EnrollmentCreatePage() {
                     {cf.noCompatibleTariffs}
                   </p>
                 ) : null}
+                {tariffSearchVisible ? (
+                  <div className="space-y-1">
+                    <SearchInput
+                      value={tariffSearch}
+                      onChange={setTariffSearch}
+                      placeholder={cf.tariffSearch}
+                      label={cf.tariffSearch}
+                    />
+                    {tariffQuery ? (
+                      <p className="text-xs text-muted-foreground" role="status">
+                        {shownTariffs.length === 0
+                          ? cf.tariffSearchEmpty
+                          : cf.tariffSearchCount(shownTariffs.length, compatibleTariffs.length)}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
                 <div
                   className="grid gap-2 sm:grid-cols-2"
                   role="radiogroup"
                   aria-label={m.form.tariff}
                 >
-                  {compatibleTariffs.map((t) => (
+                  {shownTariffs.map((t) => (
                     <TariffOption
                       key={t.id}
                       tariff={t}
@@ -721,12 +896,26 @@ export function EnrollmentCreatePage() {
 
           <Step n={5} title={`${m.form.discount} · ${m.form.duration} · ${m.form.startDate}`}>
             <div className="grid gap-4 md:grid-cols-2">
-              <DiscountFields
-                value={discount}
-                onChange={setDiscount}
-                childId={selectedChild?.id ?? null}
-                category={tariff?.category ?? null}
-              />
+              <div className="space-y-3">
+                {selectedChild && !voucher ? (
+                  <DiscountSuggestions
+                    options={discountOptions}
+                    unavailable={unavailableDiscounts}
+                    childId={selectedChild.id}
+                    value={discount}
+                    loading={suggestQuote.isFetching}
+                    autoApplied={discountMeta.auto && discountOptions.length === 1}
+                    onPick={(input) => changeDiscount(input)}
+                  />
+                ) : null}
+                <DiscountFields
+                  value={discount}
+                  onChange={(input) => changeDiscount(input)}
+                  childId={selectedChild?.id ?? null}
+                  category={tariff?.category ?? null}
+                  serverErrors={discountErrors}
+                />
+              </div>
               <div className="space-y-3">
                 <div className="space-y-1.5">
                   <Label>{cf.durationCalendar}</Label>
@@ -758,7 +947,20 @@ export function EnrollmentCreatePage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="start-date">{m.form.startDate}</Label>
-                  <DateField clearable id="start-date" value={startDate} onChange={setStartDate} />
+                  <DateField
+                    clearable
+                    id="start-date"
+                    value={startDate}
+                    onChange={(v) => setStartOverride(v)}
+                  />
+                  {startOverride === null && suggestedStart ? (
+                    <p className="text-xs text-muted-foreground" data-testid="start-suggested">
+                      {mop.nextLesson.replace(
+                        '{date}',
+                        formatDate(suggestedStart, { timeZone: 'UTC' }),
+                      )}
+                    </p>
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -780,6 +982,11 @@ export function EnrollmentCreatePage() {
             quote={request ? quote.data : null}
             loading={quote.isFetching}
             error={quoteError}
+            placeholder={
+              discountGap.length > 0
+                ? discMsg.priceMissing(discountGap.map((f) => discMsg.fieldNames[f]).join(', '))
+                : undefined
+            }
           />
           {trial ? (
             <div
@@ -794,6 +1001,48 @@ export function EnrollmentCreatePage() {
               </p>
             </div>
           ) : null}
+          {presetTrial ? (
+            <p
+              className="rounded-xl border border-border bg-card px-4 py-3 text-xs text-muted-foreground"
+              data-testid="trial-prefill-note"
+            >
+              {mop.fromTrial
+                .replace('{date}', formatDateTime(presetTrial.startsAt))
+                .replace('{group}', presetTrial.group?.name ?? '—')
+                .replace('{coach}', presetTrial.coach.fullName)}{' '}
+              {mop.fromTrialDays}
+            </p>
+          ) : presetTrialId && childTrials.isError ? (
+            <p role="alert" className="text-xs text-destructive">
+              {mop.trialLoadError}
+            </p>
+          ) : null}
+          {quote.data && selectedChild ? (
+            <>
+              {iinMissing ? <IinGate childId={selectedChild.id} /> : null}
+              <OpenTrialsNotice childId={selectedChild.id} trials={openTrials} />
+            </>
+          ) : null}
+          {canPay && quote.data ? (
+            <div className="space-y-1.5">
+              <AcceptPaymentFields
+                value={pay.value}
+                onChange={(p) => {
+                  if ('amount' in p || 'externalReference' in p) setPayTouched(true);
+                  pay.patch(p);
+                }}
+                suggestedAmount={suggestedAmount}
+                organizationId={organizationId}
+                errors={payErrors}
+                showErrors={payTouched || Object.keys(pay.serverErrors).length > 0}
+                disabled={create.isPending}
+                title={spMsg.enroll.paymentTitle}
+              />
+              {pay.value.enabled ? (
+                <p className="text-xs text-muted-foreground">{spMsg.enroll.amountFromQuote}</p>
+              ) : null}
+            </div>
+          ) : null}
           <Button
             className="h-12 w-full text-base"
             disabled={!canSubmit}
@@ -801,7 +1050,11 @@ export function EnrollmentCreatePage() {
             onClick={() => create.mutate()}
             data-testid="enrollment-submit"
           >
-            {create.isPending ? m.form.submitting : m.form.submit}
+            {create.isPending
+              ? m.form.submitting
+              : pay.value.enabled && canPay
+                ? spMsg.enroll.submitWithPayment
+                : m.form.submit}
           </Button>
           {blockedReason ? (
             <p id="submit-blocked" role="status" className="text-xs text-destructive">

@@ -4,6 +4,9 @@ import type {
   AccountStatement,
   AccountSummary,
   AllocationPreview,
+  AwaitingPaymentQuery,
+  AwaitingPaymentResponse,
+  FinanceSettingsPatch,
   BankIntegrationStatus,
   BankOperationStatus,
   BankOperationView,
@@ -25,6 +28,7 @@ import type {
   MassRecalcView,
   ObligationRow,
   ObligationStatus,
+  PaymentCreateResult,
   PaymentDetail,
   PaymentListResponse,
   PaymentMethodView,
@@ -42,6 +46,7 @@ import type {
   TrialOffsetInput,
   TrialOffsetResult,
 } from '@izumrud/shared';
+import { newRequestKey } from '@/shared/lib/request-key';
 import { http } from './http';
 
 const clean = <T extends object>(query: T) =>
@@ -49,10 +54,7 @@ const clean = <T extends object>(query: T) =>
     Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== ''),
   );
 
-/** Ключ повтора формы: повторная отправка не создаёт вторую операцию (сервер идемпотентен). */
-export function newRequestKey(): string {
-  return `k${crypto.randomUUID().replace(/-/g, '')}`;
-}
+export { newRequestKey };
 
 /** Финансы и оплаты (ТЗ 2.2.1–2.2.21). Все суммы — строки NUMERIC с сервера. */
 export const financeApi = {
@@ -71,6 +73,16 @@ export const financeApi = {
     autoOffsetOnAccrual?: boolean;
   }) {
     return (await http.put<FinanceSettingsView>('/finance/settings', body)).data;
+  },
+  /** Ф2: режим первого неполного месяца и напоминание (PATCH — только переданные поля). */
+  async patchSettings(body: FinanceSettingsPatch) {
+    return (await http.patch<FinanceSettingsView>('/finance/settings', body)).data;
+  },
+  /** Ф4: «Ожидают оплаты». */
+  async awaiting(q: AwaitingPaymentQuery) {
+    return (
+      await http.get<AwaitingPaymentResponse>('/finance/awaiting-payment', { params: clean(q) })
+    ).data;
   },
   /** «К оплате» при оформлении абонемента (Замечания 30.11, 1.1). */
   async payable(serviceId: string) {
@@ -141,12 +153,22 @@ export const financeApi = {
       })
     ).data;
   },
-  async createMethod(body: { organizationId: string; name: string; channel?: string | null }) {
+  async createMethod(body: {
+    organizationId: string;
+    name: string;
+    channel?: string | null;
+    requiresReference?: boolean;
+  }) {
     return (await http.post<PaymentMethodView>('/finance/payment-methods', body)).data;
   },
   async updateMethod(
     id: string,
-    body: { name?: string; channel?: string | null; status?: 'ACTIVE' | 'ARCHIVED' },
+    body: {
+      name?: string;
+      channel?: string | null;
+      status?: 'ACTIVE' | 'ARCHIVED';
+      requiresReference?: boolean;
+    },
   ) {
     return (await http.patch<PaymentMethodView>(`/finance/payment-methods/${id}`, body)).data;
   },
@@ -184,6 +206,8 @@ export const financeApi = {
       comment?: string;
       sellerId?: string;
       chargeIds?: string[];
+      /** Ф8: номер чека/перевода (обязателен, если у способа requiresReference). */
+      externalReference?: string;
       /** Запрос «Проверить оплату»: закрывается сразу при проведении. */
       taskId?: string;
       requestKey: string;
@@ -196,8 +220,7 @@ export const financeApi = {
       form.append(k, Array.isArray(v) ? v.join(',') : String(v));
     }
     if (receipt) form.append('file', receipt);
-    return (await http.post<PaymentDetail & { duplicate: boolean }>('/finance/payments', form))
-      .data;
+    return (await http.post<PaymentCreateResult>('/finance/payments', form)).data;
   },
   async reallocate(
     id: string,
@@ -312,7 +335,9 @@ export const financeApi = {
   },
 
   // перерасчёты
-  async recalcs(q: { childId?: string; kind?: RecalcKind; status?: RecalcStatus } = {}) {
+  async recalcs(
+    q: { childId?: string; kind?: RecalcKind; status?: RecalcStatus; mine?: boolean } = {},
+  ) {
     return (await http.get<RecalcView[]>('/finance/recalculations', { params: clean(q) })).data;
   },
   async createRecalc(body: {

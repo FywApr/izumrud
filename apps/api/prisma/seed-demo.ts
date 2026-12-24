@@ -109,15 +109,24 @@ async function main(): Promise<void> {
     const b1 = await branch(BRANCH_1);
     const b2 = await branch(BRANCH_2);
     // Справочник способов оплаты демо-стенда (ТЗ 2.2.7) — не денежные операции, помечены «демо».
-    for (const [name, channel] of [
-      ['Наличные (демо)', 'Касса филиала'],
-      ['Карта через терминал (демо)', 'Терминал филиала'],
+    // Ф8: у терминала и Kaspi номер чека/перевода обязателен (методы, которыми управляет этот seed).
+    for (const [name, channel, requiresReference] of [
+      ['Наличные (демо)', 'Касса филиала', false],
+      ['Карта через терминал (демо)', 'Терминал филиала', true],
+      ['Kaspi (демо)', 'Перевод Kaspi (ручной ввод)', true],
     ] as const) {
       const exists = await prisma.paymentMethod.findFirst({
         where: { organizationId: org.id, name },
       });
       if (!exists)
-        await prisma.paymentMethod.create({ data: { organizationId: org.id, name, channel } });
+        await prisma.paymentMethod.create({
+          data: { organizationId: org.id, name, channel, requiresReference },
+        });
+      else if (requiresReference && !exists.requiresReference)
+        await prisma.paymentMethod.update({
+          where: { id: exists.id },
+          data: { requiresReference: true },
+        });
     }
 
     const role = await prisma.role.upsert({

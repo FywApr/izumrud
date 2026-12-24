@@ -183,6 +183,14 @@ export class TasksQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsUUID() assigneeId?: string;
   @ApiPropertyOptional() @IsOptional() @toBool @IsBoolean() overdue?: boolean;
   @ApiPropertyOptional() @IsOptional() @toBool @IsBoolean() mine?: boolean;
+  @ApiPropertyOptional({
+    description:
+      'true — задачи по детям моих тренеров (закрепления отдела учёта, У1); фильтр, не граница доступа',
+  })
+  @IsOptional()
+  @toBool
+  @IsBoolean()
+  myGroups?: boolean;
   @ApiPropertyOptional({ default: 1 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) page = 1;
   @ApiPropertyOptional({ default: 20 })
   @IsOptional()

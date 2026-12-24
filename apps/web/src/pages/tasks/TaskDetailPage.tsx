@@ -366,7 +366,20 @@ export function TaskDetailPage() {
           <Item label={m.tasks.assignee}>{t.assignee?.fullName ?? '—'}</Item>
           <Item label={m.tasks.due}>{t.dueAt ? formatDateTime(t.dueAt) : '—'}</Item>
           <Item label={m.tasks.basis}>{t.basis}</Item>
-          {t.service ? <Item label={m.tasks.service}>{t.service.title}</Item> : null}
+          {t.service ? (
+            <Item label={m.tasks.service}>
+              {t.child ? (
+                <Link
+                  to={`/children/${t.child.id}?tab=services`}
+                  className="hover:text-primary hover:underline"
+                >
+                  {t.service.title}
+                </Link>
+              ) : (
+                t.service.title
+              )}
+            </Item>
+          ) : null}
           {t.periodFrom ? (
             <Item label={m.tasks.period}>
               {formatDate(t.periodFrom, { timeZone: 'UTC' })} —{' '}

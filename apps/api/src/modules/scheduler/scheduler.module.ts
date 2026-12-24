@@ -12,9 +12,14 @@ import { ScheduleModule } from '../schedule/schedule.module.js';
 import { TrialsService } from '../schedule/trials.service.js';
 import { AccountsService } from '../finance/accounts.service.js';
 import { BankPaymentsService } from '../finance/bank/bank-payments.service.js';
+import { AwaitingPaymentService } from '../finance/awaiting-payment.service.js';
 import { ChargesService } from '../finance/charges.service.js';
+import { PartialFirstMonthService } from '../finance/partial-first-month.service.js';
 import { DebtorsService } from '../finance/debtors.service.js';
 import { FinanceModule } from '../finance/finance.module.js';
+import { DiscountRemindersService } from '../enrollments-services/discounts/discount-reminders.service.js';
+import { FamilyDiscountService } from '../enrollments-services/discounts/family-discount.service.js';
+import { EnrollmentsServicesModule } from '../enrollments-services/enrollments-services.module.js';
 import { TasksModule } from '../tasks/tasks.module.js';
 import { TasksService } from '../tasks/tasks.service.js';
 import { CrmDispatcherService } from '../integrations/crm/crm-dispatcher.service.js';
@@ -56,6 +61,14 @@ export const JOBS = {
   CLIENT_WORK_FOLLOW_UPS: 'client-work-follow-ups',
   /** ТЗ 2.5.12, 2.5.18: отчёты франчайзи — создание, напоминания 3/1 день, SLA ГО, ограниченный режим (идемпотентно). */
   FRANCHISE_DEADLINES: 'franchise-deadlines',
+  /** А1 (Q-FB17-09): напоминание продавцу о неоплаченных абонементах; выключено настройкой организации по умолчанию. */
+  AWAITING_PAYMENT_REMINDERS: 'awaiting-payment-reminders',
+  /** Ф2 (ADR-085): перерасчёт неполного первого месяца (после первого занятия / догоняющий для оплаты). */
+  PARTIAL_FIRST_MONTH: 'partial-first-month',
+  /** С4 (Доработки 17.12.2026): за 30 дней до окончания основания скидки/удостоверения — напоминание (идемпотентно). */
+  DISCOUNT_BASIS_REMINDERS: 'discount-basis-reminders',
+  /** С2: снятие «Семейной» скидки при потере основания — заявка со следующего месяца и задача (идемпотентно). */
+  FAMILY_DISCOUNT_SWEEP: 'family-discount-sweep',
 } as const;
 
 /**
@@ -165,6 +178,27 @@ export class SchedulerRegistrar implements OnApplicationBootstrap {
         { pattern: '10 * * * *', tz: 'Asia/Almaty' },
         { name: JOBS.FRANCHISE_DEADLINES },
       );
+      await this.queue.upsertJobScheduler(
+        JOBS.AWAITING_PAYMENT_REMINDERS,
+        { every: 15 * 60_000 },
+        { name: JOBS.AWAITING_PAYMENT_REMINDERS },
+      );
+      await this.queue.upsertJobScheduler(
+        JOBS.PARTIAL_FIRST_MONTH,
+        { pattern: '25 * * * *', tz: 'Asia/Almaty' },
+        { name: JOBS.PARTIAL_FIRST_MONTH },
+      );
+      // 07:00 по Алматы: напоминания о сроке основания скидки к началу рабочего дня.
+      await this.queue.upsertJobScheduler(
+        JOBS.DISCOUNT_BASIS_REMINDERS,
+        { pattern: '0 7 * * *', tz: 'Asia/Almaty' },
+        { name: JOBS.DISCOUNT_BASIS_REMINDERS },
+      );
+      await this.queue.upsertJobScheduler(
+        JOBS.FAMILY_DISCOUNT_SWEEP,
+        { pattern: '40 * * * *', tz: 'Asia/Almaty' },
+        { name: JOBS.FAMILY_DISCOUNT_SWEEP },
+      );
       await this.queue.add(JOBS.FINANCE_ACCRUAL, {}, { removeOnComplete: 100, removeOnFail: 100 });
       await this.queue.add(JOBS.DEBT_SNAPSHOTS, {}, { removeOnComplete: 100, removeOnFail: 100 });
       // Первый запуск после старта: календарь формируется, не дожидаясь ночи (идемпотентно).
@@ -192,6 +226,10 @@ export class SchedulerProcessor extends WorkerHost {
     private readonly crm: CrmDispatcherService,
     private readonly clientWorkEvents: ClientWorkEventsService,
     private readonly franchiseReporting: ReportingJobsService,
+    private readonly awaiting: AwaitingPaymentService,
+    private readonly partialFirst: PartialFirstMonthService,
+    private readonly discountReminders: DiscountRemindersService,
+    private readonly familyDiscount: FamilyDiscountService,
   ) {
     super();
   }
@@ -230,6 +268,14 @@ export class SchedulerProcessor extends WorkerHost {
         return this.clientWorkEvents.generateFollowUps();
       case JOBS.FRANCHISE_DEADLINES:
         return this.franchiseReporting.runDeadlines();
+      case JOBS.AWAITING_PAYMENT_REMINDERS:
+        return this.awaiting.runReminders();
+      case JOBS.PARTIAL_FIRST_MONTH:
+        return this.partialFirst.runSweep();
+      case JOBS.DISCOUNT_BASIS_REMINDERS:
+        return this.discountReminders.run();
+      case JOBS.FAMILY_DISCOUNT_SWEEP:
+        return this.familyDiscount.process();
       default:
         return null;
     }
@@ -249,6 +295,7 @@ const jobsEnabled = process.env.JOBS_ENABLED !== 'false' && process.env.JOBS_ENA
     IntegrationsModule,
     MyBaseModule,
     FranchiseModule,
+    EnrollmentsServicesModule,
   ],
   // Воркер не поднимается, если фоновые задания выключены (интеграционные тесты).
   providers: jobsEnabled ? [SchedulerRegistrar, SchedulerProcessor] : [SchedulerRegistrar],

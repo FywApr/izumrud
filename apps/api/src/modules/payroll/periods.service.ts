@@ -48,7 +48,7 @@ export const warningsOf = (summary: unknown): PayrollWarning[] =>
   ((summary as { warnings?: PayrollWarning[] } | null)?.warnings ?? []) as PayrollWarning[];
 
 /** Денежные параметры предупреждений (security review M3): только при payroll.read. */
-const MONEY_WARNING_PARAMS = new Set(['oldValue', 'newValue']);
+const MONEY_WARNING_PARAMS = new Set(['oldValue', 'newValue', 'carried']);
 /** Тексты, которые в старых запусках (до структурированных params) содержали суммы. */
 const AMOUNT_TEXT_CODES: Record<string, (p: Record<string, string>, message: string) => string> = {
   CORRECTION_STALE: (p, message) =>

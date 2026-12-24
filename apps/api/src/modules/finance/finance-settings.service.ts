@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { PERMISSIONS, type FinanceSettingsView } from '@izumrud/shared';
+import {
+  PERMISSIONS,
+  type FinanceSettingsPatch,
+  type FinanceSettingsView,
+  type PartialFirstMonthMode,
+  type PartialFirstMonthTrigger,
+} from '@izumrud/shared';
 import { AppException } from '../../common/errors/app.exception.js';
 import type { ClientInfo, RequestUser } from '../../common/http/request-context.js';
 import { PrismaService } from '../../database/prisma.service.js';
@@ -35,7 +41,95 @@ export class FinanceSettingsService {
         ? dateOnly(row.accrualStartMonth).slice(0, 7)
         : null,
       autoOffsetOnAccrual: row?.autoOffsetOnAccrual ?? true,
+      partialFirstMonthMode: row?.partialFirstMonthMode ?? 'PRORATE',
+      partialFirstMonthTrigger: row?.partialFirstMonthTrigger ?? null,
+      partialFirstMonthSince: row?.partialFirstMonthSince?.toISOString() ?? null,
+      awaitingReminderEnabled: row?.awaitingReminderEnabled ?? false,
+      awaitingReminderTime: row?.awaitingReminderTime ?? '18:00',
     };
+  }
+
+  /**
+   * Ф2 (ADR-085) и А1 (напоминание): режим первого неполного месяца и напоминание продавцу.
+   * Режим FULL_THEN_RECALC требует выбранного момента перерасчёта; действует только для услуг,
+   * созданных после включения; прежние начисления PRORATED не меняются. По умолчанию всё выключено.
+   */
+  async patch(
+    ctx: AccessContext,
+    user: RequestUser,
+    dto: FinanceSettingsPatch,
+    client: ClientInfo,
+  ): Promise<FinanceSettingsView> {
+    if (!ctx.canAccess(PERMISSIONS.FINANCE_CHARGES_MANAGE, { organizationId: dto.organizationId }))
+      throw AppException.forbidden('Настройка начислений — на уровне организации');
+    const prev = await this.prisma.organizationFinanceSettings.findUnique({
+      where: { organizationId: dto.organizationId },
+    });
+    const mode: PartialFirstMonthMode =
+      dto.partialFirstMonthMode ?? prev?.partialFirstMonthMode ?? 'PRORATE';
+    const trigger: PartialFirstMonthTrigger | null =
+      dto.partialFirstMonthTrigger !== undefined
+        ? dto.partialFirstMonthTrigger
+        : (prev?.partialFirstMonthTrigger ?? null);
+    if (mode === 'FULL_THEN_RECALC' && !trigger)
+      throw AppException.validation([
+        {
+          field: 'partialFirstMonthTrigger',
+          messages: ['Выберите момент перерасчёта: после оплаты или после первого занятия'],
+        },
+      ]);
+    const wasFull = prev?.partialFirstMonthMode === 'FULL_THEN_RECALC';
+    const since =
+      mode === 'FULL_THEN_RECALC'
+        ? wasFull
+          ? (prev?.partialFirstMonthSince ?? new Date())
+          : new Date()
+        : null;
+    const time = dto.awaitingReminderTime ?? prev?.awaitingReminderTime ?? '18:00';
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))
+      throw AppException.validation([
+        { field: 'awaitingReminderTime', messages: ['Время в формате ЧЧ:ММ'] },
+      ]);
+    const enabled = dto.awaitingReminderEnabled ?? prev?.awaitingReminderEnabled ?? false;
+    const data = {
+      partialFirstMonthMode: mode,
+      partialFirstMonthTrigger: trigger,
+      partialFirstMonthSince: since,
+      awaitingReminderEnabled: enabled,
+      awaitingReminderTime: time,
+      updatedById: user.id,
+    };
+    await this.prisma.$transaction(async (tx) => {
+      await tx.organizationFinanceSettings.upsert({
+        where: { organizationId: dto.organizationId },
+        create: { organizationId: dto.organizationId, ...data },
+        update: data,
+      });
+      await this.audit.record(
+        {
+          actorUserId: user.id,
+          action: 'finance.settings_updated',
+          entityType: 'Organization',
+          entityId: dto.organizationId,
+          organizationId: dto.organizationId,
+          before: {
+            partialFirstMonthMode: prev?.partialFirstMonthMode ?? 'PRORATE',
+            partialFirstMonthTrigger: prev?.partialFirstMonthTrigger ?? null,
+            awaitingReminderEnabled: prev?.awaitingReminderEnabled ?? false,
+            awaitingReminderTime: prev?.awaitingReminderTime ?? '18:00',
+          },
+          after: {
+            partialFirstMonthMode: mode,
+            partialFirstMonthTrigger: trigger,
+            awaitingReminderEnabled: enabled,
+            awaitingReminderTime: time,
+          },
+          client,
+        },
+        tx,
+      );
+    });
+    return this.get(ctx, dto.organizationId);
   }
 
   async set(

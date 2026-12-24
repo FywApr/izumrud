@@ -30,6 +30,7 @@ import { IntegrationsModule } from './modules/integrations/integrations.module.j
 import { MyBaseModule } from './modules/children-parents/client-work/my-base/my-base.module.js';
 import { RanksModule } from './modules/ranks/ranks.controller.js';
 import { FinanceModule } from './modules/finance/finance.module.js';
+import { HomeModule } from './modules/home/home.module.js';
 import { DocumentTemplatesModule } from './modules/document-templates/document-templates.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { ScheduleModule } from './modules/schedule/schedule.module.js';
@@ -65,6 +66,7 @@ import { UsersModule } from './modules/users/users.module.js';
     BranchesModule,
     ScheduleModule,
     FinanceModule,
+    HomeModule,
     EmployeesModule,
     RanksModule,
     PayrollModule,

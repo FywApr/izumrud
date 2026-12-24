@@ -5,7 +5,10 @@ import type { Request } from 'express';
 import { IS_PUBLIC_KEY } from '../../common/decorators/public.decorator.js';
 import { AppException } from '../../common/errors/app.exception.js';
 import { AccessControlService } from './access-control.service.js';
-import { REQUIRED_PERMISSIONS_KEY } from './require-permissions.decorator.js';
+import {
+  REQUIRED_ANY_PERMISSIONS_KEY,
+  REQUIRED_PERMISSIONS_KEY,
+} from './require-permissions.decorator.js';
 
 /** Глобальный guard: проверяет @RequirePermissions после аутентификации (JwtAuthGuard). */
 @Injectable()
@@ -23,11 +26,19 @@ export class PermissionsGuard implements CanActivate {
       REQUIRED_PERMISSIONS_KEY,
       targets,
     );
-    if (!required || required.length === 0) return true;
+    const requiredAny = this.reflector.getAllAndOverride<PermissionCode[] | undefined>(
+      REQUIRED_ANY_PERMISSIONS_KEY,
+      targets,
+    );
+    if ((!required || required.length === 0) && (!requiredAny || requiredAny.length === 0))
+      return true;
 
     const request = context.switchToHttp().getRequest<Request>();
     const accessContext = await this.access.getContext(request);
-    if (!required.every((permission) => accessContext.has(permission))) {
+    if (!(required ?? []).every((permission) => accessContext.has(permission))) {
+      throw AppException.forbidden();
+    }
+    if (requiredAny && requiredAny.length > 0 && !requiredAny.some((p) => accessContext.has(p))) {
       throw AppException.forbidden();
     }
     return true;

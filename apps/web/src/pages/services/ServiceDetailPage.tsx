@@ -25,6 +25,7 @@ import { Link, useParams } from 'react-router';
 import { toast } from 'sonner';
 import { ErrorState } from '@/components/common/ErrorState';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
+import { ServicePayStatus } from '@/components/finance/ServicePayStatus';
 import { PageHeader } from '@/components/common/PageHeader';
 import {
   ChangeConditionsDialog,
@@ -57,6 +58,10 @@ import { formatDate, formatDateTime, formatMoney } from '@/shared/lib/format';
 import { PanelCard } from '../children/detail/ChildSidePanel';
 
 const UTC = { timeZone: 'UTC' } as const;
+
+function fill(template: string, values: Record<string, string>) {
+  return template.replace(/\{(\w+)\}/g, (_, k: string) => values[k] ?? '');
+}
 
 function Item({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -244,6 +249,7 @@ function ChangeRequestCard({
 /** Карточка услуги (ТЗ 2.1.8, 2.1.12, 2.1.13): условия, их версии, переводы и заявки. */
 export function ServiceDetailPage() {
   const m = useMessages().en;
+  const mop = useMessages().mop;
   const { id = '' } = useParams();
   const [dialog, setDialog] = useState<'change' | 'transfer' | 'end' | null>(null);
   const service = useQuery<ServiceDetail, ApiError>({
@@ -307,6 +313,7 @@ export function ServiceDetailPage() {
           <ServiceStatusBadge status={s.status} />
           <TariffCategoryBadge category={s.category} />
           <SaleTypeBadge saleType={s.saleType} />
+          <ServicePayStatus service={s} child={s.child} serviceLabel={s.tariff.name} />
         </div>
         <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Item label={m.detail.child}>
@@ -342,6 +349,16 @@ export function ServiceDetailPage() {
           <Item label={m.detail.period}>
             {formatDate(s.startDate, UTC)} — {formatDate(s.endedOn ?? s.plannedEndDate, UTC)}
           </Item>
+          {s.transfers.length > 0 ? (
+            <Item label={m.form.group}>
+              <span data-testid="segment-since">
+                {s.group?.name ?? '—'} ·{' '}
+                {fill(mop.segment.since, {
+                  date: formatDate(s.segment?.validFrom ?? current.validFrom, UTC),
+                })}
+              </span>
+            </Item>
+          ) : null}
           <Item label={m.quote.final}>{formatMoney(current.finalPrice)}</Item>
           {s.voucherApplicationNumber ? (
             <Item label={m.detail.voucherNumber}>{s.voucherApplicationNumber}</Item>

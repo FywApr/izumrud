@@ -5,6 +5,7 @@ import { CHILD_STATUS_SHORT } from './child-status';
 
 const STYLES: Record<ChildStatus, string> = {
   TRIAL: 'bg-amber-100 text-amber-800',
+  ONBOARDING: 'bg-indigo-100 text-indigo-800',
   COLD: 'bg-sky-100 text-sky-800',
   ACTIVE: 'bg-emerald-100 text-emerald-800',
   EXPELLED: 'bg-rose-100 text-rose-700',

@@ -16,25 +16,40 @@ export function FieldSelect({
   options,
   placeholder,
   disabled,
+  required,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
-  options: { value: string; label: string }[];
+  options: { value: string; label: string; detail?: string }[];
   placeholder?: string;
   disabled?: boolean;
+  required?: boolean;
 }) {
   const id = useId();
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
+      <Label
+        htmlFor={id}
+        className={required ? "after:text-destructive after:content-['*']" : undefined}
+      >
+        {label}
+      </Label>
       <Select value={value} onValueChange={onChange} disabled={disabled}>
-        <SelectTrigger id={id} aria-label={label} className="w-full">
-          <SelectValue placeholder={placeholder ?? '—'} />
+        <SelectTrigger
+          id={id}
+          aria-label={label}
+          aria-required={required || undefined}
+          className="w-full min-w-0 max-w-full"
+        >
+          <SelectValue
+            placeholder={placeholder ?? '—'}
+            className="block! min-w-0 flex-1 truncate text-left"
+          />
         </SelectTrigger>
         <SelectContent>
           {options.map((o) => (
-            <SelectItem key={o.value} value={o.value}>
+            <SelectItem key={o.value} value={o.value} detail={o.detail}>
               {o.label}
             </SelectItem>
           ))}

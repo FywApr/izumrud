@@ -6,6 +6,7 @@ export const ruIntegrations = {
   nav: {
     label: 'Разделы интеграции',
     settings: 'Подключение',
+    bitrix24: 'Битрикс24',
     journal: 'Журнал и очередь',
     bulk: 'Рассылки',
   },

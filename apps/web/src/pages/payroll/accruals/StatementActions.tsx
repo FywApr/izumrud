@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { FormField } from '@/components/common/FormField';
 import { Money } from '@/components/finance/finance-ui';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { FieldSelect } from '@/pages/employees/FieldSelect';
@@ -224,12 +225,15 @@ export function OneOffBlock({
   organizationId: string;
   rights: PayrollRights;
 }) {
-  const acc = useMessages().pay;
+  const msgs = useMessages();
+  const acc = msgs.pay;
+  const home = msgs.home;
   const m = acc.acc.oneOff;
   const qc = useQueryClient();
   const editable = rights.canCorrect && detail.periodStatus === 'DRAFT' && detail.isCurrent;
   const [kind, setKind] = useState<'BONUS' | 'DEDUCTION'>('BONUS');
   const [typeId, setTypeId] = useState('');
+  const [voucher, setVoucher] = useState(false);
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
   const [touched, setTouched] = useState(false);
@@ -255,13 +259,15 @@ export function OneOffBlock({
         kind,
         amount: normalizeDecimal(amount),
         reason: reason.trim(),
-        itemTypeId: typeId || undefined,
+        itemTypeId: voucher ? undefined : typeId || undefined,
+        voucherAdjustment: voucher || undefined,
         requestKey: key,
       }),
     onSuccess: () => {
       setAmount('');
       setReason('');
       setTypeId('');
+      setVoucher(false);
       setTouched(false);
       setKey(newRequestKey());
       toast.success(m.saved);
@@ -346,9 +352,24 @@ export function OneOffBlock({
               ]}
             />
           </FormField>
+          <label className="flex items-start gap-2 text-sm">
+            <Checkbox
+              checked={voucher}
+              onCheckedChange={(v) => setVoucher(v === true)}
+              data-testid="oneoff-voucher"
+              className="mt-0.5"
+            />
+            <span>
+              {home.payroll.voucherAdjustment}
+              <span className="block text-xs text-muted-foreground">
+                {home.payroll.voucherAdjustmentHint}
+              </span>
+            </span>
+          </label>
           <FormField label={m.itemType} description={m.onlyApproved}>
             <FieldSelect
-              value={typeId}
+              value={voucher ? '' : typeId}
+              disabled={voucher}
               onChange={setTypeId}
               emptyLabel={m.noType}
               options={options.map((t) => ({ value: t.id, label: t.name }))}

@@ -66,3 +66,15 @@ export function ruDay(date: string | null | undefined): string {
 export function monthStartIso(today: string): string {
   return `${today.slice(0, 7)}-01`;
 }
+
+/**
+ * Описания операций приходят с сервера с техническими датами и периодами («от 2026-12-24»,
+ * «за 2026-12»): показываем их по-человечески («от 24.12.2026», «за декабрь 2026 г.»).
+ */
+export function humanizeDescription(text: string): string {
+  return text
+    .replace(/(\d{4})-(\d{2})-(\d{2})(?!\d)/g, '$3.$2.$1')
+    .replace(/(?<![\d.-])(\d{4})-(0[1-9]|1[0-2])(?![\d-])/g, (_m, y: string, mo: string) =>
+      monthLabel(`${y}-${mo}`),
+    );
+}

@@ -18,6 +18,8 @@ import { clockOf } from './schedule-dates';
 const LESSON_TONE: Record<LessonDisplayStatus, StatusTone> = {
   SCHEDULED: 'info',
   HELD: 'success',
+  AWAITING_MARKS: 'warning',
+  NO_ROSTER: 'neutral',
   CANCELLED: 'danger',
   HOLIDAY: 'warning',
   RESCHEDULED: 'neutral',
@@ -25,6 +27,34 @@ const LESSON_TONE: Record<LessonDisplayStatus, StatusTone> = {
 
 export function LessonStatusBadge({ status }: { status: LessonDisplayStatus }) {
   return <StatusBadge label={LESSON_STATUS_LABELS[status]} tone={LESSON_TONE[status]} />;
+}
+
+/**
+ * Пояснение к вычисляемым статусам ПО1: «Проведено» ставится только когда отмечены все дети состава,
+ * поэтому интерфейс не предлагает отметить занятие проведённым вручную.
+ */
+export function LessonStatusHint({
+  lesson,
+}: {
+  lesson: Pick<LessonView, 'displayStatus' | 'attendance'>;
+}) {
+  const m = useMessages().sch.lesson;
+  if (lesson.displayStatus === 'AWAITING_MARKS') {
+    const a = lesson.attendance;
+    return (
+      <p className="text-xs text-muted-foreground" data-testid="lesson-status-hint">
+        {m.awaitingMarksHint}
+        {a ? ` (${a.marked}/${a.expected})` : ''}
+      </p>
+    );
+  }
+  if (lesson.displayStatus === 'NO_ROSTER')
+    return (
+      <p className="text-xs text-muted-foreground" data-testid="lesson-status-hint">
+        {m.noRosterHint}
+      </p>
+    );
+  return null;
 }
 
 export function LessonKindLabel({ lesson }: { lesson: Pick<LessonView, 'kind' | 'origin'> }) {

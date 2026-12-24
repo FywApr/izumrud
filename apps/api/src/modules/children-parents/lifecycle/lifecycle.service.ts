@@ -2,6 +2,12 @@ import { Injectable } from '@nestjs/common';
 import {
   LIFECYCLE_EVENT_TYPES,
   PERMISSIONS,
+  RECALC_KIND_LABELS,
+  RECALC_STATUS_LABELS,
+  SALE_TYPE_LABELS,
+  type RecalcKind,
+  type RecalcStatus,
+  type SaleType,
   type ChildLifecycleView,
   type ChildStatus,
   type LifecycleEvent,
@@ -12,6 +18,11 @@ import {
 import { PrismaService } from '../../../database/prisma.service.js';
 import type { AccessContext } from '../../access-control/access-context.js';
 import { ChildrenAccessPolicy } from '../shared/access.policy.js';
+import {
+  CARD_HISTORY_ACTIONS,
+  historyTitle,
+  humanizeAuditChanges,
+} from '../history/history-labels.js';
 import { ChildIntegrationsRegistry } from '../shared/child-integrations.registry.js';
 import { dateOnly, fullName } from '../shared/normalize.js';
 import {
@@ -252,6 +263,22 @@ export class LifecycleService {
         endedById: true,
         tariff: { select: { id: true, name: true } },
         group: { select: { id: true, name: true } },
+        // Снимки версий условий: исторические события не должны брать текущие группу и тариф
+        // услуги — перевод их перезаписывает (Доработки 17.12.2026, ПР1).
+        conditions: {
+          orderBy: { version: 'asc' },
+          select: {
+            id: true,
+            version: true,
+            validFrom: true,
+            validTo: true,
+            tariffId: true,
+            tariffSnapshot: true,
+            finalPrice: true,
+            group: { select: { id: true, name: true } },
+            coach: { select: { id: true, fullName: true } },
+          },
+        },
         sale: {
           select: { id: true, saleType: true, soldAt: true, soldById: true, finalPrice: true },
         },
@@ -263,6 +290,8 @@ export class LifecycleService {
             toBranchId: true,
             fromGroupId: true,
             toGroupId: true,
+            fromConditionId: true,
+            toConditionId: true,
             reason: true,
             createdById: true,
           },
@@ -290,7 +319,14 @@ export class LifecycleService {
     // Филиалы «откуда/куда» перевода дорешаются вместе с остальными ссылками.
     const transferBranches = new Map<LifecycleEvent, [string, string]>();
 
+    const tariffRef = (c: { tariffId: string; tariffSnapshot: unknown }): LifecycleRef => ({
+      id: c.tariffId,
+      name: (c.tariffSnapshot as { name?: string } | null)?.name ?? '—',
+    });
     for (const s of services) {
+      const v1 = s.conditions[0];
+      const last = s.conditions[s.conditions.length - 1];
+      const conditionById = new Map(s.conditions.map((c) => [c.id, c]));
       if (want('SERVICE_SOLD'))
         push(
           {
@@ -304,11 +340,21 @@ export class LifecycleService {
             data: {
               serviceId: s.id,
               saleType: s.sale?.saleType ?? null,
-              tariff: s.tariff,
+              saleTypeLabel: s.sale?.saleType
+                ? SALE_TYPE_LABELS[s.sale.saleType as SaleType]
+                : null,
+              // Снимок первой версии условий; только для услуг без условий — текущие значения.
+              tariff: v1 ? tariffRef(v1) : s.tariff,
               category: s.category,
-              group: s.group,
-              startDate: dateOnly(s.startDate),
-              finalPrice: financeAmounts && s.sale ? s.sale.finalPrice.toFixed(2) : null,
+              group: v1 ? v1.group : s.group,
+              coach: v1?.coach ? { id: v1.coach.id, name: v1.coach.fullName } : null,
+              startDate: dateOnly(v1?.validFrom ?? s.startDate),
+              finalPrice:
+                financeAmounts && s.sale
+                  ? s.sale.finalPrice.toFixed(2)
+                  : financeAmounts && v1
+                    ? v1.finalPrice.toFixed(2)
+                    : null,
             },
           },
           s.sale?.soldById ?? s.createdById,
@@ -323,13 +369,19 @@ export class LifecycleService {
             at: dateAt(dateOnly(s.endedOn)),
             date: dateOnly(s.endedOn),
             source: { table: 'child_services', id: s.id },
-            data: { serviceId: s.id, tariff: s.tariff, endReason: s.endReason },
+            data: {
+              serviceId: s.id,
+              tariff: last ? tariffRef(last) : s.tariff,
+              endReason: s.endReason,
+            },
           },
           s.endedById,
           s.branchId,
         );
       if (want('SERVICE_TRANSFER'))
         for (const tr of s.transfers) {
+          const from = conditionById.get(tr.fromConditionId);
+          const to = conditionById.get(tr.toConditionId);
           const ev = {
             id: `SERVICE_TRANSFER:${tr.id}`,
             type: 'SERVICE_TRANSFER' as const,
@@ -342,6 +394,18 @@ export class LifecycleService {
               toBranch: null as LifecycleRef | null,
               fromGroup: tr.fromGroupId ? (groups.get(tr.fromGroupId) ?? null) : null,
               toGroup: tr.toGroupId ? (groups.get(tr.toGroupId) ?? null) : null,
+              fromTariff: from ? tariffRef(from) : null,
+              toTariff: to ? tariffRef(to) : null,
+              fromCoach: from?.coach ? { id: from.coach.id, name: from.coach.fullName } : null,
+              toCoach: to?.coach ? { id: to.coach.id, name: to.coach.fullName } : null,
+              fromPeriod: from
+                ? {
+                    from: dateOnly(from.validFrom),
+                    to: from.validTo ? dateOnly(from.validTo) : null,
+                  }
+                : null,
+              fromPrice: financeAmounts && from ? from.finalPrice.toFixed(2) : null,
+              toPrice: financeAmounts && to ? to.finalPrice.toFixed(2) : null,
               reason: tr.reason,
             },
           };
@@ -491,6 +555,84 @@ export class LifecycleService {
           r.createdById,
           r.branchId,
         );
+    }
+
+    if (want('RECALCULATION')) {
+      // Перерасчёты по справке о болезни основаны на медицинских документах — не показываются;
+      // отпуск показывается отдельным типом VACATION_RECALC.
+      const recalcs = await this.prisma.recalculationRequest.findMany({
+        where: { childId, kind: { in: ['INDIVIDUAL', 'TRANSFER'] } },
+        select: {
+          id: true,
+          branchId: true,
+          kind: true,
+          periodFrom: true,
+          periodTo: true,
+          status: true,
+          approvedAmount: true,
+          createdAt: true,
+          createdById: true,
+        },
+      });
+      for (const r of recalcs)
+        push(
+          {
+            id: `RECALCULATION:${r.id}`,
+            type: 'RECALCULATION',
+            at: r.createdAt.toISOString(),
+            date: null,
+            source: { table: 'recalculation_requests', id: r.id },
+            data: {
+              kind: r.kind,
+              kindLabel: RECALC_KIND_LABELS[r.kind as RecalcKind],
+              periodFrom: dateOnly(r.periodFrom),
+              periodTo: dateOnly(r.periodTo),
+              status: r.status,
+              statusLabel: RECALC_STATUS_LABELS[r.status as RecalcStatus],
+              amount: financeAmounts && r.approvedAmount ? r.approvedAmount.toFixed(2) : null,
+            },
+          },
+          r.createdById,
+          r.branchId,
+        );
+    }
+    if (want('CARD_CHANGED')) {
+      // Изменения полей карточки и связей с родителями — из журнала аудита; создание и смена
+      // статуса уже показаны событиями CHILD_CREATED / STATUS_CHANGED. ИИН — только «изменён».
+      const logs = await this.prisma.auditLog.findMany({
+        where: {
+          entityType: 'Child',
+          entityId: childId,
+          action: { in: [...CARD_HISTORY_ACTIONS] },
+        },
+        orderBy: { createdAt: 'asc' },
+        select: {
+          id: true,
+          action: true,
+          diff: true,
+          createdAt: true,
+          actorUserId: true,
+          branchId: true,
+        },
+        take: 500,
+      });
+      for (const l of logs) {
+        const fields = humanizeAuditChanges(l.diff);
+        // Запись без читаемых изменений (только служебные ключи) в ленту не выводится.
+        if (fields.length === 0 && l.action === 'child.updated') continue;
+        push(
+          {
+            id: `CARD_CHANGED:${l.id}`,
+            type: 'CARD_CHANGED',
+            at: l.createdAt.toISOString(),
+            date: null,
+            source: { table: 'audit_logs', id: l.id },
+            data: { action: l.action, title: historyTitle(l.action), fields },
+          },
+          l.actorUserId,
+          l.branchId,
+        );
+      }
     }
 
     // --- Посещаемость (агрегат по месяцам) -----------------------------------

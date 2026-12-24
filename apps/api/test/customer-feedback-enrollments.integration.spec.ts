@@ -19,6 +19,7 @@ import {
   type TestApp,
   createFranchiseOrganization,
 } from './support/test-app.js';
+import { giveIin } from './support/iin.js';
 
 /** Замечания заказчика 30.11.2026: зачисление, тарифы, ваучеры, время ребёнка, пробное (1.1–1.6). */
 const P = PERMISSIONS;
@@ -204,13 +205,30 @@ describe('Замечания 30.11.2026: зачисление и тарифы (i
     };
   });
 
-  const child = (status: 'TRIAL' | 'COLD' = 'TRIAL', lastName = 'Тестова') =>
-    ok<{ id: string }>(
+  const child = async (status: 'TRIAL' | 'COLD' = 'TRIAL', lastName = 'Тестова') => {
+    const created = await ok<{ id: string }>(
       as('admin')
         .post('/api/v1/children')
-        .send({ lastName, firstName: 'Алина', birthDate: '2018-04-10', status, branchId: f.a1 }),
+        .send({
+          lastName,
+          firstName: 'Алина',
+          birthDate: '2018-04-10',
+          status,
+          branchId: f.a1,
+          newParent: {
+            parent: {
+              lastName,
+              firstName: 'Мама',
+              phone: `+7 700 500 ${String(Math.floor(Math.random() * 9000) + 1000)}`,
+            },
+            relationshipType: 'MOTHER',
+          },
+        }),
       201,
     );
+    await giveIin(t, created.id);
+    return created;
+  };
   const body = (childId: string, extra: Record<string, unknown> = {}) => ({
     childId,
     branchId: f.a1,

@@ -1,3 +1,4 @@
+import { MineFlag } from '../../../tasks/accounting-scope.js';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   CHILD_CREATE_STATUSES,
@@ -68,10 +69,12 @@ export class CreateChildDto {
 
   @ApiProperty({
     enum: CHILD_CREATE_STATUSES,
-    description: 'ACTIVE устанавливается только при оформлении услуги',
+    description:
+      'ACTIVE устанавливается только при оформлении услуги. ONBOARDING — «Новый, оформляется» (покупка без пробного)',
   })
   @IsIn(CHILD_CREATE_STATUSES, {
-    message: 'При создании допустимы статусы «Пробное занятие» и «Холодная база»',
+    message:
+      'При создании допустимы статусы «Пробное занятие», «Холодная база» и «Новый, оформляется»',
   })
   status: ChildStatus;
 
@@ -92,7 +95,8 @@ export class CreateChildDto {
 
   @ApiPropertyOptional({
     type: LinkParentDto,
-    description: 'Сценарий A: привязать существующего родителя',
+    description:
+      'Сценарий A: привязать существующего родителя. Обязателен ровно один из existingParent / newParent (К1)',
   })
   @IsOptional()
   @ValidateNested()
@@ -101,7 +105,8 @@ export class CreateChildDto {
 
   @ApiPropertyOptional({
     type: NewParentWithRelationDto,
-    description: 'Сценарий B: создать родителя вместе с ребёнком',
+    description:
+      'Сценарий B: создать родителя вместе с ребёнком (ФИО и телефон +7XXXXXXXXXX; 8 701… нормализуется)',
   })
   @IsOptional()
   @ValidateNested()
@@ -251,6 +256,30 @@ export class ChildListQueryDto {
   @IsOptional()
   @IsIn(['UPCOMING', 'ANY'])
   trial?: 'UPCOMING' | 'ANY';
+
+  @ApiPropertyOptional({
+    description:
+      'Фильтр «Не записаны» (Д4): статус «Пробное занятие», но нет действующей записи на пробное. Статусы детей не меняются',
+  })
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' || value === true
+      ? true
+      : value === 'false' || value === false
+        ? false
+        : undefined,
+  )
+  @IsOptional()
+  @IsBoolean()
+  trialWithoutBooking?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'true — только мои: тренеры из закреплений отдела учёта (У1; фильтр, не граница доступа — область прав не расширяется)',
+  })
+  @MineFlag
+  @IsOptional()
+  @IsBoolean()
+  mine?: boolean;
 
   @ApiPropertyOptional({
     enum: ['WITH_DEBT'],

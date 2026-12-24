@@ -6,6 +6,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import type { AccessContext } from '../access-control/access-context.js';
 import { percent, formatPercent, ratioMetric } from './domain/client-metrics.js';
 import { CoachMetricsService, type CoachesListQuery } from './coach-metrics.service.js';
+import { RosterService } from '../schedule/roster.service.js';
 import { P, type AnalyticsScope } from './scope.js';
 import { uuidList } from './sql-fragments.js';
 
@@ -29,6 +30,7 @@ export class CoachDashboardService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly metrics: CoachMetricsService,
+    private readonly roster: RosterService,
   ) {}
 
   async dashboard(
@@ -161,23 +163,34 @@ export class CoachDashboardService {
     });
   }
 
-  /** Занятия тренера в периоде (даты — в зоне филиала): проведённые, предстоящие, отменённые. */
+  /**
+   * Занятия тренера в периоде (даты — в зоне филиала): проведённые, предстоящие, отменённые.
+   * ПО1 (ADR-088): «проведено» — занятие прошло, состав не пуст и отмечены все дети (`RosterService.heldLessonIds`),
+   * а не просто прошло по времени. Показатель меняется «вперёд»: сохранённые снимки не переписываются.
+   */
   private async lessons(scope: AnalyticsScope, coachId: string, from: string, to: string) {
-    const [row] = await this.prisma.$queryRaw<
-      { held: bigint; upcoming: bigint; cancelled: bigint }[]
-    >`
+    const [row] = await this.prisma.$queryRaw<{ upcoming: bigint; cancelled: bigint }[]>`
       SELECT
-        COUNT(*) FILTER (WHERE l.status = 'SCHEDULED' AND l.ends_at <= now()
-          AND NOT EXISTS (SELECT 1 FROM school_holidays h WHERE h.organization_id = l.organization_id
-            AND h.date = l.date AND h.archived_at IS NULL)) AS held,
         COUNT(*) FILTER (WHERE l.status = 'SCHEDULED' AND l.starts_at > now()) AS upcoming,
         COUNT(*) FILTER (WHERE l.status = 'CANCELLED') AS cancelled
       FROM lessons l
       WHERE l.organization_id = ${scope.organizationId}::uuid ${this.branchFilter(scope, 'l.branch_id')}
         AND l.coach_id = ${coachId}::uuid
         AND l.date BETWEEN ${from}::date AND ${to}::date`;
+    const past = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT l.id FROM lessons l
+      WHERE l.organization_id = ${scope.organizationId}::uuid ${this.branchFilter(scope, 'l.branch_id')}
+        AND l.coach_id = ${coachId}::uuid
+        AND l.date BETWEEN ${from}::date AND ${to}::date
+        AND l.status = 'SCHEDULED' AND l.ends_at <= now()
+        AND NOT EXISTS (SELECT 1 FROM school_holidays h WHERE h.organization_id = l.organization_id
+          AND h.date = l.date AND h.archived_at IS NULL)`;
+    const held = await this.roster.heldLessonIds(
+      this.prisma,
+      past.map((r) => r.id),
+    );
     return {
-      held: Number(row?.held ?? 0),
+      held: held.size,
       upcoming: Number(row?.upcoming ?? 0),
       cancelled: Number(row?.cancelled ?? 0),
     };

@@ -33,6 +33,9 @@ export const LIFECYCLE_TYPE_PERMISSION: Record<LifecycleEventType, PermissionCod
   CONTACT: PERMISSIONS.CHILDREN_READ,
   RANK_ASSIGNED: PERMISSIONS.CHILDREN_READ,
   CRM_ACTION: PERMISSIONS.CLIENT_WORK_MANAGE,
+  RECALCULATION: PERMISSIONS.FINANCE_READ,
+  // Изменения карточки читают те, кому открыта вкладка «История» (children.history.read).
+  CARD_CHANGED: PERMISSIONS.CHILDREN_HISTORY_READ,
 };
 
 export type MarkStatus = 'PRESENT' | 'ABSENT' | 'SICK' | 'VACATION' | 'NOT_ADMITTED';

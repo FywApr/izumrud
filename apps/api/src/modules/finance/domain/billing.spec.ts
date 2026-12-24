@@ -353,3 +353,58 @@ describe('computeTrialCharge', () => {
     expect(r.calculation.mode).toBe('TRIAL');
   });
 });
+
+// Доработки 17.12.2026, Ф3: цена месяца фиксирована тарифом; деление на фактические занятия — только в перерасчётах.
+describe('Ф3: количество занятий в месяце не меняет цену', () => {
+  // Декабрь 2026: пн 7, 14, 21, 28; ср 2, 9, 16, 23, 30; пт 4, 11, 18, 25 — 13 занятий при тарифе «12».
+  const thirteen = cond({ weekdays: [1, 3, 5], lessonsPerMonth: 12 });
+
+  it('полный месяц: 13-е занятие ничего не добавляет — ровно цена тарифа', () => {
+    expect(countLessons('2026-12-01', '2026-12-31', [1, 3, 5])).toBe(13);
+    const r = computeMonthlyCharge('2026-12-01', '2026-11-01', thirteen);
+    expect(money(r.amount)).toBe('24000.00');
+    expect(r.calculation.mode).toBe('FULL');
+  });
+
+  it('оценка перерасчёта делит на фактические занятия месяца (13), а не на тариф (12)', () => {
+    const n = countLessons('2026-12-01', '2026-12-31', [1, 3, 5]);
+    // 3 пропущенных занятия: 24000 ÷ 13 × 3 = 5538.46; по тарифу «12» было бы 6000.00.
+    expect(money(recalcEstimate(D('24000'), n, 3)!)).toBe('5538.46');
+  });
+
+  it('неполный первый месяц: N — большее из тарифа и расписания (ТЗ 2.2.5)', () => {
+    const r = computeMonthlyCharge('2026-12-01', '2026-12-16', thirteen);
+    expect(r.calculation.n).toBe(13);
+  });
+});
+
+describe('Ф2 (ADR-085): полная цена − перерасчёт = прежнее PRORATED при том же N', () => {
+  it.each([
+    ['без скидки', cond()],
+    [
+      'со скидкой 10%',
+      cond({ discountType: 'PROMO', discountPercent: D('10'), discountValidUntil: null }),
+    ],
+  ])('%s', (_name, c) => {
+    const prorated = computeMonthlyCharge('2026-12-01', '2026-12-16', c);
+    const full = computeMonthlyCharge('2026-12-01', '2026-12-01', c);
+    const recalc = full.amount.sub(prorated.amount);
+    expect(full.calculation.mode).toBe('FULL');
+    expect(recalc.gt(0)).toBe(true);
+    // Остаток после перерасчёта равен сумме по прежнему правилу ТЗ 2.2.5 (до копейки).
+    expect(money(full.amount.sub(recalc))).toBe(money(prorated.amount));
+    expect(prorated.calculation.k).toBe(5);
+    expect(prorated.calculation.n).toBe(10);
+  });
+
+  it('ваучерное финансирование пропорционируется отдельно (перерасчёт Ф2 к ваучеру не применяется)', () => {
+    const c = cond({
+      category: 'VOUCHER_WITH_SURCHARGE',
+      paymentType: 'VOUCHER_WITH_SURCHARGE',
+      parentAmount: D('5000'),
+      voucherFundingAmount: D('19000'),
+    });
+    const prorated = computeMonthlyCharge('2026-12-01', '2026-12-16', c);
+    expect(prorated.voucherFunding.gt(0)).toBe(true);
+  });
+});

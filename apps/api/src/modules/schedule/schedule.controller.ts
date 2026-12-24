@@ -21,7 +21,10 @@ import {
   type RequestUser,
 } from '../../common/http/request-context.js';
 import { AccessControlService } from '../access-control/access-control.service.js';
-import { RequirePermissions } from '../access-control/require-permissions.decorator.js';
+import {
+  RequireAnyPermission,
+  RequirePermissions,
+} from '../access-control/require-permissions.decorator.js';
 import { AttendanceService } from './attendance.service.js';
 import { LessonsService } from './lessons.service.js';
 import {
@@ -38,12 +41,17 @@ import {
   ScheduleQueryDto,
   TimesheetQueryDto,
   TransferDecisionDto,
+  NextLessonQueryDto,
   TransferListQueryDto,
   TrialAnalyticsQueryDto,
   TrialBookingDto,
   TrialFeedbackDto,
   TrialListQueryDto,
+  TrialSlotsQueryDto,
+  VoucherReportQueryDto,
 } from './schedule.dto.js';
+import { VoucherReportService } from './voucher-report.service.js';
+import { ScheduleLookupsService } from './schedule-lookups.service.js';
 import { TransferRequestsService } from './transfer-requests.service.js';
 import { TrialsService } from './trials.service.js';
 
@@ -255,10 +263,49 @@ export class AttendanceController {
   constructor(
     private readonly attendance: AttendanceService,
     private readonly access: AccessControlService,
+    private readonly voucherReport: VoucherReportService,
   ) {}
 
   private ctx(req: Request) {
     return this.access.getContext(req);
+  }
+
+  @Get('voucher-report')
+  @RequirePermissions(PERMISSIONS.ATTENDANCE_READ)
+  @RequireAnyPermission(PERMISSIONS.FINANCE_READ, PERMISSIONS.FINANCE_CHARGES_READ)
+  @ApiOperation({
+    summary:
+      'Отчёт по ваучерам за месяц (В1-б), JSON для предпросмотра; ИИН — только при children.iin.read',
+  })
+  async voucherReportPreview(
+    @Req() req: Request,
+    @Query() q: VoucherReportQueryDto,
+    @CurrentUser() user: RequestUser,
+    @Client() client: ClientInfo,
+  ) {
+    return this.voucherReport.preview(await this.ctx(req), user, q, client);
+  }
+
+  @Get('voucher-report/export')
+  @RequirePermissions(PERMISSIONS.ATTENDANCE_READ)
+  @RequireAnyPermission(PERMISSIONS.FINANCE_READ, PERMISSIONS.FINANCE_CHARGES_READ)
+  @ApiOperation({ summary: 'Отчёт по ваучерам за месяц в Excel (В1-б)' })
+  async voucherReportExport(
+    @Req() req: Request,
+    @Query() q: VoucherReportQueryDto,
+    @CurrentUser() user: RequestUser,
+    @Client() client: ClientInfo,
+    @Res() res: Response,
+  ) {
+    const buffer = await this.voucherReport.export(await this.ctx(req), user, q, client);
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    res.setHeader('Content-Disposition', `attachment; filename="voucher_report_${q.month}.xlsx"`);
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(buffer);
   }
 
   @Get('lessons/:id')
@@ -318,6 +365,7 @@ export class AttendanceController {
 export class TrialsController {
   constructor(
     private readonly trials: TrialsService,
+    private readonly lookups: ScheduleLookupsService,
     private readonly access: AccessControlService,
   ) {}
 
@@ -348,6 +396,16 @@ export class TrialsController {
     @Client() client: ClientInfo,
   ) {
     return this.trials.book(await this.ctx(req), user, dto, client);
+  }
+
+  @Get('slots')
+  @RequirePermissions(PERMISSIONS.TRIALS_MANAGE)
+  @ApiOperation({
+    summary:
+      'Занятия группы, доступные для записи на пробное: будущие, без праздничных дней справочника, со свободными местами',
+  })
+  async slots(@Req() req: Request, @Query() q: TrialSlotsQueryDto) {
+    return { items: await this.lookups.trialSlots(await this.ctx(req), q) };
   }
 
   @Get(':id')
@@ -385,5 +443,38 @@ export class TrialsController {
     @Client() client: ClientInfo,
   ) {
     return this.trials.saveFeedback(await this.ctx(req), user, id, dto, client);
+  }
+}
+
+@ApiTags('trials')
+@ApiBearerAuth()
+@Controller()
+export class ScheduleLookupsController {
+  constructor(
+    private readonly lookups: ScheduleLookupsService,
+    private readonly access: AccessControlService,
+  ) {}
+
+  @Get('children/:childId/trials')
+  @RequirePermissions(PERMISSIONS.TRIALS_READ)
+  @ApiOperation({
+    summary:
+      'Пробные ребёнка: дата, группа, тренер, обратная связь (выбор пробного при оформлении абонемента)',
+  })
+  async childTrials(@Req() req: Request, @Param('childId', ParseUUIDPipe) childId: string) {
+    return { items: await this.lookups.childTrials(await this.access.getContext(req), childId) };
+  }
+
+  @Get('groups/:groupId/next-lesson')
+  @ApiOperation({
+    summary:
+      'Следующее занятие группы (праздники и отменённые пропускаются) — подсказка даты начала абонемента',
+  })
+  async nextLesson(
+    @Req() req: Request,
+    @Param('groupId', ParseUUIDPipe) groupId: string,
+    @Query() q: NextLessonQueryDto,
+  ) {
+    return this.lookups.nextGroupLesson(await this.access.getContext(req), groupId, q.from);
   }
 }

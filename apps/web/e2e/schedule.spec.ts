@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { syntheticIin } from './helpers';
 
 /**
  * E2E модуля «Группы и залы, расписание, посещаемость, пробные» (ТЗ 2.1.18–2.1.27) на
@@ -129,6 +130,7 @@ test('Группа → расписание → отмена и замена →
     lastName: `Посещаемость${tag}`,
     firstName: 'Тест',
     birthDate: '2018-05-05',
+    iin: syntheticIin(), // К1: абонемент требует ИИН
     status: 'TRIAL',
     branchId: branch.id,
     newParent: {

@@ -179,6 +179,7 @@ export class ChildrenRepository {
         lastName: true,
         firstName: true,
         middleName: true,
+        status: true,
         branches: { select: { branchId: true } },
       },
     });

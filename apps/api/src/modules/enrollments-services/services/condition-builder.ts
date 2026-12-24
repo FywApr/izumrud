@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import {
   ENROLLABLE_CATEGORIES,
   MAX_DURATION_MONTHS,
@@ -35,6 +35,7 @@ import {
   type SaleClassification,
   type SlotShape,
 } from '../domain/enrollment-rules.js';
+import { largeFamilyDocumentProblem, pickCertificate } from '../discounts/discount-bases.rules.js';
 import { TARIFF_INCLUDE, toPriceCandidates, type TariffRow } from '../tariffs/tariffs.service.js';
 
 export type Db = Prisma.TransactionClient | PrismaService;
@@ -72,6 +73,11 @@ export interface BuildInput {
   payment?: { type: ServicePaymentType; surchargeOptionId?: string | null; carried?: boolean };
   /** Перевод (ТЗ 2.1.13): действующая скидка переносится как есть, без повторного расчёта сроков. */
   carriedDiscount?: ResolvedDiscount;
+  /**
+   * С3: уже действующая «Многодетная» при изменении условий не пересматривается (прежние услуги не меняются);
+   * для нового оформления и для смены вида скидки на «Многодетную» нужно действующее удостоверение.
+   */
+  skipLargeFamilyDocument?: boolean;
 }
 
 export interface BuiltCondition {
@@ -202,7 +208,14 @@ export class ConditionBuilder {
     try {
       return await this.buildUnsafe(db, input);
     } catch (error) {
-      if (error instanceof RuleViolation) throw AppException.badRequest(error.message);
+      if (error instanceof RuleViolation) {
+        // С5: нарушение, привязанное к полю, возвращается как 400 с details — форма подсвечивает поле.
+        if (error.field)
+          throw new AppException('VALIDATION_ERROR', error.message, HttpStatus.BAD_REQUEST, [
+            { field: error.field, messages: [error.message] },
+          ]);
+        throw AppException.badRequest(error.message);
+      }
       throw error;
     }
   }
@@ -413,7 +426,10 @@ export class ConditionBuilder {
     if (discount.relativeChildId && !input.carriedDiscount) {
       // ТЗ 2.1.11: родственник — ребёнок того же родителя.
       if (discount.relativeChildId === input.child.id)
-        throw new RuleViolation('Родственником не может быть сам ребёнок');
+        throw new RuleViolation(
+          'Родственником не может быть сам ребёнок',
+          'discount.relativeChildId',
+        );
       const shared = await db.childParentRelation.count({
         where: {
           childId: discount.relativeChildId,
@@ -421,7 +437,52 @@ export class ConditionBuilder {
         },
       });
       if (shared === 0)
-        throw new RuleViolation('Родственник должен быть ребёнком того же родителя');
+        throw new RuleViolation(
+          'Родственник должен быть ребёнком того же родителя',
+          'discount.relativeChildId',
+        );
+    }
+
+    // С3: «Многодетная» — только при действующем удостоверении (новый документ «Удостоверение многодетной
+    // семьи», срок обязателен). Уже действующие услуги с этой скидкой не пересматриваются.
+    if (
+      discount.type === 'LARGE_FAMILY' &&
+      !input.carriedDiscount &&
+      !input.skipLargeFamilyDocument
+    ) {
+      const certificates = await db.childDocument.findMany({
+        where: {
+          childId: input.child.id,
+          documentType: 'LARGE_FAMILY_CERTIFICATE',
+          status: 'ACTIVE',
+        },
+        select: { id: true, expiresAt: true },
+      });
+      const facts = certificates.map((d) => ({
+        id: d.id,
+        expiresAt: d.expiresAt ? dateOnly(d.expiresAt) : null,
+        active: true,
+      }));
+      const problem = largeFamilyDocumentProblem(facts, input.validFrom);
+      if (problem) throw new RuleViolation(problem, 'discount.type');
+      const best = pickCertificate(facts)!;
+      if (discount.validUntil && best.expiresAt && discount.validUntil > best.expiresAt)
+        notes.push(
+          `Срок скидки позже срока удостоверения многодетной семьи (${best.expiresAt.split('-').reverse().join('.')}). Проверьте срок.`,
+        );
+    }
+    // С1: ссылка на основание профиля — только действующее основание этого ребёнка того же вида.
+    if (input.discount.basisId && !input.carriedDiscount) {
+      const basis = await db.childDiscountBasis.findFirst({
+        where: { childId: input.child.id, rootId: input.discount.basisId },
+        orderBy: { version: 'desc' },
+        select: { discountType: true, archivedAt: true },
+      });
+      if (!basis || basis.archivedAt || basis.discountType !== discount.type)
+        throw new RuleViolation(
+          'Основание скидки не найдено или не соответствует выбранному виду скидки',
+          'discount.basisId',
+        );
     }
 
     const price = computePrice(

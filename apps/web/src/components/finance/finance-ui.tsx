@@ -47,15 +47,23 @@ export function Field({
   label,
   children,
   hint,
+  required,
 }: {
   id?: string;
   label: string;
   children: ReactNode;
   hint?: ReactNode;
+  /** Обязательное поле: к подписи добавляется «*». */
+  required?: boolean;
 }) {
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
+      <Label
+        htmlFor={id}
+        className={required ? "after:text-destructive after:content-['*']" : undefined}
+      >
+        {label}
+      </Label>
       {children}
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
     </div>

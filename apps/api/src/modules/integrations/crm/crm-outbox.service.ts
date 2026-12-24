@@ -15,7 +15,11 @@ import {
   type IntegrationProvider,
 } from '../../../generated/prisma/client.js';
 import { deliver, safeErrorText, type CrmAdapter, type CrmEventEnvelope } from './crm-adapter.js';
-import { CrmAdapterRegistry, isConnectionUsable } from './crm-adapter.registry.js';
+import {
+  CrmAdapterRegistry,
+  isConnectionUsable,
+  primaryProviderOf,
+} from './crm-adapter.registry.js';
 import { RETRY_POLICY, transitionAfter } from './retry-policy.js';
 
 type Db = Prisma.TransactionClient | PrismaService;
@@ -85,13 +89,25 @@ export class CrmOutboxService {
     });
   }
 
-  /** Подключение организации пригодно для отправки (иначе событие сразу NOT_CONNECTED). */
-  async isUsable(db: Db, organizationId: string): Promise<boolean> {
+  /**
+   * Основной CRM организации (Б1) и пригодность его подключения для отправки. Без пригодного подключения
+   * (в т.ч. при NONE) событие получает статус NOT_CONNECTED — отправка не имитируется.
+   */
+  async target(
+    db: Db,
+    organizationId: string,
+  ): Promise<{ provider: 'AMOCRM' | 'BITRIX24'; usable: boolean }> {
+    const primary = await primaryProviderOf(db, organizationId);
+    if (primary === 'NONE') return { provider: 'AMOCRM', usable: false };
     const c = await db.integrationConnection.findUnique({
-      where: { organizationId_provider: { organizationId, provider: 'AMOCRM' } },
+      where: { organizationId_provider: { organizationId, provider: primary } },
       select: { status: true, credentialsEncrypted: true, baseUrl: true },
     });
-    return isConnectionUsable(c);
+    return { provider: primary, usable: isConnectionUsable(c) };
+  }
+
+  async isUsable(db: Db, organizationId: string): Promise<boolean> {
+    return (await this.target(db, organizationId)).usable;
   }
 
   /**
@@ -102,14 +118,14 @@ export class CrmOutboxService {
     db: Db,
     input: EnqueueInput,
   ): Promise<{ event: IntegrationOutboxEvent; created: boolean }> {
-    const usable = await this.isUsable(db, input.organizationId);
+    const { provider, usable } = await this.target(db, input.organizationId);
     const status: CrmEventStatus = usable ? 'PENDING' : 'NOT_CONNECTED';
     const rows = await db.integrationOutboxEvent.createManyAndReturn({
       data: [
         {
           organizationId: input.organizationId,
           branchId: input.branchId ?? null,
-          provider: 'AMOCRM',
+          provider,
           kind: input.kind,
           entityType: input.entityType,
           entityId: input.entityId ?? null,
@@ -245,7 +261,8 @@ export class CrmOutboxService {
         error: next.lastError,
         outboxEventId: event.id,
       });
-      if (adapter.provider) await this.touchConnection(tx, event.organizationId, outcome, now);
+      if (adapter.provider)
+        await this.touchConnection(tx, event.organizationId, outcome, now, event.provider);
       if (next.status === 'FAILED') await this.notifyDead(tx, event, next.lastError);
     });
   }
@@ -286,10 +303,11 @@ export class CrmOutboxService {
     organizationId: string,
     outcome: Awaited<ReturnType<typeof deliver>>,
     now: Date,
+    provider: IntegrationProvider = 'AMOCRM',
   ): Promise<void> {
     const where = {
       organizationId,
-      provider: 'AMOCRM' as const,
+      provider,
       status: { not: 'DISABLED' as const },
     };
     if (outcome.outcome === 'SENT') {
@@ -312,7 +330,21 @@ export class CrmOutboxService {
   async envelope(event: IntegrationOutboxEvent): Promise<CrmEventEnvelope> {
     const payload = { ...((event.payload ?? {}) as Record<string, unknown>) };
     let leadExternalId: string | null = null;
-    if (event.childId) {
+    if (event.childId && event.provider === 'BITRIX24') {
+      // Битрикс24: связь «сущность → карточка» (Б2). Лид предпочтительнее сделки, сделка — контакта.
+      const links = await this.prisma.integrationExternalLink.findMany({
+        where: {
+          organizationId: event.organizationId,
+          provider: 'BITRIX24',
+          childId: event.childId,
+        },
+        select: { entityType: true, externalId: true },
+      });
+      const order = ['LEAD', 'DEAL', 'CONTACT'];
+      links.sort((a, b) => order.indexOf(a.entityType) - order.indexOf(b.entityType));
+      const first = links[0];
+      leadExternalId = first ? `${first.entityType}:${first.externalId}` : null;
+    } else if (event.childId) {
       const ref = await this.prisma.externalReference.findFirst({
         where: {
           source: CRM_REF_SOURCE,

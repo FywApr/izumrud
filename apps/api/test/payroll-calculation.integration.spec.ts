@@ -606,7 +606,7 @@ describe('Расчёт зарплаты (integration)', () => {
     expect(prior.basisItems[0]!.priorIncluded).toBe('0.00');
     expect(curSt.accrued).toBe('1500.00');
 
-    // Отзыв первой оплаты после утверждения: показан, но не удержан (Q-PAY-05).
+    // З1: отзыв первой оплаты после утверждения — удержание в месяце проведения (не повторяется, прошлое не меняется).
     await t.prisma.paymentAllocation.update({
       where: { id: a1.id },
       data: { revokedAt: new Date(), revokeReason: 'тест', revokeOperationId: crypto.randomUUID() },
@@ -616,11 +616,12 @@ describe('Расчёт зарплаты (integration)', () => {
       as('admin').get(`${base}/statements/${(await stmtOf(CUR, f.eCoach!)).id}`),
     );
     const rev = curSt2.lines.find(
-      (l) => l.status === 'RULE_NOT_APPROVED' && l.block === 'PRIOR_PERIOD',
+      (l) => l.status === 'OK' && l.block === 'PRIOR_PERIOD' && l.lineKey.includes('DEDUCTION'),
     )!;
-    expect(rev.amount).toBe('0.00');
-    expect(rev.basis.proposedAmount).toBe('-3000.00');
-    expect(curSt2.accrued).toBe('1500.00');
+    // −3000 по отозванной оплате, но база месяца (поздняя оплата) даёт только +1500: итог не ниже 0,
+    // остаток 1500 переносится (Q-FB17-18) и удерживается в следующих периодах, а не теряется.
+    expect(rev.amount).toBe('-1500.00');
+    expect(curSt2.accrued).toBe('0.00');
     // Утверждённая сумма прошлого месяца не изменилась.
     const again = await ok<PayrollStatementDetail>(as('admin').get(`${base}/statements/${stId}`));
     expect(again.accrued).toBe('3000.00');

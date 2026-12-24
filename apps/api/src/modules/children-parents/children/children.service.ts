@@ -1,3 +1,4 @@
+import { myChildWhere, myCoachIds } from '../../tasks/accounting-scope.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
@@ -60,6 +61,8 @@ type Tx = Prisma.TransactionClient;
 
 const MIN_BIRTH_DATE = '1990-01-01';
 /** Предел списка id детей из совпадений по родителям (больше — исходное EXISTS-условие). */
+/** Казахстанский формат телефона после нормализации (К1). */
+const KZ_PHONE = /^\+7\d{10}$/;
 const SEARCH_ID_LIST_LIMIT = 2000;
 
 type Snapshot = NonNullable<Awaited<ReturnType<ChildrenRepository['findSnapshot']>>>;
@@ -75,6 +78,14 @@ function auditSnapshot(s: Snapshot) {
     notes: s.notes,
     iin: s.iinHash ? 'указан' : null,
   };
+}
+
+/** Дополнение создания карточки: действие в той же транзакции (интеграция Битрикс24, Б2). */
+export interface CreateChildOptions {
+  inTransaction?: (
+    tx: Tx,
+    created: { childId: string; parentId: string | null; organizationId: string; branchId: string },
+  ) => Promise<void>;
 }
 
 @Injectable()
@@ -128,6 +139,11 @@ export class ChildrenService {
           },
         },
       });
+    // Д4: «Не записаны» — статус «Пробное», но нет действующей записи на пробное. Статусы не меняются.
+    if (query.trialWithoutBooking)
+      and.push({ status: 'TRIAL' }, { trialBookings: { none: { status: 'BOOKED' } } });
+    // У1: «мои» — дети моих тренеров по закреплениям отдела учёта (только сужение, область прав в scopeWhere).
+    if (query.mine) and.push(myChildWhere(await myCoachIds(this.prisma, ctx.userId)));
     if (query.workStatusId)
       and.push({ id: { in: await this.repository.childIdsWithWorkStatus(query.workStatusId) } });
     if (query.responsibleAdminId)
@@ -310,12 +326,27 @@ export class ChildrenService {
     user: RequestUser,
     dto: CreateChildDto,
     client: ClientInfo,
+    options: CreateChildOptions = {},
   ): Promise<ChildDetail> {
     if (dto.existingParent && dto.newParent) {
-      throw AppException.badRequest('Укажите либо существующего, либо нового родителя');
+      throw AppException.validation([
+        {
+          field: 'parent',
+          messages: ['Укажите либо существующего, либо нового родителя'],
+        },
+      ]);
     }
     const branch = await this.policy.resolveBranch(ctx, dto.branchId, PERMISSIONS.CHILDREN_CREATE);
     const organizationId = branch.organizationId;
+    // Доработки 17.12.2026, К1: карточка без родителя не создаётся («добавить позже» убрано).
+    if (!dto.existingParent && !dto.newParent) {
+      throw AppException.validation([
+        {
+          field: 'parent',
+          messages: ['Укажите родителя: выберите существующего или введите ФИО и телефон'],
+        },
+      ]);
+    }
     const lastName = cleanName(dto.lastName);
     const firstName = cleanName(dto.firstName);
     const middleName = cleanOptional(dto.middleName);
@@ -338,6 +369,12 @@ export class ChildrenService {
       throw AppException.forbidden('Нет права на создание родителя');
     }
     const newParentData = dto.newParent ? this.parents.normalize(dto.newParent.parent) : null;
+    // К1: телефон нового родителя — только +7XXXXXXXXXX (8 701… и 701… нормализуются в +7701…).
+    if (newParentData && !KZ_PHONE.test(newParentData.phone)) {
+      throw AppException.validation([
+        { field: 'phone', messages: ['Телефон родителя — в формате +7XXXXXXXXXX'] },
+      ]);
+    }
 
     // Дубли: ИИН — строгая уникальность в организации; ФИО + дата рождения — предупреждение.
     if (iin) await this.assertIinUnique(ctx, organizationId, iin.hash);
@@ -369,6 +406,7 @@ export class ChildrenService {
     }
 
     const childId = await this.prisma.$transaction(async (tx) => {
+      let linkedParentId: string | null = existingParent?.id ?? null;
       const child = await tx.child.create({
         data: {
           organizationId,
@@ -440,6 +478,7 @@ export class ChildrenService {
           user,
           client,
         });
+        linkedParentId = parent.id;
       }
       const comment = cleanOptional(dto.comment);
       if (comment) {
@@ -447,6 +486,13 @@ export class ChildrenService {
           data: { childId: child.id, authorId: user.id, text: comment },
         });
       }
+      // Б2: внешняя запись (связь с CRM, журнал) — в той же транзакции, что и карточка.
+      await options.inTransaction?.(tx, {
+        childId: child.id,
+        parentId: linkedParentId,
+        organizationId,
+        branchId: branch.id,
+      });
       return child.id;
     });
 
@@ -504,12 +550,21 @@ export class ChildrenService {
       organizationId,
       branchIds: existing.branches.map((b) => b.branchId),
     });
+    // К2: дубль ИИН (в том числе архивной карточки — hash сохраняется) — второй карточки не создаём;
+    // видимому пользователю возвращается ссылка на существующую карточку (id).
+    const archived = existing.status === 'ARCHIVED';
     throw AppException.conflict(
       visible
-        ? 'Ребёнок с таким ИИН уже зарегистрирован'
+        ? `Ребёнок с таким ИИН уже зарегистрирован${archived ? ' (карточка в архиве — восстановите её)' : ''}`
         : 'Ребёнок с таким ИИН уже зарегистрирован в организации. Обратитесь к администратору.',
       visible
-        ? [{ id: existing.id, label: fullName(existing), description: existing.code }]
+        ? [
+            {
+              id: existing.id,
+              label: fullName(existing),
+              description: `${existing.code}${archived ? ' · в архиве' : ''}`,
+            },
+          ]
         : undefined,
     );
   }

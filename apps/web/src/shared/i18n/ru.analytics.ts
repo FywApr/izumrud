@@ -2,7 +2,7 @@
 export const ruAnalytics = {
   section: 'Аналитика',
   noData: 'Нет данных',
-  methodNotApproved: 'Методика не утверждена',
+  methodNotApproved: 'Показатель пока не рассчитывается',
   percentUnit: '%',
   from: 'Период с',
   to: 'по',

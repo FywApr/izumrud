@@ -48,7 +48,7 @@ describe('рабочий календарь', () => {
     const table = await screen.findByTestId('wc-table');
     expect(within(table).getByText('16.12.2026')).toBeInTheDocument();
     expect(within(table).getByText('День независимости')).toBeInTheDocument();
-    expect(screen.getByTestId('wc-deadline-hint')).toHaveTextContent('2.5.18');
+    expect(screen.getByTestId('wc-deadline-hint')).toHaveTextContent('сроки сдачи отчётности');
     expect(screen.getByTestId('wc-week-days')).toHaveTextContent('Суббота: Нерабочий');
   });
 

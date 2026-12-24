@@ -117,10 +117,22 @@ export function StatusChangeDialog({ child }: { child: ChildDetail }) {
 }
 
 /** Архивация/восстановление: подтверждение опасной операции с причиной. */
-export function ArchiveDialog({ child }: { child: ChildDetail }) {
+export function ArchiveDialog({
+  child,
+  open: controlledOpen,
+  onOpenChange,
+}: {
+  child: ChildDetail;
+  /** Управляемый режим: диалог открывается снаружи (пункт меню «⋯»), собственной кнопки нет. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
   const m = useMessages().cp.detail;
   const isArchived = child.status === 'ARCHIVED';
-  const [open, setOpen] = useState(false);
+  const [innerOpen, setInnerOpen] = useState(false);
+  const controlled = controlledOpen !== undefined;
+  const open = controlled ? controlledOpen : innerOpen;
+  const setOpen = (v: boolean) => (controlled ? onOpenChange?.(v) : setInnerOpen(v));
   const [reason, setReason] = useState('');
   const apply = useChildUpdate(child.id);
   const allowed = isArchived || CHILD_ARCHIVABLE_STATUSES.includes(child.status);
@@ -140,18 +152,20 @@ export function ArchiveDialog({ child }: { child: ChildDetail }) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button
-          variant={isArchived ? 'outline' : 'ghost'}
-          className={
-            isArchived
-              ? undefined
-              : 'text-destructive hover:bg-destructive/10 hover:text-destructive'
-          }
-        >
-          {isArchived ? m.actions.restore : m.actions.archive}
-        </Button>
-      </DialogTrigger>
+      {controlled ? null : (
+        <DialogTrigger asChild>
+          <Button
+            variant={isArchived ? 'outline' : 'ghost'}
+            className={
+              isArchived
+                ? undefined
+                : 'text-destructive hover:bg-destructive/10 hover:text-destructive'
+            }
+          >
+            {isArchived ? m.actions.restore : m.actions.archive}
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent>
         <DialogHeader>
           <DialogTitle>

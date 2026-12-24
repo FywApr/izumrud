@@ -40,6 +40,8 @@ export interface OneOffInput {
   amount: string;
   reason: string;
   itemTypeId?: string;
+  /** З4: «Корректировка ваучера за месяц» — ручная сумма, без типа из справочника (нужно payroll.corrections.manage). */
+  voucherAdjustment?: boolean;
   requestKey: string;
 }
 

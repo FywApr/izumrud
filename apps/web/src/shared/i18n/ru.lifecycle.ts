@@ -21,6 +21,8 @@ const eventLabels: Record<LifecycleEventType, string> = {
   CONTACT: 'Контакт с семьёй',
   RANK_ASSIGNED: 'Присвоен разряд',
   CRM_ACTION: 'Действие CRM',
+  RECALCULATION: 'Перерасчёт',
+  CARD_CHANGED: 'Изменена карточка',
 };
 
 /** Тексты «Жизненный цикл ребёнка и причины ухода» (ТЗ 2.4.1, 2.5.3; ADR-059). */
@@ -39,7 +41,7 @@ export const ruLifecycle = {
     other: 'Разряды и CRM',
   },
   timeline: {
-    title: 'Жизненный цикл',
+    title: 'События ребёнка',
     description: 'Все события ребёнка — от пробного занятия и первой услуги до текущего момента',
     filters: 'Типы событий',
     allTypes: 'Все',
@@ -79,6 +81,9 @@ export const ruLifecycle = {
     noSaleType: 'До учёта продаж',
     transferFrom: 'Из: {from}',
     transferTo: 'В: {to}',
+    transferPeriod: 'Период прежних условий: {from} — {to}',
+    fieldChange: '{label}: {from} → {to}',
+    empty: 'не указано',
     leaveAdmin: 'По мнению администратора',
     leaveParent: 'Со слов родителя',
     leaveNoDictionary: 'Без пункта справочника',
@@ -161,7 +166,7 @@ export const ruLifecycle = {
     noOrganizations: 'Нет организаций, доступных для настройки',
     empty: 'Справочник пока пуст',
     emptyHint:
-      'ТЗ не задаёт список причин — школа заполняет его сама (например, «Переезд», «Расписание не подходит»).',
+      'Список причин не задан заранее — школа заполняет его сама (например, «Переезд», «Расписание не подходит»).',
     add: 'Добавить причину',
     name: 'Название',
     namePlaceholder: 'Например, «Переезд»',

@@ -88,6 +88,10 @@ export const ruEnrollments = {
     fixed: (p: string) => `Фиксированная ставка ${p}%`,
     firstSaleOnly: 'Только для первой продажи',
     specialHint: 'Доступно руководству',
+    errPercent: 'Укажите процент скидки числом от 0 до 100, например 10 или 12.5',
+    errValidUntil: 'Укажите срок окончания скидки',
+    errRelative: 'Выберите родственника',
+    errReason: 'Укажите причину скидки',
   },
   services: {
     tabTitle: 'Услуги',
@@ -346,6 +350,9 @@ export const ruEnrollments = {
   },
   cf: {
     // Итог оформления и зачёт пробного (Замечания 30.11.2026, 1.1, 1.5)
+    tariffSearch: 'Найти тариф по названию',
+    tariffSearchEmpty: 'Нет подходящих тарифов — измените запрос',
+    tariffSearchCount: (shown: number, total: number) => `Показано тарифов: ${shown} из ${total}`,
     createdTitle: 'Абонемент оформлен',
     createdHint:
       'Оплата не создаётся автоматически: проведите её, когда деньги фактически получены.',
@@ -429,7 +436,7 @@ export const ruEnrollments = {
     legacyBadge: 'устаревший',
     legacyNote:
       'Прежняя ваучерная категория: действующие тарифы остаются рабочими, новые не создаются. Ваучер оформляется типом оплаты в групповом тарифе.',
-    validityLegacy: 'Срок действия (устар.)',
+    validityLegacy: 'Срок действия (прежний формат)',
     currentPrice: 'Текущая цена',
     futurePrice: 'Будущая цена',
     since: (date: string) => `с ${date}`,

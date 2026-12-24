@@ -4,6 +4,7 @@
  */
 import type { PageMeta, Paginated } from './api.js';
 import type { MedicalStatus } from './children.js';
+import type { SalePaymentInput, SalePaymentResult } from './finance-sale-payment.js';
 import type { ScheduleSlotView, TariffCategory, TrainingLevel } from './enrollments.js';
 
 // ---------------------------------------------------------------------------
@@ -30,11 +31,18 @@ export const LESSON_KIND_LABELS: Record<LessonKind, string> = {
 
 export const LESSON_STATUSES = ['SCHEDULED', 'CANCELLED', 'HOLIDAY', 'RESCHEDULED'] as const;
 export type LessonStatus = (typeof LESSON_STATUSES)[number];
-/** Отображаемый статус: «Проведено» — запланированное прошедшее занятие (ТЗ 2.1.20). */
-export type LessonDisplayStatus = LessonStatus | 'HELD';
+/**
+ * Отображаемый статус (ТЗ 2.1.20; Доработки 17.12.2026, ПО1, ADR-088). Вычисляется, в БД не хранится:
+ *  - HELD («Проведено») — прошедшее занятие, у которого отмечены все ожидаемые дети;
+ *  - AWAITING_MARKS («Ожидает отметки») — прошедшее занятие, отметки не завершены;
+ *  - NO_ROSTER («Нет записанных детей») — прошедшее занятие без ожидаемых детей (0 из 0 не «Проведено»).
+ */
+export type LessonDisplayStatus = LessonStatus | 'HELD' | 'AWAITING_MARKS' | 'NO_ROSTER';
 export const LESSON_STATUS_LABELS: Record<LessonDisplayStatus, string> = {
   SCHEDULED: 'Запланировано',
   HELD: 'Проведено',
+  AWAITING_MARKS: 'Ожидает отметки',
+  NO_ROSTER: 'Нет записанных детей',
   CANCELLED: 'Отменено',
   HOLIDAY: 'Праздник',
   RESCHEDULED: 'Перенесено',
@@ -558,6 +566,16 @@ export interface TrialBookingInput {
    * пробного с ценой — выбирается он; иначе запись отклоняется.
    */
   tariffId?: string | null;
+  /** П2: ключ повтора формы (до 64 символов): повтор возвращает ту же запись. */
+  requestKey?: string;
+  /** П2: оплата в конце формы (необязательна — Q-FB17-08); только для платного пробного. */
+  payment?: SalePaymentInput;
+}
+
+/** Ответ POST /trials: запись + результат оплаты (П2). */
+export interface TrialBookingResult extends TrialBookingView {
+  duplicate: boolean;
+  paymentResult: SalePaymentResult;
 }
 
 export interface TrialBookingView {
@@ -578,6 +596,56 @@ export interface TrialBookingView {
   price: string | null;
   createdBy: { id: string; fullName: string } | null;
   createdAt: string;
+}
+
+/** Занятие группы, доступное для записи на пробное (Доработки 17.12.2026, Р1): без праздничных дней. */
+export interface TrialSlot {
+  lessonId: string;
+  date: string;
+  startTime: ClockTime;
+  endTime: ClockTime;
+  startsAt: string;
+  group: { id: string; name: string };
+  coach: { id: string; fullName: string };
+  hall: { id: string; name: string };
+  capacity: number;
+  /** Ожидаемые дети на занятии (услуги + записи на пробное). */
+  occupied: number;
+  freeSeats: number;
+}
+
+/** Ближайшее подходящее занятие группы — подсказка даты начала абонемента (П3). */
+export interface GroupNextLesson {
+  groupId: string;
+  /** null — в горизонте поиска подходящих занятий нет. */
+  lesson: {
+    lessonId: string;
+    slotId: string | null;
+    date: string;
+    startTime: ClockTime;
+    endTime: ClockTime;
+    startsAt: string;
+  } | null;
+}
+
+/** Пробное ребёнка для кнопки «Оформить абонемент» из пробного (П3). */
+export interface ChildTrialItem {
+  bookingId: string;
+  status: TrialStatus;
+  attempt: number;
+  date: string;
+  startsAt: string;
+  lessonId: string;
+  branch: { id: string; name: string };
+  group: { id: string; name: string } | null;
+  coach: { id: string; fullName: string };
+  /** Обратная связь тренера: null — не заполнена. */
+  feedback: {
+    comment: string;
+    recommendations: string | null;
+    version: number;
+    createdAt: string;
+  } | null;
 }
 
 export interface TrialFeedbackInput {

@@ -182,12 +182,21 @@ export function planLessons(
 // ---------------------------------------------------------------------------
 // Статусы для отображения
 // ---------------------------------------------------------------------------
+/**
+ * Единственное место, где занятие становится «Проведено» (ADR-088). Прошедшее занятие — «Проведено»
+ * только если ожидаются дети и отмечены все; без счётчиков отметок (null) факт проведения не
+ * подтверждён — «Ожидает отметки». Занятие без ожидаемых детей — «Нет записанных детей».
+ */
 export function displayStatus(
   status: LessonStatus,
   endsAt: Date,
   now = new Date(),
+  attendance: { marked: number; expected: number } | null = null,
 ): LessonDisplayStatus {
-  return status === 'SCHEDULED' && endsAt <= now ? 'HELD' : status;
+  if (status !== 'SCHEDULED' || endsAt > now) return status;
+  if (!attendance) return 'AWAITING_MARKS';
+  if (attendance.expected === 0) return 'NO_ROSTER';
+  return attendance.marked >= attendance.expected ? 'HELD' : 'AWAITING_MARKS';
 }
 
 /**
